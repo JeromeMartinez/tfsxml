@@ -4,6 +4,12 @@ Notes :
 - Deleted
 x Correction
 
+Next version
+--------------
+x tfsxml_leave: -1 is returned if no element is entered (was skipping the content until the end of the buffer)
+x tfsxml_decode: quadratic time with many "<![CDATA[" without "]]>" in an attribute value having an entity
+x Streaming: depth of a skipped content is limited to 2^24 levels (was 2^30)
+
 Version 0.1.0, 2026-11-10
 --------------
 + Synchronized with the version in MediaInfoLib (Source/ThirdParty/tfsxml, version of 2026-09-18), the changes below are relative to it

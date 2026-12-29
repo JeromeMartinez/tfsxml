@@ -455,6 +455,47 @@ static void test_sequences(void) {
     CHECK(!tfsxml_leave(&seq_p)); /* Leave r */
     CHECK(next_is("z"));
 
+    /* Leave without entered element, nothing is skipped */
+    CHECK(!start("<r><a/></r><z/>"));
+    CHECK(tfsxml_leave(&seq_p) == -1);
+    CHECK(next_is("r"));
+    CHECK(tfsxml_leave(&seq_p) == -1);
+    CHECK(!tfsxml_enter(&seq_p)); /* r still can be entered */
+    CHECK(next_is("a"));
+    CHECK(tfsxml_next(&seq_p, &seq_n) == -1);
+    CHECK(tfsxml_leave(&seq_p) == -1); /* r is already left */
+    CHECK(next_is("z"));
+    CHECK(tfsxml_leave(&seq_p) == -1);
+
+    CHECK(!start("</x><r><a/></r><z/>"));
+    CHECK(tfsxml_next(&seq_p, &seq_n) == -1); /* Junk end tag */
+    CHECK(tfsxml_leave(&seq_p) == -1);
+    CHECK(next_is("r"));
+    CHECK(!tfsxml_enter(&seq_p));
+    CHECK(!tfsxml_leave(&seq_p));
+    CHECK(tfsxml_leave(&seq_p) == -1);
+    CHECK(next_is("z"));
+
+    /* More entered elements than what the parser counts */
+    {
+        char xml[100 * 7 + 1];
+        int i;
+        for (i = 0; i < 100; i++) {
+            memcpy(xml + i * 3, "<a>", 3);
+            memcpy(xml + 300 + i * 4, "</a>", 4);
+        }
+        xml[700] = '\0';
+        CHECK(!start(xml));
+        for (i = 0; i < 100; i++) {
+            CHECK(next_is("a"));
+            CHECK(!tfsxml_enter(&seq_p));
+        }
+        for (i = 0; i < 100; i++) {
+            CHECK(!tfsxml_leave(&seq_p));
+        }
+        CHECK(!seq_p.len);
+    }
+
     /* Value */
     CHECK(!start("<r><a>x&amp;y<b/>z</a><c>1</c></r>"));
     CHECK(next_is("r"));

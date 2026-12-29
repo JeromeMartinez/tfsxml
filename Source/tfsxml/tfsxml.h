@@ -154,7 +154,7 @@ int tfsxml_enter(tfsxml_string* priv);
  * @param priv  pointer to a tfsxml_string dedicated instance, private use by the parser
  *
  * @return  0 if it is possible to leave an element
- *          -1 if it is not possible to leave an element
+ *          -1 if it is not possible to leave an element (no element is entered)
  *          1 if need of more data
  *
  * @note the current element is the one entered with tfsxml_enter, the rest of its content is skipped

@@ -38,11 +38,14 @@ SOFTWARE.
  * priv flags:
  * bit 0: inside an element header (attributes not all parsed)
  * bit 1: the last element has a content which is not yet entered nor skipped
- * bits 2+: count of levels of a skip of content to resume when more data is available
+ * bits 2-7: count of entered elements, the maximum value means unknown (too many elements entered)
+ * bits 8+: count of levels of a skip of content to resume when more data is available
  */
-#define TFSXML_HEADER 1u
-#define TFSXML_OPEN   2u
-#define TFSXML_LEVEL  2
+#define TFSXML_HEADER    1u
+#define TFSXML_OPEN      2u
+#define TFSXML_DEPTH_ONE 4u
+#define TFSXML_DEPTH_MAX 0xFCu
+#define TFSXML_LEVEL     8
 
 /*
  * attribute / value flags:
@@ -171,7 +174,15 @@ static void tfsxml_move(tfsxml_string* priv, const char* p) {
 }
 
 static void tfsxml_set_level(tfsxml_string* priv, unsigned level) {
-    priv->flags = (priv->flags & (TFSXML_HEADER | TFSXML_OPEN)) | (level << TFSXML_LEVEL);
+    priv->flags = (priv->flags & (TFSXML_HEADER | TFSXML_OPEN | TFSXML_DEPTH_MAX)) | (level << TFSXML_LEVEL);
+}
+
+/* One entered element less, no change if the count is unknown or if there is no entered element (junk end tag) */
+static void tfsxml_depth_decrease(tfsxml_string* priv) {
+    const unsigned depth = priv->flags & TFSXML_DEPTH_MAX;
+    if (depth && depth != TFSXML_DEPTH_MAX) {
+        priv->flags -= TFSXML_DEPTH_ONE;
+    }
 }
 
 /* Next attribute in an element header
@@ -432,6 +443,7 @@ int tfsxml_next(tfsxml_string* priv, tfsxml_string* n) {
                 n->len = (unsigned)(tfsxml_find_name_end(n->buf, q - 1) - n->buf);
                 n->flags = 0;
                 tfsxml_move(priv, q);
+                tfsxml_depth_decrease(priv);
                 return -1;
             default:
                 n->buf = p + 1;
@@ -578,6 +590,9 @@ int tfsxml_enter(tfsxml_string* priv) {
     }
 
     priv->flags &= ~TFSXML_OPEN;
+    if ((priv->flags & TFSXML_DEPTH_MAX) != TFSXML_DEPTH_MAX) {
+        priv->flags += TFSXML_DEPTH_ONE;
+    }
     return 0;
 }
 
@@ -585,6 +600,11 @@ int tfsxml_leave(tfsxml_string* priv) {
     unsigned level = priv->flags >> TFSXML_LEVEL;
 
     if (!level) {
+        /* An element must be entered */
+        if (!(priv->flags & TFSXML_DEPTH_MAX)) {
+            return -1;
+        }
+
         /* Exiting previous element header if needed */
         if ((priv->flags & TFSXML_HEADER) && tfsxml_leave_header(priv)) {
             return 1;
@@ -596,6 +616,7 @@ int tfsxml_leave(tfsxml_string* priv) {
             priv->flags &= ~TFSXML_OPEN;
             level++;
         }
+        tfsxml_depth_decrease(priv);
     }
 
     return tfsxml_skip(priv, level);
@@ -702,6 +723,7 @@ void tfsxml_decode(void* s, const tfsxml_string* v, void (*func)(void*, const ch
     const char* p = v->buf;
     const char* end;
     const char* begin;
+    int has_cdata_end = 1;
 
     if (!(v->flags & TFSXML_DECODE)) {
         func(s, v->buf, v->len);
@@ -729,16 +751,20 @@ void tfsxml_decode(void* s, const tfsxml_string* v, void (*func)(void*, const ch
                 continue;
             }
         }
-        else if (*p == '<' && tfsxml_markup_type(p, end) == tfsxml_cdata && (q = tfsxml_markup_end(p, end, tfsxml_cdata))) {
-            if (p > begin) {
-                func(s, begin, (unsigned)(p - begin));
+        else if (*p == '<' && has_cdata_end && tfsxml_markup_type(p, end) == tfsxml_cdata) {
+            q = tfsxml_markup_end(p, end, tfsxml_cdata);
+            if (q) {
+                if (p > begin) {
+                    func(s, begin, (unsigned)(p - begin));
+                }
+                if (q - 3 > p + 9) {
+                    func(s, p + 9, (unsigned)(q - 3 - (p + 9)));
+                }
+                p = q;
+                begin = p;
+                continue;
             }
-            if (q - 3 > p + 9) {
-                func(s, p + 9, (unsigned)(q - 3 - (p + 9)));
-            }
-            p = q;
-            begin = p;
-            continue;
+            has_cdata_end = 0; /* Not searched again for next sections, there is none after them too */
         }
         p++;
     }

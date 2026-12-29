@@ -80,7 +80,7 @@ tfsxml is not a validating parser:
 - end tags are counted, not matched with start tags (the name in the end tag
   is provided for checking it)
 - malformed content is parsed as much as possible, without crash or hang
-- nesting depth is limited to 2^30 levels when data is provided in several chunks
+- nesting depth is limited to 2^24 levels when data is provided in several chunks
 
 ## Build
 

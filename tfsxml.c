@@ -131,7 +131,7 @@ tfsxml_string tfsxml_strstr_charp(tfsxml_string a, const char* b) {
             if (c)
                 break;
         }
-        if (!len || *bb) {
+        if (!*bb) {
             return a;
         }
     }

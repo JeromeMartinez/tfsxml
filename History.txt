@@ -12,8 +12,9 @@ x tfsxml_enter: at most 1023 levels can be entered, -1 is returned for a deeper 
 + tfsxml_feed, tfsxml_finish: more data, end of the data (difference between complete and truncated content)
 + tfsxml_equal, tfsxml_type, tfsxml_decode_buffer, tfsxml_to_int64, tfsxml_to_uint64, tfsxml_to_double, tfsxml_to_bool
 + Benchmark and comparison with other XML and JSON libraries (Source/Bench)
-+ Faster (up to 60% for reading a whole content): content is searched by words of 8 bytes on 64-bit processors
-  (TFSXML_NO_WORD and TFSJSON_NO_WORD for not using them), short texts are copied without loop on each byte
++ Faster (about 2 times for reading a whole content): content is searched by blocks of 16 bytes with SSE2 on x86-64 processors,
+  by words of 8 bytes on other 64-bit processors (TFSXML_NO_SSE2, TFSJSON_NO_SSE2, TFSXML_NO_WORD and TFSJSON_NO_WORD for
+  not using them), short texts are copied without loop on each byte, short numbers are converted in a single pass
 + TFSXML_OK, TFSXML_END, TFSXML_MORE: names of the returned values
 + tfsxml.hpp, tfsjson.hpp: C++11 layers, loops on elements and attributes, values without copy (view(), std::string_view or
   its replacement before C++17)

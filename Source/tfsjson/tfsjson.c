@@ -118,13 +118,13 @@ static void move(tfsjson_parser* priv, const char* p) {
     || (defined(__GNUC__) && defined(_WIN64)) || (defined(_MSC_VER) && (defined(_M_X64) || defined(_M_ARM64))))
     #define TFSJSON_WORD
     #if defined(__GNUC__)
-        #define first_byte(mask) ((unsigned)__builtin_ctzll(mask) >> 3)
+        #define first_bit(mask) ((unsigned)__builtin_ctzll(mask))
     #else
         #include <intrin.h>
-        static __forceinline unsigned first_byte(uint64_t mask) {
+        static __forceinline unsigned first_bit(uint64_t mask) {
             unsigned long i;
             _BitScanForward64(&i, mask);
-            return (unsigned)i >> 3;
+            return (unsigned)i;
         }
     #endif
     /* The highest bit of a byte is set if the byte is c (or is less than c, c <= 0x80). Bytes after the first one found may be wrong */
@@ -132,6 +132,31 @@ static void move(tfsjson_parser* priv, const char* p) {
     #define TFSJSON_ZERO(x)     (((x) - TFSJSON_ALL(1)) & ~(x) & TFSJSON_ALL(0x80))
     #define TFSJSON_EQUAL(x, c) TFSJSON_ZERO((x) ^ TFSJSON_ALL(c))
     #define TFSJSON_LESS(x, c)  (((x) - TFSJSON_ALL(c)) & ~(x) & TFSJSON_ALL(0x80))
+#endif
+
+/* Blocks: 16 bytes with SSE2, available with all the x86-64 processors, else words of 8 bytes
+ * A mask is not 0 if a byte is found, TFSJSON_FIRST() is the position of the first one */
+#if defined(TFSJSON_WORD) && !defined(TFSJSON_NO_SSE2) && (defined(__SSE2__) || (defined(_M_X64) && !defined(_M_ARM64EC)))
+    #define TFSJSON_SSE2
+    #include <emmintrin.h>
+    typedef __m128i block;
+    typedef unsigned mask;
+    #define TFSJSON_LOAD(x, p)        ((x) = _mm_loadu_si128((const __m128i*)(const void*)(p)))
+    #define TFSJSON_FIND(x, c)        ((unsigned)_mm_movemask_epi8(_mm_cmpeq_epi8(x, _mm_set1_epi8(c))))
+    #define TFSJSON_FIND_OTHER(x, c)  (TFSJSON_FIND(x, c) ^ 0xFFFF)
+    #define TFSJSON_FIND_CONTROL(x)   ((unsigned)_mm_movemask_epi8(_mm_cmpeq_epi8(_mm_min_epu8(x, _mm_set1_epi8(' ')), x))) /* Or a space */
+    #define TFSJSON_FIRST(mask)       first_bit(mask)
+#elif defined(TFSJSON_WORD)
+    typedef uint64_t block;
+    typedef uint64_t mask;
+    #define TFSJSON_LOAD(x, p)        memcpy(&(x), p, 8)
+    #define TFSJSON_FIND(x, c)        TFSJSON_EQUAL(x, c)
+    #define TFSJSON_FIND_OTHER(x, c)  ((x) ^ TFSJSON_ALL(c))
+    #define TFSJSON_FIND_CONTROL(x)   TFSJSON_LESS(x, ' ' + 1)
+    #define TFSJSON_FIRST(mask)       (first_bit(mask) >> 3)
+#endif
+#ifdef TFSJSON_WORD
+    #define TFSJSON_BLOCK_SIZE        ((int)sizeof(block))
 #endif
 
 /* First character which is not a whitespace in [p, end), end if not found */
@@ -143,15 +168,16 @@ static const char* skip_spaces(const char* p, const char* end) {
     /* A line feed followed by an indentation is usual */
     if (p < end && is_space(*p)) {
         p++;
-        while (end - p >= 8) {
-            uint64_t x;
-            memcpy(&x, p, 8);
-            x ^= TFSJSON_ALL(' ');
-            if (x) {
-                p += first_byte(x);
+        while (end - p >= TFSJSON_BLOCK_SIZE) {
+            block x;
+            mask found;
+            TFSJSON_LOAD(x, p);
+            found = TFSJSON_FIND_OTHER(x, ' ');
+            if (found) {
+                p += TFSJSON_FIRST(found);
                 break;
             }
-            p += 8;
+            p += TFSJSON_BLOCK_SIZE;
         }
     }
 #endif
@@ -188,12 +214,13 @@ static const char* find(const char* p, const char* end, char c) {
     if (p < end && *p == c) {
         return p;
     }
-    for (i = 0; i < 4 && end - p >= 8; i++, p += 8) {
-        uint64_t x;
-        memcpy(&x, p, 8);
-        x = TFSJSON_EQUAL(x, c);
-        if (x) {
-            return p + first_byte(x);
+    for (i = 0; i < 4 && end - p >= TFSJSON_BLOCK_SIZE; i++, p += TFSJSON_BLOCK_SIZE) {
+        block x;
+        mask found;
+        TFSJSON_LOAD(x, p);
+        found = TFSJSON_FIND(x, c);
+        if (found) {
+            return p + TFSJSON_FIRST(found);
         }
     }
     {
@@ -341,16 +368,16 @@ static const char* string_end(const char* begin, const char* end, const char* ch
     if (!checked) {
         /* Most of strings are short and without escape sequence */
 #ifdef TFSJSON_WORD
-        int i;
-        for (i = 0; i < 16 && end - q >= 8; i++) {
-            uint64_t x;
-            memcpy(&x, q, 8);
-            x = TFSJSON_EQUAL(x, '"') | TFSJSON_EQUAL(x, '\\');
-            if (!x) {
-                q += 8;
+        while (end - q >= TFSJSON_BLOCK_SIZE) {
+            block x;
+            mask found;
+            TFSJSON_LOAD(x, q);
+            found = TFSJSON_FIND(x, '"') | TFSJSON_FIND(x, '\\');
+            if (!found) {
+                q += TFSJSON_BLOCK_SIZE;
                 continue;
             }
-            q += first_byte(x);
+            q += TFSJSON_FIRST(found);
             if (*q == '"') {
                 return q;
             }
@@ -405,6 +432,21 @@ static int get_literal(tfsjson_parser* priv, tfsjson_string* v, unsigned checked
     }
     else {
         p += checked;
+#ifdef TFSJSON_SSE2
+        while (end - p >= 16) {
+            /* From "+" to "9", except "," and "/", or "e" or "E" */
+            const __m128i x = _mm_loadu_si128((const __m128i*)(const void*)p);
+            const __m128i offset = _mm_sub_epi8(x, _mm_set1_epi8('+'));
+            const unsigned in_range = (unsigned)_mm_movemask_epi8(_mm_cmpeq_epi8(_mm_min_epu8(offset, _mm_set1_epi8('9' - '+')), offset));
+            const unsigned exponent = TFSJSON_FIND(_mm_or_si128(x, _mm_set1_epi8(0x20)), 'e');
+            const unsigned found = ((in_range | exponent) & ~(TFSJSON_FIND(x, ',') | TFSJSON_FIND(x, '/'))) ^ 0xFFFF;
+            if (found) {
+                p += TFSJSON_FIRST(found);
+                break;
+            }
+            p += 16;
+        }
+#endif
         while (p < end && ((*p >= '0' && *p <= '9') || *p == '-' || *p == '+' || *p == '.' || *p == 'e' || *p == 'E')) {
             p++;
         }
@@ -419,7 +461,94 @@ static int get_literal(tfsjson_parser* priv, tfsjson_string* v, unsigned checked
     return 0;
 }
 
-#ifdef TFSJSON_WORD
+#if defined(TFSJSON_SSE2)
+/* Bit i is set if byte i of the 64 ones is c. fold is 0x20 if the case bit is ignored, else 0 */
+static uint64_t find_in_64(const char* p, char c, char fold) {
+    uint64_t result = 0;
+    int i;
+    for (i = 48; i >= 0; i -= 16) {
+        __m128i x = _mm_loadu_si128((const __m128i*)(const void*)(p + i));
+        x = _mm_or_si128(x, _mm_set1_epi8(fold));
+        result = result << 16 | (unsigned)_mm_movemask_epi8(_mm_cmpeq_epi8(x, _mm_set1_epi8(c)));
+    }
+    return result;
+}
+
+static unsigned count_bits(uint64_t x) {
+    x -= (x >> 1) & TFSJSON_ALL(0x55);
+    x = (x & TFSJSON_ALL(0x33)) + ((x >> 2) & TFSJSON_ALL(0x33));
+    return (unsigned)((((x + (x >> 4)) & TFSJSON_ALL(0x0F)) * TFSJSON_ALL(1)) >> 56);
+}
+
+/* Skip of the content by 64 bytes, without branch depending on the place of the quotes and brackets (same method as simdjson)
+ * Stops after the last bracket to close, before 64 bytes having a backslash outside a string, and in long strings */
+static const char* skip_words(const char* p, const char* end, unsigned* flags) {
+    uint64_t in_string = (*flags & FLAG_IS_IN_STRING) ? ~(uint64_t)0 : 0;
+    uint64_t escaped = 0; /* The first byte is escaped by the last one of the previous block */
+    unsigned level = (*flags & SKIP_MASK) / SKIP_ONE;
+    unsigned count = 0; /* Blocks without quote in a string */
+    while (end - p >= 64 && count < 2) {
+        uint64_t quotes = find_in_64(p, '"', 0);
+        uint64_t backslashes = find_in_64(p, '\\', 0);
+        uint64_t next_escaped = 0, inside, opened, closed;
+        unsigned closed_count;
+        if (backslashes | escaped) {
+            /* Bytes escaped, i.e. after an odd count of backslashes */
+            uint64_t rest = backslashes & ~escaped, all = escaped;
+            while (rest) {
+                const uint64_t lowest = rest & (~rest + 1);
+                all |= lowest << 1;
+                next_escaped = lowest >> 63;
+                rest &= ~(lowest | lowest << 1);
+            }
+            quotes &= ~all;
+        }
+        count = in_string && !quotes ? count + 1 : 0;
+
+        /* Bytes after an odd count of quotes */
+        inside = quotes;
+        inside ^= inside << 1;
+        inside ^= inside << 2;
+        inside ^= inside << 4;
+        inside ^= inside << 8;
+        inside ^= inside << 16;
+        inside ^= inside << 32;
+        inside ^= in_string;
+
+        if ((backslashes & ~inside) || level > SKIP_MASK / SKIP_ONE - 64) {
+            break;
+        }
+        opened = find_in_64(p, '{', 0x20) & ~inside; /* 0x20: also "[" and "]" */
+        closed = find_in_64(p, '}', 0x20) & ~inside;
+        closed_count = count_bits(closed);
+        if (closed_count >= level) {
+            /* The last bracket to close may be here */
+            uint64_t brackets = opened | closed;
+            unsigned current = level;
+            while (brackets) {
+                const uint64_t lowest = brackets & (~brackets + 1);
+                if (lowest & opened) {
+                    current++;
+                }
+                else if (!--current) {
+                    *flags &= ~(unsigned)IS_SKIPPING;
+                    return p + first_bit(lowest) + 1;
+                }
+                brackets ^= lowest;
+            }
+        }
+        level += count_bits(opened) - closed_count;
+        in_string = inside >> 63 ? ~(uint64_t)0 : 0;
+        escaped = next_escaped;
+        p += 64;
+    }
+    if (escaped) {
+        p--; /* Resume from the backslash */
+    }
+    *flags = (*flags & ~(unsigned)IS_SKIPPING) | (level * SKIP_ONE) | (in_string ? FLAG_IS_IN_STRING : 0);
+    return p;
+}
+#elif defined(TFSJSON_WORD)
     /* Same as TFSJSON_ZERO but right for all the bytes, and count of the bytes found */
     #define TFSJSON_ZEROS(x)    (~((((x) & TFSJSON_ALL(0x7F)) + TFSJSON_ALL(0x7F)) | (x)) & TFSJSON_ALL(0x80))
     #define TFSJSON_COUNT(mask) ((unsigned)((((mask) >> 7) * TFSJSON_ALL(1)) >> 56))
@@ -477,6 +606,9 @@ static int skip_content(tfsjson_parser* priv) {
 #ifdef TFSJSON_WORD
         if (flags & SKIP_MASK) {
             p = skip_words(p, end, &flags);
+            if (!(flags & IS_SKIPPING)) {
+                break;
+            }
         }
 #endif
         if (flags & FLAG_IS_IN_STRING) {
@@ -950,11 +1082,12 @@ void tfsjson_decode(void* s, const tfsjson_string* v, void (*func)(void*, const 
         unsigned escape_len = 2;
 
 #ifdef TFSJSON_WORD
-        if (*buf != '\\' && len >= 8) {
-            uint64_t x;
-            memcpy(&x, buf, 8);
-            x = TFSJSON_EQUAL(x, '\\');
-            escape_len = x ? first_byte(x) : 8;
+        if (*buf != '\\' && len >= TFSJSON_BLOCK_SIZE) {
+            block x;
+            mask found;
+            TFSJSON_LOAD(x, buf);
+            found = TFSJSON_FIND(x, '\\');
+            escape_len = found ? TFSJSON_FIRST(found) : TFSJSON_BLOCK_SIZE;
             buf += escape_len;
             len -= escape_len;
             continue;
@@ -1242,12 +1375,60 @@ static double make_double(char* digits, unsigned count, long exponent) {
 #endif
 }
 
+#if TFSJSON_EXACT_DOUBLE
+/* Same as 10^n, n is the count of digits after the decimal separator, or the exponent */
+static const double powers[] = {
+    1e0, 1e1, 1e2, 1e3, 1e4, 1e5, 1e6, 1e7, 1e8, 1e9, 1e10, 1e11,
+    1e12, 1e13, 1e14, 1e15, 1e16, 1e17, 1e18, 1e19, 1e20, 1e21, 1e22
+};
+
+/* Most of numbers: at most 19 digits and no exponent. Return 0 if it is something else (it may be valid) */
+static int to_double_fast(const char* p, const char* end, double* result) {
+    uint64_t mantissa = 0;
+    const char* dot;
+    unsigned digit, count = 0;
+    const int negative = *p == '-';
+    double value;
+    p += negative;
+    if (end - p > 20 || p == end) {
+        return 0;
+    }
+    dot = p;
+    while (p < end && (digit = (unsigned)(unsigned char)*p - '0') <= 9) {
+        mantissa = mantissa * 10 + digit;
+        p++;
+    }
+    if (p == dot) {
+        return 0;
+    }
+    if (p < end) {
+        if (*p != '.') {
+            return 0;
+        }
+        dot = ++p;
+        while (p < end && (digit = (unsigned)(unsigned char)*p - '0') <= 9) {
+            mantissa = mantissa * 10 + digit;
+            p++;
+        }
+        count = (unsigned)(p - dot);
+    }
+    else if (end - dot > 19) {
+        return 0;
+    }
+    if (p < end || mantissa >> 53) {
+        return 0;
+    }
+    value = (double)mantissa;
+    if (count) {
+        value /= powers[count];
+    }
+    *result = negative ? -value : value;
+    return 1;
+}
+#endif
+
 int tfsjson_to_double(const tfsjson_string* v, double* result) {
 #if TFSJSON_EXACT_DOUBLE
-    static const double powers[] = {
-        1e0, 1e1, 1e2, 1e3, 1e4, 1e5, 1e6, 1e7, 1e8, 1e9, 1e10, 1e11,
-        1e12, 1e13, 1e14, 1e15, 1e16, 1e17, 1e18, 1e19, 1e20, 1e21, 1e22
-    };
     uint64_t mantissa = 0;
 #endif
     char small[64];
@@ -1264,6 +1445,11 @@ int tfsjson_to_double(const tfsjson_string* v, double* result) {
     if (!p || p == end || end - p > 100000000) {
         return -1;
     }
+#if TFSJSON_EXACT_DOUBLE
+    if (to_double_fast(p, end, result)) {
+        return 0;
+    }
+#endif
     negative = *p == '-';
     if (*p == '-' || *p == '+') {
         p++;

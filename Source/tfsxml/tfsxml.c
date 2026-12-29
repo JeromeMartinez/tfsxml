@@ -136,13 +136,13 @@ enum tfsxml_state {
     || (defined(__GNUC__) && defined(_WIN64)) || (defined(_MSC_VER) && (defined(_M_X64) || defined(_M_ARM64))))
     #define TFSXML_WORD
     #if defined(__GNUC__)
-        #define tfsxml_first(mask) ((unsigned)__builtin_ctzll(mask) >> 3)
+        #define tfsxml_first_bit(mask) ((unsigned)__builtin_ctzll(mask))
     #else
         #include <intrin.h>
-        static __forceinline unsigned tfsxml_first(uint64_t mask) {
+        static __forceinline unsigned tfsxml_first_bit(uint64_t mask) {
             unsigned long i;
             _BitScanForward64(&i, mask);
-            return (unsigned)i >> 3;
+            return (unsigned)i;
         }
     #endif
     /* The highest bit of a byte is set if the byte is c (or is less than c, c <= 0x80). Bytes after the first one found may be wrong */
@@ -150,6 +150,31 @@ enum tfsxml_state {
     #define TFSXML_ZERO(x)     (((x) - TFSXML_ALL(1)) & ~(x) & TFSXML_ALL(0x80))
     #define TFSXML_EQUAL(x, c) TFSXML_ZERO((x) ^ TFSXML_ALL(c))
     #define TFSXML_LESS(x, c)  (((x) - TFSXML_ALL(c)) & ~(x) & TFSXML_ALL(0x80))
+#endif
+
+/* Blocks: 16 bytes with SSE2, available with all the x86-64 processors, else words of 8 bytes
+ * A mask is not 0 if a byte is found, TFSXML_FIRST() is the position of the first one */
+#if defined(TFSXML_WORD) && !defined(TFSXML_NO_SSE2) && (defined(__SSE2__) || (defined(_M_X64) && !defined(_M_ARM64EC)))
+    #define TFSXML_SSE2
+    #include <emmintrin.h>
+    typedef __m128i tfsxml_block;
+    typedef unsigned tfsxml_mask;
+    #define TFSXML_LOAD(x, p)        ((x) = _mm_loadu_si128((const __m128i*)(const void*)(p)))
+    #define TFSXML_FIND(x, c)        ((unsigned)_mm_movemask_epi8(_mm_cmpeq_epi8(x, _mm_set1_epi8(c))))
+    #define TFSXML_FIND_OTHER(x, c)  (TFSXML_FIND(x, c) ^ 0xFFFF)
+    #define TFSXML_FIND_CONTROL(x)   ((unsigned)_mm_movemask_epi8(_mm_cmpeq_epi8(_mm_min_epu8(x, _mm_set1_epi8(' ')), x))) /* Or a space */
+    #define TFSXML_FIRST(mask)       tfsxml_first_bit(mask)
+#elif defined(TFSXML_WORD)
+    typedef uint64_t tfsxml_block;
+    typedef uint64_t tfsxml_mask;
+    #define TFSXML_LOAD(x, p)        memcpy(&(x), p, 8)
+    #define TFSXML_FIND(x, c)        TFSXML_EQUAL(x, c)
+    #define TFSXML_FIND_OTHER(x, c)  ((x) ^ TFSXML_ALL(c))
+    #define TFSXML_FIND_CONTROL(x)   TFSXML_LESS(x, ' ' + 1)
+    #define TFSXML_FIRST(mask)       (tfsxml_first_bit(mask) >> 3)
+#endif
+#ifdef TFSXML_WORD
+    #define TFSXML_BLOCK_SIZE        ((int)sizeof(tfsxml_block))
 #endif
 
 /* First c in [p, end), NULL if not found
@@ -164,12 +189,13 @@ static const char* tfsxml_find(const char* p, const char* end, char c) {
     if (p < end && *p == c) {
         return p;
     }
-    for (i = 0; i < 4 && end - p >= 8; i++, p += 8) {
-        uint64_t x;
-        memcpy(&x, p, 8);
-        x = TFSXML_EQUAL(x, c);
-        if (x) {
-            return p + tfsxml_first(x);
+    for (i = 0; i < 4 && end - p >= TFSXML_BLOCK_SIZE; i++, p += TFSXML_BLOCK_SIZE) {
+        tfsxml_block x;
+        tfsxml_mask found;
+        TFSXML_LOAD(x, p);
+        found = TFSXML_FIND(x, c);
+        if (found) {
+            return p + TFSXML_FIRST(found);
         }
     }
     {
@@ -198,22 +224,24 @@ static const char* tfsxml_find(const char* p, const char* end, char c) {
 static const char* tfsxml_find_content(const char* p, const char* end, char c, unsigned* has_reference, unsigned flag) {
     const char* q;
 #ifdef TFSXML_WORD
-    int i;
-    for (i = 0; i < 8 && end - p >= 8; i++, p += 8) {
-        uint64_t x, reference;
-        memcpy(&x, p, 8);
-        reference = TFSXML_EQUAL(x, '&');
-        x = TFSXML_EQUAL(x, c);
-        if (x | reference) {
-            if (!x) {
+    while (end - p >= TFSXML_BLOCK_SIZE) {
+        tfsxml_block x;
+        tfsxml_mask found, reference;
+        TFSXML_LOAD(x, p);
+        found = TFSXML_FIND(x, c);
+        reference = TFSXML_FIND(x, '&');
+        if (found | reference) {
+            if (!found) {
                 *has_reference = flag;
-                continue;
+                /* The other ones are not useful */
+                return tfsxml_find(p + TFSXML_BLOCK_SIZE, end, c);
             }
-            if (reference & (x ^ (x - 1))) {
+            if (reference & (found ^ (found - 1))) {
                 *has_reference = flag;
             }
-            return p + tfsxml_first(x);
+            return p + TFSXML_FIRST(found);
         }
+        p += TFSXML_BLOCK_SIZE;
     }
 #endif
     q = tfsxml_find(p, end, c);
@@ -246,19 +274,20 @@ static TFSXML_NOINLINE const char* tfsxml_find_end_cold(const char* p, const cha
 /* End of an element name */
 static const char* tfsxml_find_name_end(const char* p, const char* end) {
 #ifdef TFSXML_WORD
-    while (end - p >= 8) {
-        uint64_t x;
-        memcpy(&x, p, 8);
-        x = TFSXML_LESS(x, ' ' + 1) | TFSXML_EQUAL(x, '/') | TFSXML_EQUAL(x, '>');
-        if (x) {
-            p += tfsxml_first(x);
+    while (end - p >= TFSXML_BLOCK_SIZE) {
+        tfsxml_block x;
+        tfsxml_mask found;
+        TFSXML_LOAD(x, p);
+        found = TFSXML_FIND_CONTROL(x) | TFSXML_FIND(x, '/') | TFSXML_FIND(x, '>');
+        if (found) {
+            p += TFSXML_FIRST(found);
             if (tfsxml_is_name_end(*p)) {
                 return p;
             }
             p++; /* Other control character */
             continue;
         }
-        p += 8;
+        p += TFSXML_BLOCK_SIZE;
     }
 #endif
     while (p < end && !tfsxml_is_name_end(*p)) {
@@ -1564,15 +1593,16 @@ void tfsxml_decode(void* s, const tfsxml_string* v, void (*func)(void*, const ch
     while (p < end) {
         const char* q;
 #ifdef TFSXML_WORD
-        while (end - p >= 8) {
-            uint64_t x;
-            memcpy(&x, p, 8);
-            x = TFSXML_EQUAL(x, '&') | TFSXML_EQUAL(x, '<');
-            if (x) {
-                p += tfsxml_first(x);
+        while (end - p >= TFSXML_BLOCK_SIZE) {
+            tfsxml_block x;
+            tfsxml_mask found;
+            TFSXML_LOAD(x, p);
+            found = TFSXML_FIND(x, '&') | TFSXML_FIND(x, '<');
+            if (found) {
+                p += TFSXML_FIRST(found);
                 break;
             }
-            p += 8;
+            p += TFSXML_BLOCK_SIZE;
         }
         if (p == end) {
             break;
@@ -1972,12 +2002,60 @@ static double tfsxml_make_double(char* digits, unsigned count, long exponent) {
 #endif
 }
 
+#if TFSXML_EXACT_DOUBLE
+/* Same as 10^n, n is the count of digits after the decimal separator, or the exponent */
+static const double tfsxml_powers[] = {
+    1e0, 1e1, 1e2, 1e3, 1e4, 1e5, 1e6, 1e7, 1e8, 1e9, 1e10, 1e11,
+    1e12, 1e13, 1e14, 1e15, 1e16, 1e17, 1e18, 1e19, 1e20, 1e21, 1e22
+};
+
+/* Most of numbers: at most 19 digits and no exponent. Return 0 if it is something else (it may be valid) */
+static int tfsxml_to_double_fast(const char* p, const char* end, double* result) {
+    uint64_t mantissa = 0;
+    const char* dot;
+    unsigned digit, count = 0;
+    const int negative = *p == '-';
+    double value;
+    p += negative;
+    if (end - p > 20 || p == end) {
+        return 0;
+    }
+    dot = p;
+    while (p < end && (digit = (unsigned)(unsigned char)*p - '0') <= 9) {
+        mantissa = mantissa * 10 + digit;
+        p++;
+    }
+    if (p == dot) {
+        return 0;
+    }
+    if (p < end) {
+        if (*p != '.') {
+            return 0;
+        }
+        dot = ++p;
+        while (p < end && (digit = (unsigned)(unsigned char)*p - '0') <= 9) {
+            mantissa = mantissa * 10 + digit;
+            p++;
+        }
+        count = (unsigned)(p - dot);
+    }
+    else if (end - dot > 19) {
+        return 0;
+    }
+    if (p < end || mantissa >> 53) {
+        return 0;
+    }
+    value = (double)mantissa;
+    if (count) {
+        value /= tfsxml_powers[count];
+    }
+    *result = negative ? -value : value;
+    return 1;
+}
+#endif
+
 int tfsxml_to_double(const tfsxml_string* v, double* result) {
 #if TFSXML_EXACT_DOUBLE
-    static const double powers[] = {
-        1e0, 1e1, 1e2, 1e3, 1e4, 1e5, 1e6, 1e7, 1e8, 1e9, 1e10, 1e11,
-        1e12, 1e13, 1e14, 1e15, 1e16, 1e17, 1e18, 1e19, 1e20, 1e21, 1e22
-    };
     uint64_t mantissa = 0;
 #endif
     char small[64];
@@ -1994,6 +2072,11 @@ int tfsxml_to_double(const tfsxml_string* v, double* result) {
     if (!p || p == end || end - p > 100000000) {
         return -1;
     }
+#if TFSXML_EXACT_DOUBLE
+    if (tfsxml_to_double_fast(p, end, result)) {
+        return 0;
+    }
+#endif
     negative = *p == '-';
     if (*p == '-' || *p == '+') {
         p++;
@@ -2067,7 +2150,7 @@ int tfsxml_to_double(const tfsxml_string* v, double* result) {
 #if TFSXML_EXACT_DOUBLE
     else if (count <= 19 && !(mantissa >> 53) && exponent >= -22 && exponent <= 22) {
         value = (double)mantissa;
-        value = exponent < 0 ? value / powers[-exponent] : value * powers[exponent];
+        value = exponent < 0 ? value / tfsxml_powers[-exponent] : value * tfsxml_powers[exponent];
     }
 #endif
     else if (exponent + (long)count > 400) {

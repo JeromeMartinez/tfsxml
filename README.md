@@ -114,9 +114,14 @@ refused. Skipped content is not checked. `TFSJSON_NO_LIBC` removes the use of
 
 When content is refused, functions return -1 and the parser no longer advances:
 what was already provided is valid, the loops of the caller end as at the end of
-the content, but `len` is not 0 and `buf` is at the refused place.
+the element, but the string filled by `tfsjson_next()` has a `buf` which is
+`NULL`, instead of the closing bracket (`}` or `]`).
 `tfsjson_leave()` skips the end of the refused element, for continuing with the
 following ones.
+
+As with tfsxml, what follows the root value is parsed: content with one JSON
+value per line is supported, and 1 (more data is needed) is returned after the
+last one.
 
 At most 2047 levels can be entered: `tfsjson_enter()` returns -1 for the next
 one, it is then skipped as any not entered element. A skip is also limited to

@@ -57,9 +57,9 @@ extern "C"
  *
  * @note this is not a validator, some malformed contents are accepted.
  *       When malformed content is detected, functions return -1 and the parser no longer advances: what was already provided
- *       is valid, the loops of the caller end, and priv->buf is at the malformed place (priv->len is not 0).
+ *       is valid, the loops of the caller end, and priv->buf is at the malformed place (n->buf is NULL with tfsjson_next).
  *       tfsjson_leave skips the end of the malformed element, for continuing with the following ones.
- *       A closing bracket always closes the current level, even if it is not the expected one (e.g. "[1}"), it is not reported
+ *       A closing bracket always closes the current level, even if it is not the expected one (e.g. "[1}")
  *
  * @note nesting depth is limited to 2047 entered levels, tfsjson_enter returns -1 for the next one (as if it was not possible to enter).
  *       It is then skipped by the next call, as any not entered element.
@@ -107,6 +107,10 @@ int tfsjson_init(tfsjson_string* priv, const void* buf, unsigned len, unsigned v
  *
  * @note the type of the element value is available with tfsjson_type(n)
  * @note the value of the previous element is skipped if it was not read
+ * @note when -1 is returned at the end of the current element, n receives the closing bracket ("}" or "]", without type),
+ *       n->buf is NULL if the content is refused
+ * @note same as tfsxml_next, what follows the root value is parsed (e.g. one JSON value per line),
+ *       so 1 is returned after the last root value, as more data may be available
  */
 int tfsjson_next(tfsjson_string* priv, tfsjson_string* n);
 

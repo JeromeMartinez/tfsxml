@@ -60,7 +60,8 @@ Walk modes (each expected trace has all of them, see `RegressionTest_Trace.c`):
 The walk enters at most 32 levels, deeper content is skipped by the parser.
 
 JSON files (`.json`, `RegressionTest_Json_Trace.c`) have the same traces, with
-the type of the element after the returned value (`-` if there is no name) and
+the type of the element after the returned value (`-` if there is no name), the
+closing bracket after `next -1` (nothing if the content is refused) and
 without the `enter` and `mixed` modes:
 
 ```

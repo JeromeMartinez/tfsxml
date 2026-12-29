@@ -73,8 +73,8 @@ static int parse_level(tfsjson_string* p, int depth) {
         }
     }
 
-    /* -1 is the end of the level */
-    return result > 0;
+    /* -1 is the end of the level (n is then the closing bracket). At the root, more data is only an optional other value */
+    return depth && result > 0;
 }
 
 int main(int argc, char* argv[]) {

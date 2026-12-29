@@ -244,6 +244,9 @@ static int call(walker* w, int type, tfsjson_string* s) {
         trace_puts(w->out, type_names[tfsjson_type(s)]);
         put_string(w, s);
     }
+    else if (result < 0 && type == call_next && s->buf) {
+        put_string(w, s); /* Closing bracket */
+    }
     snprintf(tmp, sizeof(tmp), " @%lu\n", consumed(w));
     trace_puts(w->out, tmp);
     if (result > 0 && !w->stop) {
@@ -418,6 +421,9 @@ int json_walk_chaos(const unsigned char* data, size_t size, unsigned seed, trace
             if (!result && (type == call_next || type == call_value)) {
                 put_string(&w, &s); /* All bytes are read */
                 w.rng += (unsigned)tfsjson_strcmp_charp(s, "a");
+            }
+            else if (result < 0 && type == call_next) {
+                put_string(&w, &s);
             }
             else if (result > 0) {
                 refill(&w);

@@ -164,6 +164,7 @@ static const time_pattern time_json_patterns[] = {
     { "nested objects",              "", "{\"a\":", "1", "}", "", 1 },
     { "nested arrays in skipped",    "[[", "[", "", "]", "]]", 1 },
     { "start of arrays only",        "", "[", "", "", "", 1 },
+    { "root values",                 "", "[1]\n", "", "", "", 1 },
     { "end of arrays only",          "[]", "]", "", "", "", 1 },
     { "commas only",                 "[", ",", "", "", "", 1 },
     { "commas after an item",        "[1", ",", "", "", "", 1 },
@@ -341,10 +342,12 @@ static void time_json_walk(tfsjson_string* p, time_walker* w, int mode) {
         }
         w->count++;
         if (result) {
-            if (!depth) {
-                return; /* Only one root value */
+            if (!n.buf) {
+                return; /* Refused */
             }
-            depth--;
+            if (depth) {
+                depth--;
+            }
             continue;
         }
         tfsjson_decode(&w->count, &n, time_append);

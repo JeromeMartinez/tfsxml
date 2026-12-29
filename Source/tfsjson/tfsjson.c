@@ -511,6 +511,10 @@ int tfsjson_next(tfsjson_string* priv, tfsjson_string* n) {
     unsigned types, checked;
     int kind;
 
+    n->buf = NULL;
+    n->len = 0;
+    n->flags = 0;
+
     checked = resume(priv, &kind);
     if (checked && kind != resume_value && check_name(priv, checked, kind)) {
         return 1;
@@ -524,9 +528,9 @@ int tfsjson_next(tfsjson_string* priv, tfsjson_string* n) {
         }
     }
 
-    /* Only one root value */
-    if (!(priv->flags & DEPTH_MASK) && (priv->flags & FLAG_NEED_COMMA)) {
-        return -1;
+    /* No comma between root values */
+    if (!(priv->flags & DEPTH_MASK)) {
+        priv->flags &= ~FLAG_NEED_COMMA;
     }
 
     skip_spaces(priv);
@@ -548,12 +552,16 @@ int tfsjson_next(tfsjson_string* priv, tfsjson_string* n) {
 
     /* End of the current level, whatever is the type of the bracket (same as when skipping) */
     types = priv->flags & TYPES_MASK;
-    if ((*priv->buf == '}' || *priv->buf == ']') && (priv->flags & DEPTH_MASK)) {
+    if (*priv->buf == '}' || *priv->buf == ']') {
         if (priv->flags & FLAG_IS_AFTER_COMMA) {
             return -1; /* Malformed */
         }
+        n->buf = priv->buf;
+        n->len = 1;
         next_char(priv);
-        leave_level(priv);
+        if (priv->flags & DEPTH_MASK) {
+            leave_level(priv);
+        }
         return -1;
     }
 
@@ -562,9 +570,6 @@ int tfsjson_next(tfsjson_string* priv, tfsjson_string* n) {
     }
 
     /* Name, it is a string followed by a colon */
-    n->buf = NULL;
-    n->len = 0;
-    n->flags = 0;
     if ((priv->flags & DEPTH_MASK) && (types == TYPES_ONE || !(types & TYPES_ONE))) {
         const int is_object = types != TYPES_ONE; /* Else not known */
         int result = -1;
@@ -595,12 +600,12 @@ int tfsjson_next(tfsjson_string* priv, tfsjson_string* n) {
                 }
                 return 1;
             }
-            if (is_object) {
-                return -1; /* Malformed */
-            }
             n->buf = NULL;
             n->len = 0;
             n->flags = 0;
+            if (is_object) {
+                return -1; /* Malformed */
+            }
         }
         if (!is_object) {
             /* The type of the current level is now known */
@@ -612,6 +617,9 @@ int tfsjson_next(tfsjson_string* priv, tfsjson_string* n) {
     type = type_from_char(*priv->buf);
     if (type == TFSJSON_NONE) {
         *priv = priv_bak;
+        n->buf = NULL;
+        n->len = 0;
+        n->flags = 0;
         return -1; /* Malformed */
     }
     n->flags |= (unsigned)type << TYPE_OFFSET;

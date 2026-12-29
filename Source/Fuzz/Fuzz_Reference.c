@@ -53,11 +53,26 @@ SOFTWARE.
 #define tfsxml_prefix ref_tfsxml_prefix
 #define tfsxml_strcmp_local_charp ref_tfsxml_strcmp_local_charp
 #define tfsxml_strcmp_prefix_charp ref_tfsxml_strcmp_prefix_charp
+#define tfsxml_feed ref_tfsxml_feed
+#define tfsxml_finish ref_tfsxml_finish
+#define tfsxml_type ref_tfsxml_type
+#define tfsxml_equal ref_tfsxml_equal
+#define tfsxml_decode_buffer ref_tfsxml_decode_buffer
+#define tfsxml_to_int64 ref_tfsxml_to_int64
+#define tfsxml_to_uint64 ref_tfsxml_to_uint64
+#define tfsxml_to_double ref_tfsxml_to_double
+#define tfsxml_to_bool ref_tfsxml_to_bool
 
 /* Walker renamed */
 #define REGRESSIONTEST_PREFIX ref_
 
 #include TFSXML_FUZZ_REFERENCE
+
+/* Version without a dedicated type for the parser */
+#ifndef TFSXML_OK
+    typedef tfsxml_string tfsxml_parser;
+#endif
+
 #include "RegressionTest/RegressionTest_Trace.c"
 
 #else

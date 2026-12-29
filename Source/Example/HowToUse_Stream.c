@@ -45,35 +45,51 @@ typedef struct stream {
     char*         buf;
     size_t        cap;
     size_t        chunk;
-    tfsxml_string p;
+    int           is_finished;
+    tfsxml_parser p;
 } stream;
 
 static int    names_count;
 static char** names;
 
-/* More data after the bytes not consumed by the parser, return 0 if no more data */
-static int refill(stream* s) {
-    size_t keep = s->p.len, read;
-    memmove(s->buf, s->p.buf, keep);
-    if (keep + s->chunk > s->cap) {
-        char* buf = (char*)realloc(s->buf, keep + s->chunk);
-        if (!buf) {
-            return 0;
-        }
-        s->buf = buf;
-        s->cap = keep + s->chunk;
+/* More data after the len bytes not consumed by the parser, return the new length */
+static size_t read_more(stream* s, const char* buf, size_t len) {
+    if (buf != s->buf) {
+        memmove(s->buf, buf, len);
     }
-    read = fread(s->buf + keep, 1, s->chunk, s->f);
-    s->p.buf = s->buf;
-    s->p.len = (unsigned)(keep + read);
-    return read != 0;
+    if (len + s->chunk > s->cap) {
+        char* resized = (char*)realloc(s->buf, len + s->chunk);
+        if (!resized) {
+            return len;
+        }
+        s->buf = resized;
+        s->cap = len + s->chunk;
+    }
+    return len + fread(s->buf + len, 1, s->chunk, s->f);
+}
+
+/* Return 0 if there is nothing more to parse */
+static int refill(stream* s) {
+    const size_t old_len = s->p.len;
+    const size_t len = read_more(s, s->p.buf, old_len);
+    tfsxml_feed(&s->p, s->buf, (unsigned)len);
+    if (len != old_len) {
+        return 1;
+    }
+
+    /* End of the file, the last call is done again only if this is not already known */
+    if (s->is_finished) {
+        return 0;
+    }
+    s->is_finished = 1;
+    return tfsxml_finish(&s->p);
 }
 
 /* Call FUNCTION again with more data while the parser needs more data */
 #define CALL(RESULT, FUNCTION) \
     do { \
         RESULT = FUNCTION; \
-    } while (RESULT == 1 && refill(s))
+    } while (RESULT == TFSXML_MORE && refill(s))
 
 static void print_append(void* f, const char* buf, unsigned len) {
     fwrite(buf, 1, len, (FILE*)f);
@@ -86,7 +102,7 @@ static void print(const tfsxml_string* s) {
 static int is_in_list(tfsxml_string n) {
     int i;
     for (i = 0; i < names_count; i++) {
-        if (!tfsxml_strcmp_charp(n, names[i])) {
+        if (tfsxml_equal(n, names[i])) {
             return 1;
         }
     }
@@ -107,7 +123,7 @@ static int parse_level(stream* s, int depth) {
         for (i = 0; i < depth; i++) {
             fputs("  ", stdout);
         }
-        if (n.len && (n.buf[0] == '?' || n.buf[0] == '!')) {
+        if (tfsxml_type(&n) != TFSXML_ELEMENT) {
             printf("<%.*s>\n", (int)n.len, n.buf);
             continue;
         }
@@ -149,25 +165,15 @@ static int parse_level(stream* s, int depth) {
         }
     }
 
-    /* -1 is the end of the level, 1 at the end of the content */
-    return result > 0 && depth;
-}
-
-static int only_spaces(const char* buf, size_t len) {
-    size_t i = len >= 3 && !memcmp(buf, "\xEF\xBB\xBF", 3) ? 3 : 0;
-    for (; i < len; i++) {
-        if (buf[i] != ' ' && buf[i] != '\t' && buf[i] != '\r' && buf[i] != '\n') {
-            return 0;
-        }
-    }
-    return 1;
+    /* TFSXML_END at the end of the level, more data is not available or the whole content is already parsed */
+    return result == TFSXML_MORE && (depth || tfsxml_finish(&s->p));
 }
 
 int main(int argc, char* argv[]) {
     stream str;
     stream* s = &str;
     size_t size = 0;
-    int truncated;
+    int result, truncated;
 
     if (argc < 2) {
         fputs("Usage: HowToUse_Stream file.xml [chunk size [element names]]\n", stderr);
@@ -189,21 +195,14 @@ int main(int argc, char* argv[]) {
     s->cap = s->chunk;
 
     /* First chunk, more if there are only whitespaces */
-    for (;;) {
-        s->p.buf = s->buf;
-        s->p.len = (unsigned)size;
-        if (!refill(s)) {
-            fprintf(stderr, "%s is not XML\n", argv[1]);
-            return 1;
-        }
-        size = s->p.len;
-        if (!tfsxml_init(&s->p, s->buf, (unsigned)size, 0)) {
-            break;
-        }
-        if (!only_spaces(s->buf, size)) {
-            fprintf(stderr, "%s is not XML\n", argv[1]);
-            return 1;
-        }
+    do {
+        const size_t len = read_more(s, s->buf, size);
+        result = len == size ? TFSXML_END : tfsxml_init(&s->p, s->buf, (unsigned)len, 0);
+        size = len;
+    } while (result == TFSXML_MORE);
+    if (result) {
+        fprintf(stderr, "%s is not XML\n", argv[1]);
+        return 1;
     }
 
     /* Parsing */

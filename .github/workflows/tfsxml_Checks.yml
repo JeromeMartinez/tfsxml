@@ -163,7 +163,7 @@ jobs:
           $root = Split-Path "${{ matrix.solution }}"
           $failed = 0
           foreach ($platform in "x64", "Win32") {
-            foreach ($test in @("RegressionTest.exe", "Files", "Json"), @("RegressionTest_TinyXml2.exe", "TinyXml2")) {
+            foreach ($test in @("RegressionTest.exe", "Files", "Json"), @("RegressionTest_TinyXml2.exe", "TinyXml2"), @("RegressionTest_Cpp.exe")) {
               $exe = Get-ChildItem $root -Recurse -Filter $test[0] | Where-Object { $_.FullName -match "\\$platform\\" } | Select-Object -First 1
               if (!$exe) { Write-Output "$($test[0]) ($platform) not found"; $failed = 1; continue }
               Write-Output $exe.FullName
@@ -197,6 +197,11 @@ jobs:
           g++ -std=c++11 -Wall -Wextra -Werror -ISource header_json.cpp Source/tfsjson/tfsjson.c -o header_json
           for cxx in g++ clang++; do
             $cxx -std=c++11 -pedantic -Wall -Wextra -Wshadow -Wconversion -Werror -c Source/tfsxml/tfsxml_tinyxml2.cpp -o tinyxml2.o
+            for std in 11 14 17 20; do
+              $cxx -std=c++$std -pedantic -Wall -Wextra -Wshadow -Wconversion -Werror -ISource -c Source/RegressionTest/RegressionTest_Cpp.cpp -o cpp_layers.o
+              $cxx cpp_layers.o c89.o c89_json.o -o cpp_layers
+              ./cpp_layers
+            done
           done
 
   # tinyxml2 compatibility layer compared with tinyxml2 6.2.0: all test files, differential fuzzing

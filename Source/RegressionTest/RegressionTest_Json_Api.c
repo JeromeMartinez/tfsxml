@@ -46,7 +46,8 @@ static void check_result(int ok, const char* text, int line) {
     }
 }
 
-static tfsjson_string p, n, v;
+static tfsjson_parser p;
+static tfsjson_string n, v;
 
 static int start(const char* json) {
     return tfsjson_init(&p, json, (unsigned)strlen(json), 0);
@@ -409,49 +410,210 @@ static void test_after_malformed(void) {
     }
 }
 
-/* The nesting level is limited, the limit must be reported */
+/* No limit on the count of entered elements */
 static void test_depth(void) {
+    static const int depths[] = { 1, 7, 2047, 2048, 20000 };
+    char brackets[1024];
     trace t;
-    int i, depth = 0;
+    int i, d;
     trace_init(&t);
-    for (i = 0; i < 20000; i++) {
-        trace_puts(&t, "[");
-    }
-    CHECK(!start(t.buf));
-    while (!tfsjson_next(&p, &n) && !tfsjson_enter(&p)) {
-        depth++;
-    }
-    CHECK(depth == 2047);
-    CHECK(!start(t.buf) && !tfsjson_next(&p, &n));
-    CHECK(tfsjson_next(&p, &n) == -1);
-
-    /* An element which can not be entered is skipped, if its content is not deeper than the limit */
-    for (depth = 2048; depth <= 4095; depth += 2047) {
+    for (d = 0; d < (int)(sizeof(depths) / sizeof(*depths)); d++) {
+        const int depth = depths[d];
         t.len = 0;
         for (i = 0; i < depth; i++) {
             trace_puts(&t, "[");
         }
-        for (i = 0; i < depth - 1; i++) {
+        for (i = 0; i < depth; i++) {
             trace_puts(&t, "]");
         }
-        trace_puts(&t, ",2]");
+        trace_puts(&t, "2 ");
         CHECK(!start(t.buf));
-        for (i = 0; i < 2047; i++) {
+        for (i = 0; i < depth; i++) {
             CHECK(!tfsjson_next(&p, &n) && !tfsjson_enter(&p));
         }
-        CHECK(next_is(NULL, TFSJSON_ARRAY));
-        CHECK(tfsjson_enter(&p) == -1);
-        for (i = 0; i < (depth == 2048 ? 2046 : 5000); i++) {
-            CHECK(tfsjson_next(&p, &n) == -1);
+        for (i = 0; i < depth; i++) {
+            CHECK(end_is("]"));
         }
-        if (depth == 2048) {
-            CHECK(next_is(NULL, TFSJSON_NUMBER) && value_is("2", TFSJSON_NUMBER) && tfsjson_next(&p, &n) == -1 && !p.len);
+        CHECK(next_is(NULL, TFSJSON_NUMBER) && value_is("2", TFSJSON_NUMBER));
+        CHECK(!start(t.buf) && next_is(NULL, TFSJSON_ARRAY) && next_is(NULL, TFSJSON_NUMBER)); /* Skipped */
+        CHECK(!start(t.buf) && next_is(NULL, TFSJSON_ARRAY) && !tfsjson_enter(&p) && !tfsjson_leave(&p) && next_is(NULL, TFSJSON_NUMBER));
+    }
+
+    /* The skip is limited, the limit must be reported */
+    t.len = 0;
+    memset(brackets, '[', sizeof(brackets));
+    for (i = 0; i < 1 << 13; i++) {
+        trace_append(&t, brackets, sizeof(brackets));
+    }
+    CHECK(!start(t.buf) && next_is(NULL, TFSJSON_ARRAY) && end_is(NULL) && p.len == 1);
+    CHECK(!start(t.buf) && next_is(NULL, TFSJSON_ARRAY) && !tfsjson_enter(&p) && tfsjson_leave(&p) == -1 && p.len);
+    trace_free(&t);
+}
+
+/** -------------------------------------------------------------------------
+        Comparison, decoding in a buffer, conversions
+------------------------------------------------------------------------- **/
+
+static int int64_is(const char* s, int64_t expected) {
+    const tfsjson_string a = make(s);
+    int64_t result = 42;
+    return !tfsjson_to_int64(&a, &result) && result == expected;
+}
+
+static int uint64_is(const char* s, uint64_t expected) {
+    const tfsjson_string a = make(s);
+    uint64_t result = 42;
+    return !tfsjson_to_uint64(&a, &result) && result == expected;
+}
+
+static int double_is(const char* s, double expected) {
+    const tfsjson_string a = make(s);
+    double result = 42;
+    return !tfsjson_to_double(&a, &result) && result == expected;
+}
+
+/* Result is not modified if the content is not converted */
+static int is_not_number(const char* s, int with_double) {
+    const tfsjson_string a = make(s);
+    int64_t i = 42;
+    uint64_t u = 42;
+    double d = 42;
+    return tfsjson_to_int64(&a, &i) == -1 && i == 42 && tfsjson_to_uint64(&a, &u) == -1 && u == 42
+        && (!with_double || (tfsjson_to_double(&a, &d) == -1 && d == 42));
+}
+
+static int bool_is(const char* s, int expected) {
+    const tfsjson_string a = make(s);
+    int result = 42;
+    return tfsjson_to_bool(&a, &result) == (expected == 42 ? -1 : 0) && result == expected;
+}
+
+static void test_conversions(void) {
+    static const char* const not_numbers[] = {
+        "", " ", "-", "+", "a", "1a", "a1", "--1", "+-1", "1 2", ".", "-.", "e1", "1e", "1e+", "1e1.5", "1.2.3", "0x10", "1,5", "inf", "nan", "null", "true"
+    };
+    static const char* const not_integers[] = { "1.0", "1e3", "0.5", "18446744073709551616", "99999999999999999999999" };
+    const uint64_t int64_max = ~(uint64_t)0 >> 1;
+    const int64_t int64_min = -(int64_t)int64_max - 1;
+    tfsjson_string a;
+    int64_t i64 = 42;
+    uint64_t u64 = 42;
+    double d = 42;
+    int i;
+    unsigned pos;
+
+    CHECK(int64_is("0", 0) && int64_is("-0", 0) && int64_is("12", 12) && int64_is("-12", -12) && int64_is("+7", 7) && int64_is(" \t\r\n12 \n", 12) && int64_is("0012", 12));
+    CHECK(int64_is("9223372036854775807", (int64_t)int64_max) && int64_is("-9223372036854775808", int64_min));
+    CHECK(uint64_is("0", 0) && uint64_is("-0", 0) && uint64_is("18446744073709551615", ~(uint64_t)0));
+    a = make("9223372036854775808");
+    CHECK(tfsjson_to_int64(&a, &i64) == -1 && i64 == 42);
+    a = make("-9223372036854775809");
+    CHECK(tfsjson_to_int64(&a, &i64) == -1 && i64 == 42);
+    a = make("-1");
+    CHECK(tfsjson_to_uint64(&a, &u64) == -1 && u64 == 42);
+    for (i = 0; i < (int)(sizeof(not_numbers) / sizeof(*not_numbers)); i++) {
+        CHECK(is_not_number(not_numbers[i], 1));
+    }
+    for (i = 0; i < (int)(sizeof(not_integers) / sizeof(*not_integers)); i++) {
+        CHECK(is_not_number(not_integers[i], 0));
+    }
+    a = make("12");
+    a.buf = NULL;
+    a.len = 0;
+    CHECK(tfsjson_to_int64(&a, &i64) == -1 && tfsjson_to_uint64(&a, &u64) == -1 && tfsjson_to_double(&a, &d) == -1 && tfsjson_to_bool(&a, &i) == -1);
+
+    CHECK(double_is("0", 0) && double_is("-0.0", 0) && double_is("0e999999999999", 0) && double_is("1", 1) && double_is("-1.5", -1.5) && double_is(".5", .5) && double_is("5.", 5) && double_is(" 12.25 ", 12.25));
+    CHECK(double_is("1e3", 1000) && double_is("1E+3", 1000) && double_is("25e-2", .25) && double_is("0.1", .1) && double_is("3.14159", 3.14159) && double_is("1e22", 1e22));
+    CHECK(double_is("1000000000000000000000000e-24", 1) && double_is("0.000000000000000000000000000001e30", 1));
+    CHECK(double_is("1e-99999999999999999999", 0) && is_not_number("1e99999999999999999999", 1) && is_not_number("1e309", 1) && is_not_number("-1e400", 1));
+#ifndef TFSJSON_NO_LIBC
+    /* Rounding to the nearest */
+    CHECK(double_is("0.30000000000000004", .30000000000000004) && double_is("123456789012345678", 123456789012345678.) && double_is("9007199254740993", 9007199254740992.));
+    CHECK(double_is("9007199254740993.00000000000000000000000000000000001", 9007199254740994.));
+    CHECK(double_is("1.7976931348623157e308", 1.7976931348623157e308) && double_is("2.2250738585072014e-308", 2.2250738585072014e-308) && double_is("1e23", 1e23));
+#endif
+    {
+        /* Long numbers: 1 with a lot of 0 before or after, and a digit after the kept ones */
+        trace t;
+        trace_init(&t);
+        for (i = 0; i < 1000; i++) {
+            trace_puts(&t, "0");
         }
-        else {
-            CHECK(p.len);
+        trace_puts(&t, "1.");
+        for (i = 0; i < 1000; i++) {
+            trace_puts(&t, "0");
+        }
+        CHECK(double_is(t.buf, 1));
+        trace_puts(&t, "e2");
+        CHECK(double_is(t.buf, 100));
+        t.len = 0;
+        trace_puts(&t, "9007199254740993.");
+        for (i = 0; i < 2000; i++) {
+            trace_puts(&t, "0");
+        }
+        CHECK(double_is(t.buf, 9007199254740992.));
+#ifndef TFSJSON_NO_LIBC
+        trace_puts(&t, "1");
+        CHECK(double_is(t.buf, 9007199254740994.));
+#endif
+        trace_free(&t);
+    }
+
+    CHECK(bool_is("true", 1) && bool_is("false", 0) && bool_is(" true\n", 1) && bool_is("", 42) && bool_is("TRUE", 42) && bool_is("truee", 42) && bool_is("tru", 42) && bool_is("2", 42));
+    CHECK(bool_is("1", 42) && bool_is("0", 42));
+
+    /* Comparison */
+    CHECK(tfsjson_equal(make("abc"), "abc") && tfsjson_equal(make(""), "") && !tfsjson_equal(make("abc"), "ab") && !tfsjson_equal(make("ab"), "abc") && !tfsjson_equal(make("abc"), "abd") && !tfsjson_equal(make(""), "a") && !tfsjson_equal(make("a"), ""));
+    a = make("a\0b");
+    a.len = 3;
+    CHECK(!tfsjson_equal(a, "a") && tfsjson_equal(a, "a") == 0);
+    a.buf = NULL;
+    a.len = 0;
+    CHECK(!tfsjson_equal(a, "") && !tfsjson_equal(a, "a"));
+
+    /* Decoded content */
+    CHECK(!start("[\"1\\u003C2\",\"1\\u0032\"]") && !tfsjson_next(&p, &n) && !tfsjson_enter(&p) && !tfsjson_next(&p, &n) && !tfsjson_value(&p, &a));
+    CHECK(tfsjson_equal(a, "1<2") && !tfsjson_equal(a, "1<") && !tfsjson_equal(a, "1<23") && !tfsjson_equal(a, "1>2") && !tfsjson_equal(a, "") && !tfsjson_equal(a, a.buf));
+    for (pos = 0; pos <= 5; pos++) {
+        char buf[6];
+        memset(buf, '#', sizeof(buf));
+        CHECK(tfsjson_decode_buffer(pos ? buf : NULL, pos, &a) == 3);
+        if (pos) {
+            const unsigned len = pos > 3 ? 3 : pos - 1;
+            CHECK(!memcmp(buf, "1<2", len) && !buf[len] && buf[len + 1] == '#');
         }
     }
-    trace_free(&t);
+    CHECK(!tfsjson_next(&p, &n) && !tfsjson_value(&p, &a));
+    CHECK(!tfsjson_to_int64(&a, &i64) && i64 == 12 && !tfsjson_to_uint64(&a, &u64) && u64 == 12 && !tfsjson_to_double(&a, &d) && d == 12);
+}
+
+/** -------------------------------------------------------------------------
+        More data, end of the data
+------------------------------------------------------------------------- **/
+
+static void test_finish(void) {
+    /* Whole content, the end of the root number is known */
+    CHECK(!start("12") && next_is(NULL, TFSJSON_NUMBER) && tfsjson_value(&p, &v) == TFSJSON_MORE && tfsjson_finish(&p) == TFSJSON_MORE);
+    CHECK(value_is("12", TFSJSON_NUMBER) && tfsjson_finish(&p) == TFSJSON_OK && end_is(NULL) && !p.len && tfsjson_finish(&p) == TFSJSON_OK);
+    CHECK(!start("12") && tfsjson_finish(&p) && next_is(NULL, TFSJSON_NUMBER) && end_is(NULL) && !tfsjson_finish(&p)); /* Skipped */
+    CHECK(!start("[1] {} \n") && tfsjson_finish(&p) && next_is(NULL, TFSJSON_ARRAY) && next_is(NULL, TFSJSON_OBJECT) && tfsjson_finish(&p) && end_is(NULL) && !tfsjson_finish(&p));
+
+    /* Truncated or malformed content */
+    CHECK(!start("[1") && tfsjson_finish(&p) && next_is(NULL, TFSJSON_ARRAY) && !tfsjson_enter(&p) && next_is(NULL, TFSJSON_NUMBER));
+    CHECK(value_is("1", TFSJSON_NUMBER) && tfsjson_next(&p, &n) == TFSJSON_MORE && tfsjson_leave(&p) == TFSJSON_MORE && tfsjson_finish(&p));
+    CHECK(!start("tru") && tfsjson_finish(&p) && next_is(NULL, TFSJSON_BOOLEAN) && tfsjson_value(&p, &v) == TFSJSON_MORE && tfsjson_next(&p, &n) == TFSJSON_MORE);
+    CHECK(!start("1 a") && tfsjson_finish(&p) && next_is(NULL, TFSJSON_NUMBER) && end_is(NULL) && tfsjson_finish(&p));
+
+    /* More data */
+    CHECK(!start("[1") && next_is(NULL, TFSJSON_ARRAY) && !tfsjson_enter(&p) && next_is(NULL, TFSJSON_NUMBER) && tfsjson_value(&p, &v) == TFSJSON_MORE);
+    CHECK(tfsjson_feed(&p, "", 0) == -1 && !tfsjson_feed(&p, "12]", 3) && value_is("12", TFSJSON_NUMBER) && end_is("]") && !tfsjson_finish(&p));
+    CHECK(!tfsjson_feed(&p, "2", 1) && next_is(NULL, TFSJSON_NUMBER) && tfsjson_value(&p, &v) == TFSJSON_MORE);
+
+    /* Name and value having escape sequences */
+    CHECK(!start("{\"\\u0061\":\"\\n\",\"\":1,2}") && next_is(NULL, TFSJSON_OBJECT) && !tfsjson_enter(&p));
+    CHECK(!tfsjson_next(&p, &n) && tfsjson_equal(n, "a") && !tfsjson_value(&p, &v) && tfsjson_equal(v, "\n"));
+    CHECK(!tfsjson_next(&p, &n) && tfsjson_equal(n, ""));
+    CHECK(!tfsjson_next(&p, &n) && !tfsjson_equal(n, "")); /* No name */
 }
 
 int test_json_api(void) {
@@ -465,5 +627,7 @@ int test_json_api(void) {
     test_long_names();
     test_after_malformed();
     test_depth();
+    test_conversions();
+    test_finish();
     return failures;
 }

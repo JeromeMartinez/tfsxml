@@ -234,7 +234,7 @@ static const char* const time_mode_names[time_mode_max] = {
 };
 
 typedef struct time_walker {
-    tfsxml_string p;
+    tfsxml_parser p;
     const char*   data;
     size_t        size;
     size_t        exposed;
@@ -326,7 +326,7 @@ static void time_walk(time_walker* w, int mode) {
 }
 
 /* Same with the tfsjson API */
-static void time_json_walk(tfsjson_string* p, time_walker* w, int mode) {
+static void time_json_walk(tfsjson_parser* p, time_walker* w, int mode) {
     unsigned long depth = 0;
     int result;
     #define TIME_JSON_CALL(RESULT, CALL) \
@@ -384,7 +384,7 @@ static double time_measure(const trace* content, int is_json, int mode, size_t c
     w.exposed = w.size;
     w.chunk = chunk;
     if (is_json) {
-        tfsjson_string p;
+        tfsjson_parser p;
         if (!tfsjson_init(&p, w.data, (unsigned)w.size, 0)) {
             if (chunk && p.len > chunk) {
                 w.exposed -= p.len - chunk;

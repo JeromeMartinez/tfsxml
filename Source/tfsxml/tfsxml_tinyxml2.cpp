@@ -296,7 +296,7 @@ private:
         char*   end;                /* After ">" */
     };
 
-    int Call(int (*func)(tfsxml_string*, tfsxml_string*), tfsxml_string* s);
+    int Call(int (*func)(tfsxml_parser*, tfsxml_string*), tfsxml_string* s);
     int CallAttr(tfsxml_string* n, tfsxml_string* v);
     char* SkipWhiteSpace(char* p) const;
     bool Restart(char* p);
@@ -319,7 +319,7 @@ private:
     XMLDocument*        doc;
     char*               begin;
     char*               end;
-    tfsxml_string       priv;
+    tfsxml_parser       priv;
     char*               cur;                /* Position of tfsxml */
     XMLNode*            parent;             /* Parent of new nodes */
     int                 depth;              /* Nesting level as counted by tinyxml2 (1 for the document content) */
@@ -348,7 +348,7 @@ TfsxmlParser::TfsxmlParser(XMLDocument* document, char* begin_, char* end_) :
 }
 
 /* tfsxml call, the window of data is extended if content is bigger than what tfsxml supports at once */
-int TfsxmlParser::Call(int (*func)(tfsxml_string*, tfsxml_string*), tfsxml_string* s)
+int TfsxmlParser::Call(int (*func)(tfsxml_parser*, tfsxml_string*), tfsxml_string* s)
 {
     for (;;) {
         const int result = func(&priv, s);

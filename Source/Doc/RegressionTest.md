@@ -15,6 +15,7 @@ merging a change and before a release.
 | Behavior changes | `Fuzz` built with a reference version | trace different from the trace of the reference version |
 | Generated documents | `Generate.py` with `RegressionTest_TinyXml2_Reference` and `RegressionTest` | result different from tinyxml2 or from the Python `json` module |
 | Portability | CI | warning or failure with GCC, Clang, MSVC (CMake, and the solutions of Visual Studio 2022 and 2026), C89, C++, signed and unsigned `char`, without C library |
+| C++ layers | `RegressionTest_Cpp` | results of `tfsxml.hpp` and `tfsjson.hpp` different from the expected ones |
 | Time complexity | `RegressionTest` | time not linear with the size of the content (e.g. quadratic) |
 | tfsjson | `RegressionTest`, `Fuzz_Json` | same checks as above with the JSON parser (except speed and comparison with a reference version) |
 | Speed | `RegressionTest --speed` | slower than the reference version |
@@ -86,6 +87,10 @@ a read outside of what the caller provided and a reuse of a previous buffer.
 After each call, the parser position must be in the buffer and the end of its
 remaining data must be the end of the buffer.
 
+The same content is also parsed with `tfsxml_finish` called at the start and with
+`tfsxml_feed` then `tfsxml_finish` when more data is needed (`walk_finish`), the
+results must be the same.
+
 ### Time complexity
 
 `RegressionTest_Time.c` builds contents made of a pattern repeated a lot of
@@ -116,6 +121,8 @@ have a non linear time, add it in `time_patterns`.
   `tfsxml_local_name`, `tfsxml_prefix`, `tfsxml_strcmp_local_charp`,
   `tfsxml_strcmp_prefix_charp` compared to naive implementations
 - decoded content must not be longer than the encoded content
+- `tfsxml_finish` at the start or at the end (see streaming checks): results must be the same
+- `tfsjson_to_double` and `tfsjson_to_int64` compared with the C library (`Fuzz_Json`)
 - if built with `TFSXML_FUZZ_REFERENCE`: traces with all data at once must be
   the same as the ones of the reference implementation (position after a "need
   more data" at the end of the content is not compared)

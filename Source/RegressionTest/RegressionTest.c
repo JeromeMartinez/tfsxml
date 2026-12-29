@@ -333,6 +333,27 @@ static int check_chunks(const char* name, const unsigned char* data, size_t size
     return failed;
 }
 
+/* End of the data known at the start or only at the end */
+static int check_finish(const char* name, const unsigned char* data, size_t size) {
+    trace whole, got;
+    unsigned seed;
+    int failed = 0;
+    trace_init(&whole);
+    trace_init(&got);
+    for (seed = 0; seed < 4 && !failed; seed++) {
+        trace* out = seed ? &got : &whole;
+        got.len = 0;
+        if ((is_json(name) ? json_walk_finish(data, size, seed, out) : walk_finish(data, size, seed, out)) || (seed && !same(&whole, &got))) {
+            printf("FAILED: %s, walk with finish, seed %u\n", name, seed);
+            print_difference(&whole, out);
+            failed = 1;
+        }
+    }
+    trace_free(&got);
+    trace_free(&whole);
+    return failed;
+}
+
 static int check_file(const char* name) {
     trace all, one;
     size_t size = 0;
@@ -366,6 +387,10 @@ static int check_file(const char* name) {
         if (option_streaming && !failed) {
             failed |= check_chunks(name, data, size, &config, &one);
         }
+    }
+
+    if (option_streaming) {
+        failed |= check_finish(name, data, size);
     }
 
     expected_name = (char*)malloc(strlen(name) + 5);

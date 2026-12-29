@@ -52,7 +52,7 @@ static void print(const tfsxml_string* s) {
 static int is_in_list(tfsxml_string n) {
     int i;
     for (i = 0; i < names_count; i++) {
-        if (!tfsxml_strcmp_charp(n, names[i])) {
+        if (tfsxml_equal(n, names[i])) {
             return 1;
         }
     }
@@ -60,7 +60,7 @@ static int is_in_list(tfsxml_string n) {
 }
 
 /* Return 1 if the content is truncated */
-static int parse_level(tfsxml_string* p, int depth) {
+static int parse_level(tfsxml_parser* p, int depth) {
     tfsxml_string n, a, v;
     int result, i;
 
@@ -69,7 +69,7 @@ static int parse_level(tfsxml_string* p, int depth) {
         for (i = 0; i < depth; i++) {
             fputs("  ", stdout);
         }
-        if (n.len && (n.buf[0] == '?' || n.buf[0] == '!')) {
+        if (tfsxml_type(&n) != TFSXML_ELEMENT) {
             /* Processing instruction, comment, declaration */
             printf("<%.*s>\n", (int)n.len, n.buf);
             continue;
@@ -82,17 +82,17 @@ static int parse_level(tfsxml_string* p, int depth) {
             print(&v);
             putchar('"');
         }
-        if (result > 0) {
+        if (result == TFSXML_MORE) {
             return 1;
         }
 
         /* Value or sub-elements */
         if (is_in_list(n)) {
             result = tfsxml_value(p, &v);
-            if (result > 0) {
+            if (result == TFSXML_MORE) {
                 return 1;
             }
-            if (!result) {
+            if (result == TFSXML_OK) {
                 fputs(": ", stdout);
                 print(&v);
             }
@@ -101,21 +101,21 @@ static int parse_level(tfsxml_string* p, int depth) {
         else {
             putchar('\n');
             result = tfsxml_enter(p);
-            if (result > 0 || (!result && parse_level(p, depth + 1))) {
+            if (result == TFSXML_MORE || (result == TFSXML_OK && parse_level(p, depth + 1))) {
                 return 1;
             }
         }
     }
 
-    /* -1 is the end of the level, 1 at the end of the content */
-    return result > 0 && depth;
+    /* TFSXML_END at the end of the level, more data is not available */
+    return result == TFSXML_MORE;
 }
 
 int main(int argc, char* argv[]) {
     FILE* f;
     char* buf;
     long size;
-    tfsxml_string p;
+    tfsxml_parser p;
     int truncated;
 
     if (argc < 2) {
@@ -144,6 +144,7 @@ int main(int argc, char* argv[]) {
         free(buf);
         return 1;
     }
+    tfsxml_finish(&p); /* The whole content is in the buffer */
     truncated = parse_level(&p, 0);
     if (truncated) {
         fputs("Content is truncated\n", stderr);

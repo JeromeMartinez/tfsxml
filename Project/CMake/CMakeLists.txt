@@ -90,6 +90,7 @@ endif()
 
 set(tfsxml_HDRS
   ${tfsxml_SOURCES_PATH}/tfsxml/tfsxml.h
+  ${tfsxml_SOURCES_PATH}/tfsxml/tfsxml.hpp
   )
 
 set(tfsxml_SRCS
@@ -119,7 +120,11 @@ install(TARGETS tfsxml EXPORT tfsxml-export
 #############################################################################
 # JSON parser
 
-add_library(tfsjson ${tfsxml_SOURCES_PATH}/tfsjson/tfsjson.c ${tfsxml_SOURCES_PATH}/tfsjson/tfsjson.h)
+set(tfsjson_HDRS
+  ${tfsxml_SOURCES_PATH}/tfsjson/tfsjson.h
+  ${tfsxml_SOURCES_PATH}/tfsjson/tfsjson.hpp
+  )
+add_library(tfsjson ${tfsxml_SOURCES_PATH}/tfsjson/tfsjson.c ${tfsjson_HDRS})
 target_compile_options(tfsjson PRIVATE ${tfsxml_WARNINGS})
 target_include_directories(tfsjson PUBLIC
   $<BUILD_INTERFACE:${tfsxml_SOURCES_PATH}>
@@ -128,7 +133,7 @@ set_target_properties(tfsjson PROPERTIES
   C_STANDARD 90
   VERSION ${tfsxml_VERSION}
   SOVERSION ${tfsxml_MAJOR_VERSION}
-  PUBLIC_HEADER "${tfsxml_SOURCES_PATH}/tfsjson/tfsjson.h"
+  PUBLIC_HEADER "${tfsjson_HDRS}"
   )
 install(TARGETS tfsjson EXPORT tfsxml-export
   PUBLIC_HEADER DESTINATION ${INCLUDE_INSTALL_DIR}/tfsjson
@@ -287,6 +292,13 @@ if(TFSXML_BUILD_TESTS)
   endif()
 
   if(TFSXML_BUILD_TINYXML2)
+    # C++ layers (C++ is enabled only with the tinyxml2 compatibility layer)
+    add_executable(tfsxml_RegressionTest_Cpp ${tfsxml_SOURCES_PATH}/RegressionTest/RegressionTest_Cpp.cpp)
+    target_link_libraries(tfsxml_RegressionTest_Cpp PRIVATE tfsxml tfsjson)
+    target_compile_options(tfsxml_RegressionTest_Cpp PRIVATE ${tfsxml_CXX_WARNINGS})
+    set_property(TARGET tfsxml_RegressionTest_Cpp PROPERTY CXX_STANDARD 11)
+    add_test(NAME tfsxml_RegressionTest_Cpp COMMAND tfsxml_RegressionTest_Cpp)
+
     # Expected results of the compatibility layer
     add_executable(tfsxml_RegressionTest_TinyXml2 ${tfsxml_SOURCES_PATH}/RegressionTest/RegressionTest_TinyXml2.cpp)
     target_link_libraries(tfsxml_RegressionTest_TinyXml2 PRIVATE tfsxml_tinyxml2)

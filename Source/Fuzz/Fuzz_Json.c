@@ -137,6 +137,55 @@ static void check_helpers(const unsigned char* data, size_t size, unsigned seed)
     free(b);
 }
 
+/* End of the data known at the start or only at the end */
+static void check_finish(const unsigned char* data, size_t size, unsigned seed) {
+    trace whole, chunked;
+    trace_init(&whole);
+    trace_init(&chunked);
+    if (json_walk_finish(data, size, 0, &whole)) {
+        fail("walk with finish at the start", NULL, &whole);
+    }
+    if (json_walk_finish(data, size, seed | 1, &chunked) || whole.len != chunked.len || memcmp(whole.buf, chunked.buf, whole.len)) {
+        fail("walk with feed, and finish at the end", &whole, &chunked);
+    }
+    trace_free(&chunked);
+    trace_free(&whole);
+}
+
+/* Conversions compared with the C library */
+static void check_numbers(const unsigned char* data, size_t size) {
+    char text[512];
+    char* end;
+    tfsjson_string s;
+    double value, expected;
+    int64_t integer;
+    if (!size || size >= sizeof(text)) {
+        return;
+    }
+    memcpy(text, data, size);
+    text[size] = '\0';
+    s.buf = (const char*)data;
+    s.len = (unsigned)size;
+    s.flags = 0;
+    if (!tfsjson_to_double(&s, &value)) {
+        expected = strtod(text, &end);
+        while (*end == ' ' || *end == '\t' || *end == '\n' || *end == '\r') {
+            end++;
+        }
+        if (value != expected || end != text + size) {
+            fail("tfsjson_to_double", NULL, NULL);
+        }
+    }
+    else if (strspn(text, "0123456789") == size && size < 300) {
+        fail("tfsjson_to_double (not converted)", NULL, NULL);
+    }
+    if (!tfsjson_to_int64(&s, &integer)) {
+        if (integer != (int64_t)strtoll(text, NULL, 10)) {
+            fail("tfsjson_to_int64", NULL, NULL);
+        }
+    }
+}
+
 int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
     const unsigned seed = hash(data, size);
     trace chaos;
@@ -155,5 +204,7 @@ int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
     trace_free(&chaos);
 
     check_helpers(data, size, seed);
+    check_finish(data, size, seed);
+    check_numbers(data, size);
     return 0;
 }

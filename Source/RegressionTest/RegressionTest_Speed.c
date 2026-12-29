@@ -181,7 +181,7 @@ static const char* const speed_mode_names[speed_mode_max] = {
 };
 
 typedef struct lean {
-    tfsxml_string        p;
+    tfsxml_parser        p;
     const unsigned char* data;
     size_t               size;
     size_t               exposed;
@@ -366,7 +366,7 @@ static void json_count(lean* l, int mode, const tfsjson_string* v) {
 }
 
 /* All data at once */
-static void json_level(lean* l, tfsjson_string* p, int mode, int depth) {
+static void json_level(lean* l, tfsjson_parser* p, int mode, int depth) {
     tfsjson_string n, v;
     while (!tfsjson_next(p, &n)) {
         l->count++;
@@ -393,7 +393,7 @@ static void speed_run_json(const char* name, const trace* t, double duration) {
         trace_init(&l.decoded);
         do {
             double run_start = now(), run;
-            tfsjson_string p;
+            tfsjson_parser p;
             l.count = 0;
             if (!tfsjson_init(&p, t->buf, (unsigned)t->len, 0)) {
                 json_level(&l, &p, mode, 0);

@@ -73,7 +73,7 @@ typedef struct walker {
     unsigned                chunk_rng;
 
     /* Parser */
-    tfsjson_string          p;
+    tfsjson_parser          p;
     int                     is_init;
 
     /* Walk */
@@ -432,4 +432,168 @@ int json_walk_chaos(const unsigned char* data, size_t size, unsigned seed, trace
     }
     free(w.buffer);
     return w.stop == 2;
+}
+
+/** -------------------------------------------------------------------------
+        Walk with tfsjson_feed and tfsjson_finish
+------------------------------------------------------------------------- **/
+
+typedef struct finish_walker {
+    const unsigned char* data;
+    size_t               size;
+    size_t               exposed; /* count of bytes of data already provided */
+    unsigned             rng;     /* 0 if all data is provided at once */
+    int                  is_finished;
+    unsigned char*       buffer;
+    tfsjson_parser        p;
+} finish_walker;
+
+/* New buffer of the exact size of what the parser can read, with the len bytes at begin and more data */
+static unsigned char* finish_more(finish_walker* w, const char* begin, size_t len, size_t* new_len) {
+    size_t more = w->size - w->exposed;
+    unsigned char* buffer;
+    if (w->rng) {
+        const size_t max = w->size <= 16384 ? 16 : 65536;
+        w->rng = w->rng * 1103515245u + 12345u;
+        if (!w->rng) {
+            w->rng = 1;
+        }
+        if (more > 1 + (w->rng >> 8) % max) {
+            more = 1 + (w->rng >> 8) % max;
+        }
+    }
+    buffer = (unsigned char*)check_alloc(malloc(len + more ? len + more : 1));
+    if (len) {
+        memcpy(buffer, begin, len);
+    }
+    if (more) {
+        memcpy(buffer + len, w->data + w->exposed, more);
+    }
+    w->exposed += more;
+    *new_len = len + more;
+    return buffer;
+}
+
+/* Same call again until more data is not needed or not available, return the result of the call */
+static int finish_call(finish_walker* w, int type, tfsjson_string* a) {
+    int is_complete = 0;
+    for (;;) {
+        int result;
+        switch (type) {
+            case call_next:  result = tfsjson_next(&w->p, a); break;
+            case call_value: result = tfsjson_value(&w->p, a); break;
+            case call_enter: result = tfsjson_enter(&w->p); break;
+            default:         result = tfsjson_leave(&w->p);
+        }
+        if (is_complete && (result == TFSJSON_MORE || (type == call_next && result != TFSJSON_END))) {
+            return -100; /* tfsjson_finish indicated that there is nothing more */
+        }
+        if (result != TFSJSON_MORE) {
+            return result;
+        }
+        if (w->exposed < w->size) {
+            size_t len;
+            unsigned char* buffer = finish_more(w, w->p.buf, w->p.len, &len);
+            if (tfsjson_feed(&w->p, buffer, (unsigned)len)) {
+                return -101;
+            }
+            free(w->buffer);
+            w->buffer = buffer;
+        }
+        else if (!w->is_finished) {
+            w->is_finished = 1;
+            is_complete = !tfsjson_finish(&w->p);
+        }
+        else {
+            return result;
+        }
+    }
+}
+
+static void finish_put(trace* out, const char* name, int result, const tfsjson_string* s) {
+    char tmp[64];
+    snprintf(tmp, sizeof(tmp), "%s %d ", name, result);
+    trace_puts(out, tmp);
+    if (s && s->buf) {
+        char* decoded = (char*)check_alloc(malloc((size_t)s->len + 1));
+        const unsigned len = tfsjson_decode_buffer(decoded, s->len + 1, s);
+        trace_append(out, s->buf, s->len);
+        trace_puts(out, " -> ");
+        trace_append(out, decoded, len <= s->len ? len : 0);
+        snprintf(tmp, sizeof(tmp), " type %d equal %d", (int)tfsjson_type(s), tfsjson_equal(*s, decoded));
+        trace_puts(out, tmp);
+        free(decoded);
+    }
+    trace_puts(out, "\n");
+}
+
+int json_walk_finish(const unsigned char* data, size_t size, unsigned chunk_seed, trace* out) {
+    finish_walker w;
+    tfsjson_string a;
+    unsigned depth = 0;
+    unsigned long i;
+    int result;
+    size_t len = 0;
+    memset(&w, 0, sizeof(w));
+    w.data = data;
+    w.size = size;
+    w.rng = chunk_seed;
+    do {
+        unsigned char* buffer = finish_more(&w, (const char*)w.buffer, len, &len);
+        free(w.buffer);
+        w.buffer = buffer;
+        result = tfsjson_init(&w.p, buffer, (unsigned)len, 0);
+    } while (result == TFSJSON_MORE && w.exposed < size);
+    finish_put(out, "init", result, NULL);
+    if (result) {
+        free(w.buffer);
+        return 0;
+    }
+    if (!chunk_seed) {
+        w.is_finished = 1;
+        tfsjson_finish(&w.p);
+    }
+
+    /* The calls depend only on what was already provided, so they are the same whatever are the chunks */
+    for (i = 0; result != TFSJSON_MORE && result > -100; i++) {
+        const unsigned x = (unsigned)(i * 2654435761UL >> 7);
+        result = finish_call(&w, call_next, &a);
+        finish_put(out, "next", result, result <= 0 ? &a : NULL);
+        if (result == TFSJSON_END) {
+            if (!a.buf && !depth) {
+                break;
+            }
+            if (!a.buf) {
+                result = finish_call(&w, call_leave, &a); /* Refused content */
+                finish_put(out, "leave", result, NULL);
+            }
+            depth -= depth ? 1 : 0;
+        }
+        if (result) {
+            continue;
+        }
+        switch (x % 8) {
+            case 0:
+                break;
+            case 1:
+                if (depth) {
+                    result = finish_call(&w, call_leave, &a);
+                    finish_put(out, "leave", result, NULL);
+                    depth--;
+                }
+                break;
+            case 2:
+            case 3:
+                result = finish_call(&w, call_value, &a);
+                finish_put(out, "value", result, result ? NULL : &a);
+                break;
+            default:
+                result = finish_call(&w, call_enter, &a);
+                finish_put(out, "enter", result, NULL);
+                depth += result ? 0 : 1;
+        }
+    }
+    finish_put(out, "finish", tfsjson_finish(&w.p), NULL);
+    free(w.buffer);
+    return result <= -100;
 }

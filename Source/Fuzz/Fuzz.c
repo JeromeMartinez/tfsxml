@@ -123,6 +123,9 @@ static int rule_attribute_cdata;
 /* A DOCTYPE may contain ">" in quoted strings and in its internal subset */
 static int rule_doctype;
 
+/* tfsxml_init needs more data if there is only a BOM and whitespaces (the content was refused) */
+static int rule_init;
+
 /* Return 1 if the content has a DOCTYPE with a quote or an internal subset before the first ">" */
 static int has_complex_doctype(const unsigned char* data, size_t size) {
     static const char doctype[] = "<!DOCTYPE";
@@ -166,6 +169,10 @@ static void rules_init(void) {
     rule_attribute_cdata = reference_has("<a b=\"&amp;<![CDATA[c]]>\"/>", walk_tree, " -> \"&c\" @");
     if (rule_attribute_cdata) {
         fputs("Intended change not compared: decoding of attribute values with a CDATA section\n", stderr);
+    }
+    rule_init = reference_has(" ", walk_tree, "init -1\n");
+    if (rule_init) {
+        fputs("Intended change not compared: tfsxml_init with only a BOM and whitespaces\n", stderr);
     }
     rule_doctype = reference_has("<!DOCTYPE a [<!ELEMENT a ANY>]><a/>", walk_tree, "ANY\" @");
     if (rule_doctype) {
@@ -267,7 +274,7 @@ static void check_walk(const unsigned char* data, size_t size, int mode, unsigne
     }
 
 #ifdef TFSXML_FUZZ_REFERENCE
-    if (!rule_doctype || !has_complex_doctype(data, size)) {
+    if ((!rule_doctype || !has_complex_doctype(data, size)) && (!rule_init || !starts_with(whole.buf, "init 1\n"))) {
         trace reference;
         trace_init(&reference);
         memset(&config, 0, sizeof(config));
@@ -398,6 +405,21 @@ static void check_helpers(const unsigned char* data, size_t size, unsigned seed)
     free(b);
 }
 
+/* End of the data known at the start or only at the end */
+static void check_finish(const unsigned char* data, size_t size, unsigned seed) {
+    trace whole, chunked;
+    trace_init(&whole);
+    trace_init(&chunked);
+    if (walk_finish(data, size, 0, &whole)) {
+        fail("walk with finish at the start", NULL, &whole);
+    }
+    if (walk_finish(data, size, seed | 1, &chunked) || !same(&whole, &chunked)) {
+        fail("walk with feed, and finish at the end", &whole, &chunked);
+    }
+    trace_free(&chunked);
+    trace_free(&whole);
+}
+
 int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
     unsigned seed = hash(data, size);
     int mode;
@@ -418,5 +440,6 @@ int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
     trace_free(&chaos);
 
     check_helpers(data, size, seed);
+    check_finish(data, size, seed);
     return 0;
 }

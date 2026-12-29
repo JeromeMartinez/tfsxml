@@ -115,7 +115,7 @@ typedef struct walker {
     unsigned             chunk_rng;
 
     /* Parser */
-    tfsxml_string        p;
+    tfsxml_parser        p;
     int                  is_init;
 
     /* Walk */
@@ -684,3 +684,192 @@ int walk_chaos(const unsigned char* data, size_t size, unsigned seed, trace* out
     free(w.buffer);
     return w.stop == 2;
 }
+
+/** -------------------------------------------------------------------------
+        Walk with tfsxml_feed and tfsxml_finish
+------------------------------------------------------------------------- **/
+#ifndef REGRESSIONTEST_PREFIX
+
+static void* check_alloc(void* p) {
+    if (!p) {
+        fputs("Out of memory\n", stderr);
+        abort();
+    }
+    return p;
+}
+
+typedef struct finish_walker {
+    const unsigned char* data;
+    size_t               size;
+    size_t               exposed; /* count of bytes of data already provided */
+    unsigned             rng;     /* 0 if all data is provided at once */
+    int                  is_finished;
+    unsigned char*       buffer;
+    tfsxml_parser        p;
+} finish_walker;
+
+/* New buffer of the exact size of what the parser can read, with the len bytes at begin and more data */
+static unsigned char* finish_more(finish_walker* w, const char* begin, size_t len, size_t* new_len) {
+    size_t more = w->size - w->exposed;
+    unsigned char* buffer;
+    if (w->rng) {
+        const size_t max = w->size <= 16384 ? 16 : 65536;
+        w->rng = w->rng * 1103515245u + 12345u;
+        if (!w->rng) {
+            w->rng = 1;
+        }
+        if (more > 1 + (w->rng >> 8) % max) {
+            more = 1 + (w->rng >> 8) % max;
+        }
+    }
+    buffer = (unsigned char*)check_alloc(malloc(len + more ? len + more : 1));
+    if (len) {
+        memcpy(buffer, begin, len);
+    }
+    if (more) {
+        memcpy(buffer + len, w->data + w->exposed, more);
+    }
+    w->exposed += more;
+    *new_len = len + more;
+    return buffer;
+}
+
+/* Same call again until more data is not needed or not available, return the result of the call */
+static int finish_call(finish_walker* w, int type, tfsxml_string* a, tfsxml_string* b) {
+    int is_complete = 0;
+    for (;;) {
+        int result;
+        switch (type) {
+            case call_next:  result = tfsxml_next(&w->p, a); break;
+            case call_attr:  result = tfsxml_attr(&w->p, a, b); break;
+            case call_text:  result = tfsxml_text(&w->p, a); break;
+            case call_value: result = tfsxml_value(&w->p, a); break;
+            case call_enter: result = tfsxml_enter(&w->p); break;
+            default:         result = tfsxml_leave(&w->p);
+        }
+        if (is_complete && (result == TFSXML_MORE || (type == call_next && result != TFSXML_END))) {
+            return -100; /* tfsxml_finish indicated that there is nothing more */
+        }
+        if (result != TFSXML_MORE) {
+            return result;
+        }
+        if (w->exposed < w->size) {
+            size_t len;
+            unsigned char* buffer = finish_more(w, w->p.buf, w->p.len, &len);
+            if (tfsxml_feed(&w->p, buffer, (unsigned)len)) {
+                return -101;
+            }
+            free(w->buffer);
+            w->buffer = buffer;
+        }
+        else if (!w->is_finished) {
+            w->is_finished = 1;
+            is_complete = !tfsxml_finish(&w->p);
+        }
+        else {
+            return result;
+        }
+    }
+}
+
+static void finish_put(trace* out, const char* name, int result, const tfsxml_string* s) {
+    char tmp[64];
+    snprintf(tmp, sizeof(tmp), "%s %d ", name, result);
+    trace_puts(out, tmp);
+    if (s && s->buf) {
+        char* decoded = (char*)check_alloc(malloc((size_t)s->len + 1));
+        const unsigned len = tfsxml_decode_buffer(decoded, s->len + 1, s);
+        trace_append(out, s->buf, s->len);
+        trace_puts(out, " -> ");
+        trace_append(out, decoded, len <= s->len ? len : 0);
+        snprintf(tmp, sizeof(tmp), " type %d equal %d", (int)tfsxml_type(s), tfsxml_equal(*s, decoded));
+        trace_puts(out, tmp);
+        free(decoded);
+    }
+    trace_puts(out, "\n");
+}
+
+int walk_finish(const unsigned char* data, size_t size, unsigned chunk_seed, trace* out) {
+    finish_walker w;
+    tfsxml_string a, b;
+    unsigned depth = 0;
+    unsigned long i;
+    int result;
+    size_t len = 0;
+    memset(&w, 0, sizeof(w));
+    w.data = data;
+    w.size = size;
+    w.rng = chunk_seed;
+    do {
+        unsigned char* buffer = finish_more(&w, (const char*)w.buffer, len, &len);
+        free(w.buffer);
+        w.buffer = buffer;
+        result = tfsxml_init(&w.p, buffer, (unsigned)len, 0);
+    } while (result == TFSXML_MORE && w.exposed < size);
+    finish_put(out, "init", result, NULL);
+    if (result) {
+        free(w.buffer);
+        return 0;
+    }
+    if (!chunk_seed) {
+        w.is_finished = 1;
+        tfsxml_finish(&w.p);
+    }
+
+    /* The calls depend only on what was already provided, so they are the same whatever are the chunks */
+    for (i = 0; result != TFSXML_MORE && result > -100; i++) {
+        const unsigned x = (unsigned)(i * 2654435761UL >> 7);
+        if (x & 16) {
+            result = finish_call(&w, call_text, &a, &b);
+            finish_put(out, "text", result, result ? NULL : &a);
+            if (result > 0 || result <= -100) {
+                break;
+            }
+        }
+        result = finish_call(&w, call_next, &a, &b);
+        finish_put(out, "next", result, result <= 0 ? &a : NULL);
+        if (result == TFSXML_END) {
+            if (!a.buf) {
+                break;
+            }
+            depth -= depth ? 1 : 0;
+        }
+        if (result) {
+            continue;
+        }
+        if (x & 8) {
+            while (!(result = finish_call(&w, call_attr, &a, &b))) {
+                finish_put(out, "attr", result, &a);
+                finish_put(out, "=", result, &b);
+            }
+            if (result != TFSXML_END) {
+                break;
+            }
+        }
+        switch (x % 8) {
+            case 0:
+                break;
+            case 1:
+                if (depth) {
+                    result = finish_call(&w, call_leave, &a, &b);
+                    finish_put(out, "leave", result, NULL);
+                    depth--;
+                }
+                break;
+            case 2:
+            case 3:
+                result = finish_call(&w, call_value, &a, &b);
+                finish_put(out, "value", result, result ? NULL : &a);
+                break;
+            default:
+                result = finish_call(&w, call_enter, &a, &b);
+                finish_put(out, "enter", result, NULL);
+                depth += result ? 0 : 1;
+        }
+    }
+    finish_put(out, "finish", tfsxml_finish(&w.p), NULL);
+    free(w.buffer);
+    return result <= -100;
+}
+
+#endif /* REGRESSIONTEST_PREFIX */

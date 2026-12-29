@@ -40,7 +40,7 @@ static void print_append(void* s, const char* buf, unsigned len) {
 }
 
 /* Return 1 if the content is truncated */
-static int parse_level(tfsjson_string* p, int depth) {
+static int parse_level(tfsjson_parser* p, int depth) {
     tfsjson_string n, v;
     int result, i;
 
@@ -66,22 +66,22 @@ static int parse_level(tfsjson_string* p, int depth) {
                 result = tfsjson_value(p, &v);
                 if (result) {
                     putchar('\n');
-                    return result > 0;
+                    return result == TFSJSON_MORE;
                 }
                 tfsjson_decode(stdout, &v, print_append);
                 putchar('\n');
         }
     }
 
-    /* -1 is the end of the level (n is then the closing bracket). At the root, more data is only an optional other value */
-    return depth && result > 0;
+    /* TFSJSON_END at the end of the level (n is then the closing bracket), more data is not available */
+    return result == TFSJSON_MORE;
 }
 
 int main(int argc, char* argv[]) {
     FILE* f;
     char* buf;
     long size;
-    tfsjson_string p;
+    tfsjson_parser p;
     int truncated;
 
     if (argc != 2) {
@@ -109,6 +109,7 @@ int main(int argc, char* argv[]) {
         free(buf);
         return 1;
     }
+    tfsjson_finish(&p); /* The whole content is in the buffer */
     truncated = parse_level(&p, 0);
     if (truncated) {
         fprintf(stderr, "%s is truncated\n", argv[1]);

@@ -64,10 +64,12 @@ static int sign(int value) {
 ------------------------------------------------------------------------- **/
 
 static int init_offset(const char* buf, unsigned len) {
-    tfsxml_string p;
+    tfsxml_parser p;
     memset(&p, 0, sizeof(p));
-    if (tfsxml_init(&p, buf, len, 0)) {
-        return -1;
+    switch (tfsxml_init(&p, buf, len, 0)) {
+        case 0:  break;
+        case 1:  return -3; /* More data is needed */
+        default: return -1;
     }
     if (p.buf + p.len != buf + len) {
         return -2; /* The parser must see the whole buffer */
@@ -76,9 +78,9 @@ static int init_offset(const char* buf, unsigned len) {
 }
 
 static void test_init(void) {
-    tfsxml_string p;
+    tfsxml_parser p;
     CHECK(tfsxml_init(&p, "<a/>", 4, 1) == -1);
-    CHECK(init_offset("", 0) == -1);
+    CHECK(init_offset("", 0) == -3);
     CHECK(init_offset("a", 1) == -1);
     CHECK(init_offset(" a<b/>", 6) == -1);
     CHECK(init_offset("<", 1) == 0);
@@ -86,8 +88,11 @@ static void test_init(void) {
     CHECK(init_offset(" \t\r\n<a/>", 8) == 4);
     CHECK(init_offset("\xEF\xBB\xBF<a/>", 7) == 3);
     CHECK(init_offset("\xEF\xBB\xBF \n<a/>", 9) == 5);
-    CHECK(init_offset("\xEF\xBB\xBF", 3) == -1);
-    CHECK(init_offset("\xEF\xBB", 2) == -1);
+    CHECK(init_offset("\xEF\xBB\xBF", 3) == -3);
+    CHECK(init_offset("\xEF\xBB", 2) == -3);
+    CHECK(init_offset(" \n", 2) == -3);
+    CHECK(init_offset("\xEF\xBB\xBF\n", 4) == -3);
+    CHECK(init_offset("\xEF<", 2) == -1);
     CHECK(init_offset("\xEF\xBB\xBF\xEF\xBB\xBF<a/>", 10) == -1);
     CHECK(init_offset("\xFF\xFE<\0a\0/\0>\0", 10) == -1);
     CHECK(init_offset("\xFE\xFF\0<\0a\0/\0>", 10) == -1);
@@ -252,7 +257,8 @@ static void test_names(void) {
     {
         /* Names from the parser */
         static const char xml[] = "<dc:title xml:lang=\"en\" id=\"1\">T</dc:title>";
-        tfsxml_string p, n, v;
+        tfsxml_parser p;
+        tfsxml_string n, v;
         CHECK(!tfsxml_init(&p, xml, (unsigned)(sizeof(xml) - 1), 0));
         CHECK(!tfsxml_next(&p, &n));
         CHECK(!tfsxml_strcmp_local_charp(n, "title") && !tfsxml_strcmp_prefix_charp(n, "dc"));
@@ -393,7 +399,8 @@ static void test_decode(void) {
         Call sequences
 ------------------------------------------------------------------------- **/
 
-static tfsxml_string seq_p, seq_n, seq_v;
+static tfsxml_parser seq_p;
+static tfsxml_string seq_n, seq_v;
 
 static int start(const char* xml) {
     return tfsxml_init(&seq_p, xml, (unsigned)strlen(xml), 0);
@@ -726,6 +733,188 @@ static void test_long_items(void) {
         Main
 ------------------------------------------------------------------------- **/
 
+/** -------------------------------------------------------------------------
+        Comparison, decoding in a buffer, conversions
+------------------------------------------------------------------------- **/
+
+static int int64_is(const char* s, int64_t expected) {
+    const tfsxml_string a = make(s);
+    int64_t result = 42;
+    return !tfsxml_to_int64(&a, &result) && result == expected;
+}
+
+static int uint64_is(const char* s, uint64_t expected) {
+    const tfsxml_string a = make(s);
+    uint64_t result = 42;
+    return !tfsxml_to_uint64(&a, &result) && result == expected;
+}
+
+static int double_is(const char* s, double expected) {
+    const tfsxml_string a = make(s);
+    double result = 42;
+    return !tfsxml_to_double(&a, &result) && result == expected;
+}
+
+/* Result is not modified if the content is not converted */
+static int is_not_number(const char* s, int with_double) {
+    const tfsxml_string a = make(s);
+    int64_t i = 42;
+    uint64_t u = 42;
+    double d = 42;
+    return tfsxml_to_int64(&a, &i) == -1 && i == 42 && tfsxml_to_uint64(&a, &u) == -1 && u == 42
+        && (!with_double || (tfsxml_to_double(&a, &d) == -1 && d == 42));
+}
+
+static int bool_is(const char* s, int expected) {
+    const tfsxml_string a = make(s);
+    int result = 42;
+    return tfsxml_to_bool(&a, &result) == (expected == 42 ? -1 : 0) && result == expected;
+}
+
+static void test_conversions(void) {
+    static const char* const not_numbers[] = {
+        "", " ", "-", "+", "a", "1a", "a1", "--1", "+-1", "1 2", ".", "-.", "e1", "1e", "1e+", "1e1.5", "1.2.3", "0x10", "1,5", "inf", "nan", "null", "true"
+    };
+    static const char* const not_integers[] = { "1.0", "1e3", "0.5", "18446744073709551616", "99999999999999999999999" };
+    const uint64_t int64_max = ~(uint64_t)0 >> 1;
+    const int64_t int64_min = -(int64_t)int64_max - 1;
+    tfsxml_string a;
+    int64_t i64 = 42;
+    uint64_t u64 = 42;
+    double d = 42;
+    int i;
+    unsigned pos;
+
+    CHECK(int64_is("0", 0) && int64_is("-0", 0) && int64_is("12", 12) && int64_is("-12", -12) && int64_is("+7", 7) && int64_is(" \t\r\n12 \n", 12) && int64_is("0012", 12));
+    CHECK(int64_is("9223372036854775807", (int64_t)int64_max) && int64_is("-9223372036854775808", int64_min));
+    CHECK(uint64_is("0", 0) && uint64_is("-0", 0) && uint64_is("18446744073709551615", ~(uint64_t)0));
+    a = make("9223372036854775808");
+    CHECK(tfsxml_to_int64(&a, &i64) == -1 && i64 == 42);
+    a = make("-9223372036854775809");
+    CHECK(tfsxml_to_int64(&a, &i64) == -1 && i64 == 42);
+    a = make("-1");
+    CHECK(tfsxml_to_uint64(&a, &u64) == -1 && u64 == 42);
+    for (i = 0; i < (int)(sizeof(not_numbers) / sizeof(*not_numbers)); i++) {
+        CHECK(is_not_number(not_numbers[i], 1));
+    }
+    for (i = 0; i < (int)(sizeof(not_integers) / sizeof(*not_integers)); i++) {
+        CHECK(is_not_number(not_integers[i], 0));
+    }
+    a = make("12");
+    a.buf = NULL;
+    a.len = 0;
+    CHECK(tfsxml_to_int64(&a, &i64) == -1 && tfsxml_to_uint64(&a, &u64) == -1 && tfsxml_to_double(&a, &d) == -1 && tfsxml_to_bool(&a, &i) == -1);
+
+    CHECK(double_is("0", 0) && double_is("-0.0", 0) && double_is("0e999999999999", 0) && double_is("1", 1) && double_is("-1.5", -1.5) && double_is(".5", .5) && double_is("5.", 5) && double_is(" 12.25 ", 12.25));
+    CHECK(double_is("1e3", 1000) && double_is("1E+3", 1000) && double_is("25e-2", .25) && double_is("0.1", .1) && double_is("3.14159", 3.14159) && double_is("1e22", 1e22));
+    CHECK(double_is("1000000000000000000000000e-24", 1) && double_is("0.000000000000000000000000000001e30", 1));
+    CHECK(double_is("1e-99999999999999999999", 0) && is_not_number("1e99999999999999999999", 1) && is_not_number("1e309", 1) && is_not_number("-1e400", 1));
+#ifndef TFSXML_NO_LIBC
+    /* Rounding to the nearest */
+    CHECK(double_is("0.30000000000000004", .30000000000000004) && double_is("123456789012345678", 123456789012345678.) && double_is("9007199254740993", 9007199254740992.));
+    CHECK(double_is("9007199254740993.00000000000000000000000000000000001", 9007199254740994.));
+    CHECK(double_is("1.7976931348623157e308", 1.7976931348623157e308) && double_is("2.2250738585072014e-308", 2.2250738585072014e-308) && double_is("1e23", 1e23));
+#endif
+    {
+        /* Long numbers: 1 with a lot of 0 before or after, and a digit after the kept ones */
+        trace t;
+        trace_init(&t);
+        for (i = 0; i < 1000; i++) {
+            trace_puts(&t, "0");
+        }
+        trace_puts(&t, "1.");
+        for (i = 0; i < 1000; i++) {
+            trace_puts(&t, "0");
+        }
+        CHECK(double_is(t.buf, 1));
+        trace_puts(&t, "e2");
+        CHECK(double_is(t.buf, 100));
+        t.len = 0;
+        trace_puts(&t, "9007199254740993.");
+        for (i = 0; i < 2000; i++) {
+            trace_puts(&t, "0");
+        }
+        CHECK(double_is(t.buf, 9007199254740992.));
+#ifndef TFSXML_NO_LIBC
+        trace_puts(&t, "1");
+        CHECK(double_is(t.buf, 9007199254740994.));
+#endif
+        trace_free(&t);
+    }
+
+    CHECK(bool_is("true", 1) && bool_is("false", 0) && bool_is(" true\n", 1) && bool_is("", 42) && bool_is("TRUE", 42) && bool_is("truee", 42) && bool_is("tru", 42) && bool_is("2", 42));
+    CHECK(bool_is("1", 1) && bool_is("0", 0));
+
+    /* Comparison */
+    CHECK(tfsxml_equal(make("abc"), "abc") && tfsxml_equal(make(""), "") && !tfsxml_equal(make("abc"), "ab") && !tfsxml_equal(make("ab"), "abc") && !tfsxml_equal(make("abc"), "abd") && !tfsxml_equal(make(""), "a") && !tfsxml_equal(make("a"), ""));
+    a = make("a\0b");
+    a.len = 3;
+    CHECK(!tfsxml_equal(a, "a") && tfsxml_equal(a, "a") == 0);
+    a.buf = NULL;
+    a.len = 0;
+    CHECK(!tfsxml_equal(a, "") && !tfsxml_equal(a, "a"));
+
+    /* Decoded content */
+    CHECK(!tfsxml_init(&seq_p, "<a b='1&lt;2' c='1&#50;'/>", 26, 0) && !tfsxml_next(&seq_p, &seq_n) && !tfsxml_attr(&seq_p, &seq_n, &a));
+    CHECK(tfsxml_equal(a, "1<2") && !tfsxml_equal(a, "1<") && !tfsxml_equal(a, "1<23") && !tfsxml_equal(a, "1>2") && !tfsxml_equal(a, "") && !tfsxml_equal(a, a.buf));
+    for (pos = 0; pos <= 5; pos++) {
+        char buf[6];
+        memset(buf, '#', sizeof(buf));
+        CHECK(tfsxml_decode_buffer(pos ? buf : NULL, pos, &a) == 3);
+        if (pos) {
+            const unsigned len = pos > 3 ? 3 : pos - 1;
+            CHECK(!memcmp(buf, "1<2", len) && !buf[len] && buf[len + 1] == '#');
+        }
+    }
+    CHECK(!tfsxml_attr(&seq_p, &seq_n, &a));
+    CHECK(!tfsxml_to_int64(&a, &i64) && i64 == 12 && !tfsxml_to_uint64(&a, &u64) && u64 == 12 && !tfsxml_to_double(&a, &d) && d == 12);
+}
+
+/** -------------------------------------------------------------------------
+        More data, end of the data
+------------------------------------------------------------------------- **/
+
+static void test_finish(void) {
+    static const char xml[] = "<a>b</a> c &amp; ";
+    tfsxml_parser p;
+    tfsxml_string n, v;
+    char buf[64];
+
+    /* Type */
+    CHECK(!tfsxml_init(&p, "<?a?><!--b--><!DOCTYPE c><!-><!><d/>", 36, 0));
+    CHECK(!tfsxml_next(&p, &n) && tfsxml_type(&n) == TFSXML_INSTRUCTION);
+    CHECK(!tfsxml_next(&p, &n) && tfsxml_type(&n) == TFSXML_COMMENT);
+    CHECK(!tfsxml_next(&p, &n) && tfsxml_type(&n) == TFSXML_DECLARATION);
+    CHECK(!tfsxml_next(&p, &n) && tfsxml_type(&n) == TFSXML_DECLARATION);
+    CHECK(!tfsxml_next(&p, &n) && tfsxml_type(&n) == TFSXML_DECLARATION);
+    CHECK(!tfsxml_next(&p, &n) && tfsxml_type(&n) == TFSXML_ELEMENT);
+    n.buf = NULL;
+    CHECK(tfsxml_type(&n) == TFSXML_NONE);
+
+    /* Whole content */
+    CHECK(!tfsxml_init(&p, "<a/> ", 5, 0) && tfsxml_finish(&p) == TFSXML_MORE);
+    CHECK(tfsxml_next(&p, &n) == TFSXML_OK && tfsxml_finish(&p) == TFSXML_MORE);
+    n.len = 42;
+    CHECK(tfsxml_next(&p, &n) == TFSXML_END && !n.buf && !n.len && tfsxml_finish(&p) == TFSXML_OK && tfsxml_next(&p, &n) == TFSXML_END);
+
+    /* Truncated content */
+    CHECK(!tfsxml_init(&p, "<a><b>c", 7, 0) && tfsxml_finish(&p) == 1 && !tfsxml_next(&p, &n) && !tfsxml_enter(&p) && !tfsxml_next(&p, &n));
+    CHECK(tfsxml_value(&p, &v) == TFSXML_MORE && tfsxml_finish(&p) == 1 && tfsxml_next(&p, &n) == TFSXML_MORE && tfsxml_leave(&p) == TFSXML_MORE && tfsxml_finish(&p) == 1);
+    CHECK(!tfsxml_init(&p, "<a/><", 5, 0) && tfsxml_finish(&p) == 1 && !tfsxml_next(&p, &n) && tfsxml_next(&p, &n) == TFSXML_MORE && tfsxml_finish(&p) == 1);
+
+    /* Text after the root element */
+    memcpy(buf, xml, sizeof(xml));
+    CHECK(!tfsxml_init(&p, buf, 4, 0) && !tfsxml_next(&p, &n) && tfsxml_value(&p, &v) == TFSXML_MORE);
+    CHECK(tfsxml_feed(&p, xml, 0) == -1 && p.buf == buf + 3);
+    CHECK(!tfsxml_feed(&p, xml + 3, 5) && !tfsxml_value(&p, &v) && tfsxml_equal(v, "b"));
+    CHECK(tfsxml_text(&p, &v) == TFSXML_MORE);
+    CHECK(!tfsxml_feed(&p, xml + 8, (unsigned)sizeof(xml) - 9) && tfsxml_text(&p, &v) == TFSXML_MORE && tfsxml_finish(&p) == 1);
+    CHECK(!tfsxml_text(&p, &v) && tfsxml_equal(v, " c & ") && tfsxml_text(&p, &v) == TFSXML_END && tfsxml_next(&p, &n) == TFSXML_END && !tfsxml_finish(&p));
+
+    /* More data after the end */
+    CHECK(!tfsxml_feed(&p, "<d/>", 4) && !tfsxml_next(&p, &n) && tfsxml_equal(n, "d") && tfsxml_next(&p, &n) == TFSXML_MORE);
+}
+
 int test_api(void) {
     failures = 0;
     test_init();
@@ -736,5 +925,7 @@ int test_api(void) {
     test_decode();
     test_sequences();
     test_long_items();
+    test_conversions();
+    test_finish();
     return failures;
 }

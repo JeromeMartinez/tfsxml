@@ -33,6 +33,8 @@ SOFTWARE.
 #ifndef TFSJSON_H
 #define TFSJSON_H
 
+#include <stdint.h>
+
 #ifdef __cplusplus
 extern "C"
 {
@@ -42,18 +44,14 @@ extern "C"
         Splitting of the JSON content in blocks
 ------------------------------------------------------------------------- **/
 
-/** Base structure for the parser
+/** Parser
  *
- * @param buf  pointer to the buffer which has the data
- * @param len  length of the buffer
+ * @param buf    pointer to the part of the buffer not yet consumed by the parser
+ * @param len    length of this part
  * @param flags  private data, can change between versions of the library
+ * @param depth  private data, can change between versions of the library
  *
- * @note after init, priv should not be directly used, except for providing more data (see below)
- *
- * @note when a function returns 1 (need of more data), the bytes before priv->buf are no longer needed;
- *       provide a buffer containing the priv->len remaining bytes followed by the new bytes,
- *       update priv->buf and priv->len (and not priv->flags) accordingly, then call the same function again.
- *       Names and values previously provided point to the old buffer
+ * @note use tfsjson_feed for providing more data
  *
  * @note this is not a validator, some malformed contents are accepted.
  *       When malformed content is detected, functions return -1 and the parser no longer advances: what was already provided
@@ -62,9 +60,21 @@ extern "C"
  *       A closing bracket always closes the current level, even if it is not the expected one (e.g. "[1}")
  *       or if it is after a comma (e.g. "[1,]")
  *
- * @note nesting depth is limited to 2047 entered levels, tfsjson_enter returns -1 for the next one (as if it was not possible to enter).
- *       It is then skipped by the next call, as any not entered element.
- *       A skip is also limited to 2047 levels, functions return -1 and the parser no longer advances for deeper content
+ * @note the count of entered levels is limited only by the size of the content.
+ *       A skip is limited to 2^23 - 1 levels, functions return -1 and the parser no longer advances for deeper content
+ */
+typedef struct tfsjson_parser {
+    const char* buf;
+    unsigned    len;
+    unsigned    flags;
+    unsigned    depth;
+} tfsjson_parser;
+
+/** Part of the content (name, value), it points to the buffer of the caller
+ *
+ * @param buf    pointer to the content, not NUL terminated
+ * @param len    length of the content
+ * @param flags  private data, can change between versions of the library
  */
 typedef struct tfsjson_string {
     const char* buf;
@@ -83,9 +93,14 @@ typedef enum tfsjson_type_t {
     TFSJSON_NULL    = 6
 } tfsjson_type_t;
 
+/** Values returned by the functions of the parser */
+#define TFSJSON_OK    0  /* Done, the result is available */
+#define TFSJSON_END  -1  /* Not available: end of the current level, no more attribute, no value, malformed content... */
+#define TFSJSON_MORE  1  /* More data is needed, see tfsjson_feed and tfsjson_finish */
+
 /** Initialize the parser
  *
- * @param priv      pointer to a tfsjson_string dedicated instance, private use by the parser
+ * @param priv      pointer to a tfsjson_parser dedicated instance, private use by the parser
  * @param buf       pointer to start of the buffer
  * @param len       length of the buffer
  * @param version   API version supported by the client, must be 0
@@ -94,11 +109,39 @@ typedef enum tfsjson_type_t {
  *          -1 if the content is not JSON or if the API version is not supported
  *          1 if need of more data (init must be called again, with the whole content)
  */
-int tfsjson_init(tfsjson_string* priv, const void* buf, unsigned len, unsigned version);
+int tfsjson_init(tfsjson_parser* priv, const void* buf, unsigned len, unsigned version);
+
+/** Provide more data
+ *
+ * @param priv  pointer to a tfsjson_parser dedicated instance
+ * @param buf   pointer to the new buffer: the priv->len bytes not yet consumed (at priv->buf) followed by the new data
+ * @param len   length of the new buffer (not consumed bytes included)
+ *
+ * @return  0 if the parser uses the new buffer
+ *          -1 if the new buffer is shorter than what is not yet consumed (no change)
+ *
+ * @note to be used when a function returned 1, then the same function must be called again
+ * @note strings previously provided still point to the old buffer
+ */
+int tfsjson_feed(tfsjson_parser* priv, const void* buf, unsigned len);
+
+/** Indicate that there is no more data after the current buffer
+ *
+ * @param priv  pointer to a tfsjson_parser dedicated instance
+ *
+ * @return  0 if the whole content is already parsed (only whitespaces may remain)
+ *          1 if some content is not yet parsed or is not complete
+ *
+ * @note it can be called just after tfsjson_init if the buffer has the whole content, or later when the end of the data is known
+ * @note then a function returns 1 only if the content is truncated:
+ *       tfsjson_next returns -1 (with n->buf set to NULL) instead of 1 at the end of a complete content,
+ *       tfsjson_value returns a number ended by the end of the buffer
+ */
+int tfsjson_finish(tfsjson_parser* priv);
 
 /** Get next element (member of an object, item of an array, or the root value)
  *
- * @param priv  pointer to a tfsjson_string dedicated instance, private use by the parser
+ * @param priv  pointer to a tfsjson_parser dedicated instance, private use by the parser
  * @param n  pointer to tfsjson_string instance receiving the element name,
  *           n->buf is NULL and n->len is 0 if the element has no name (item of an array, root value,
  *           or malformed member of an object: "{1}" and "{\"a\"}" have a value without name)
@@ -112,13 +155,13 @@ int tfsjson_init(tfsjson_string* priv, const void* buf, unsigned len, unsigned v
  * @note when -1 is returned at the end of the current element, n receives the closing bracket ("}" or "]", without type),
  *       n->buf is NULL if the content is refused
  * @note same as tfsxml_next, what follows the root value is parsed (e.g. one JSON value per line),
- *       so 1 is returned after the last root value, as more data may be available
+ *       so 1 is returned after the last root value, as more data may be available, or -1 if tfsjson_finish was called
  */
-int tfsjson_next(tfsjson_string* priv, tfsjson_string* n);
+int tfsjson_next(tfsjson_parser* priv, tfsjson_string* n);
 
 /** Get value of an element
  *
- * @param priv  pointer to a tfsjson_string dedicated instance, private use by the parser
+ * @param priv  pointer to a tfsjson_parser dedicated instance, private use by the parser
  * @param v  pointer to tfsjson_string instance receiving the value (without quotes if it is a string)
  *
  * @return  0 if a value is available for the current element
@@ -127,22 +170,22 @@ int tfsjson_next(tfsjson_string* priv, tfsjson_string* n);
  *
  * @note an object or an array has no value, tfsjson_enter can still be called
  * @note the end of a number is known only with the byte following it, so if the root value is a number
- *       it must be followed by e.g. a line feed
+ *       it must be followed by e.g. a line feed, or tfsjson_finish must be called
  */
-int tfsjson_value(tfsjson_string* priv, tfsjson_string* v);
+int tfsjson_value(tfsjson_parser* priv, tfsjson_string* v);
 
 /** Enter in the element (object or array) in order to get sub-elements
  *
- * @param priv  pointer to a tfsjson_string dedicated instance, private use by the parser
+ * @param priv  pointer to a tfsjson_parser dedicated instance, private use by the parser
  *
  * @return  0 if it is possible to enter in an element
  *          -1 if it is not possible to enter in an element (tfsjson_value can still be called)
  */
-int tfsjson_enter(tfsjson_string* priv);
+int tfsjson_enter(tfsjson_parser* priv);
 
 /** Leave the current parsed element (going to upper level)
  *
- * @param priv  pointer to a tfsjson_string dedicated instance, private use by the parser
+ * @param priv  pointer to a tfsjson_parser dedicated instance, private use by the parser
  *
  * @return  0 if it is possible to leave an element
  *          -1 if it is not possible to leave an element
@@ -151,7 +194,7 @@ int tfsjson_enter(tfsjson_string* priv);
  * @note the current element is the one entered with tfsjson_enter, the rest of its content is skipped
  * @note must not be called after tfsjson_next returned -1, the element is already left
  */
-int tfsjson_leave(tfsjson_string* priv);
+int tfsjson_leave(tfsjson_parser* priv);
 
 /** Get the type of a value
  *
@@ -181,9 +224,71 @@ tfsjson_type_t tfsjson_type(const tfsjson_string* v);
  */
 void tfsjson_decode(void* s, const tfsjson_string* v, void (*func)(void* func_s, const char* func_buf, unsigned func_len));
 
+/** Convert encoded JSON block (name or value) to real content (encoded in UTF-8) in a buffer
+ *
+ * @param buf   buffer receiving the decoded content followed by a NUL character
+ * @param size  size of the buffer
+ * @param v     JSON content to decode
+ *
+ * @return  length of the whole decoded content (without the NUL character), the content is truncated if it is not lower than size
+ *
+ * @note the decoded content is never longer than the encoded one, a buffer of v->len + 1 bytes is always enough
+ * @note the buffer must not be the parsed one
+ */
+unsigned tfsjson_decode_buffer(char* buf, unsigned size, const tfsjson_string* v);
+
+/** -------------------------------------------------------------------------
+        Conversion to numbers and booleans
+------------------------------------------------------------------------- **/
+
+/** Convert to an integer
+ *
+ * @param v       content to convert (name or value)
+ * @param result  receives the value, not modified if the conversion is not possible
+ *
+ * @return  0 if the content is converted
+ *          -1 if the content is not only an integer in base 10 (with optional sign and surrounding whitespaces) or if it is out of range
+ *
+ * @note content of strings is also converted, "1.0" and "1e3" are not integers, see tfsjson_to_double
+ */
+int tfsjson_to_int64(const tfsjson_string* v, int64_t* result);
+int tfsjson_to_uint64(const tfsjson_string* v, uint64_t* result);
+
+/** Convert to a floating point number
+ *
+ * @param v       content to convert (name or value)
+ * @param result  receives the nearest value, not modified if the conversion is not possible
+ *
+ * @return  0 if the content is converted
+ *          -1 if the content is not only a number (with optional surrounding whitespaces) or if it is too big
+ *
+ * @note does not depend on the locale, the decimal separator is always "."
+ * @note with TFSJSON_NO_LIBC, the last digits may be different if the number has more than 15 digits or a big exponent
+ */
+int tfsjson_to_double(const tfsjson_string* v, double* result);
+
+/** Convert to a boolean
+ *
+ * @param v       content to convert (name or value)
+ * @param result  receives 1 ("true") or 0 ("false"), not modified if the conversion is not possible
+ *
+ * @return  0 if the content is converted
+ *          -1 if the content is not a boolean
+ */
+int tfsjson_to_bool(const tfsjson_string* v, int* result);
+
 /** -------------------------------------------------------------------------
         Helper functions related to tfsjson_string
 ------------------------------------------------------------------------- **/
+
+/** Test if a content is equal to a string
+ *
+ * @param a  content to compare, it is decoded if needed
+ * @param b  string to compare
+ *
+ * @return  1 if the decoded content is equal to b, else 0 (also if a.buf is NULL)
+ */
+int tfsjson_equal(tfsjson_string a, const char* b);
 
 /** Compare two strings
  *

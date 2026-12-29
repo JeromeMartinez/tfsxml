@@ -12,11 +12,13 @@ libtfsjson_la_LDFLAGS    = -no-undefined -version-info 0:0:0
 
 tfsxmlincludedir = $(includedir)/tfsxml
 tfsxmlinclude_HEADERS = \
- ../../../Source/tfsxml/tfsxml.h
+ ../../../Source/tfsxml/tfsxml.h \
+ ../../../Source/tfsxml/tfsxml.hpp
 
 tfsjsonincludedir = $(includedir)/tfsjson
 tfsjsoninclude_HEADERS = \
- ../../../Source/tfsjson/tfsjson.h
+ ../../../Source/tfsjson/tfsjson.h \
+ ../../../Source/tfsjson/tfsjson.hpp
 
 pkgconfigdir = $(libdir)/pkgconfig
 pkgconfig_DATA = libtfsxml.pc libtfsjson.pc
@@ -60,8 +62,11 @@ test_HowToUse_Json_CFLAGS = $(AM_CFLAGS) -Wall -Wextra
 test_HowToUse_Json_LDADD = libtfsjson.la
 
 if TINYXML2
-TESTS += test/tinyxml2.sh
-check_PROGRAMS += test/RegressionTest_TinyXml2
+TESTS += test/tinyxml2.sh test/cpp.sh
+check_PROGRAMS += test/RegressionTest_TinyXml2 test/RegressionTest_Cpp
+test_RegressionTest_Cpp_SOURCES = ../../../Source/RegressionTest/RegressionTest_Cpp.cpp
+test_RegressionTest_Cpp_CXXFLAGS = $(AM_CXXFLAGS) -Wall -Wextra
+test_RegressionTest_Cpp_LDADD = libtfsxml.la libtfsjson.la
 test_RegressionTest_TinyXml2_SOURCES = \
                        ../../../Source/RegressionTest/RegressionTest_TinyXml2.h \
                        ../../../Source/RegressionTest/RegressionTest_TinyXml2.cpp
@@ -69,6 +74,6 @@ test_RegressionTest_TinyXml2_CXXFLAGS = $(AM_CXXFLAGS) -Wall -Wextra
 test_RegressionTest_TinyXml2_LDADD = libtfsxml_tinyxml2.la libtfsxml.la
 endif
 
-EXTRA_DIST = test/regression.sh test/example.sh test/json.sh test/tinyxml2.sh
+EXTRA_DIST = test/regression.sh test/example.sh test/json.sh test/tinyxml2.sh test/cpp.sh
 
 AM_CPPFLAGS = -I$(srcdir)/../../../Source

@@ -6,6 +6,13 @@ x Correction
 
 Next version
 --------------
+x API change: the parser has its own type, tfsxml_parser (was tfsxml_string, which is now only for names and values)
+x API change: tfsxml_init returns 1 (need of more data) instead of -1 if there is only a BOM and whitespaces
++ tfsxml_feed, tfsxml_finish: more data, end of the data (difference between complete and truncated content)
++ tfsxml_equal, tfsxml_type, tfsxml_decode_buffer, tfsxml_to_int64, tfsxml_to_uint64, tfsxml_to_double, tfsxml_to_bool
++ TFSXML_OK, TFSXML_END, TFSXML_MORE: names of the returned values
++ tfsxml.hpp, tfsjson.hpp: C++11 layers, loops on elements and attributes
+x tfsxml_leave: works at any depth (the count of entered elements was unknown after 31 levels)
 + tfsjson: JSON parser with the same principles as tfsxml (tfsjson.h, tfsjson.c, tfsjson library),
   with regression tests, fuzz target and example
 + DOCTYPE is provided as a whole, with its internal subset (was cut at the first ">", even in the internal subset or in a quoted string)

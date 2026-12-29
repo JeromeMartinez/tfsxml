@@ -39,6 +39,8 @@ SOFTWARE.
 #ifndef TFSXML_H
 #define TFSXML_H
 
+#include <stdint.h>
+
 #ifdef __cplusplus
 extern "C"
 {
@@ -48,13 +50,27 @@ extern "C"
         Splitting of the XML content in blocks
 ------------------------------------------------------------------------- **/
 
-/** Base structure for the parser
+/** Parser
  *
- * @param buf  pointer to the buffer which has the data
- * @param len  length of the buffer
+ * @param buf    pointer to the part of the buffer not yet consumed by the parser
+ * @param len    length of this part
  * @param flags  private data, can change between versions of the library
+ * @param depth  private data, can change between versions of the library
  *
- * @note after init, priv should not be directly used (data may be something else than a buf/len pair), except for providing more data (see above)
+ * @note use tfsxml_feed for providing more data
+ */
+typedef struct tfsxml_parser {
+    const char* buf;
+    unsigned    len;
+    unsigned    flags;
+    unsigned    depth;
+} tfsxml_parser;
+
+/** Part of the content (name, attribute value...), it points to the buffer of the caller
+ *
+ * @param buf    pointer to the content, not NUL terminated
+ * @param len    length of the content
+ * @param flags  private data, can change between versions of the library
  */
 typedef struct tfsxml_string {
     const char* buf;
@@ -62,24 +78,65 @@ typedef struct tfsxml_string {
     unsigned    flags;
 } tfsxml_string;
 
+/** Type of what is provided by tfsxml_next */
+typedef enum tfsxml_type_t {
+    TFSXML_NONE        = 0,
+    TFSXML_ELEMENT     = 1,
+    TFSXML_COMMENT     = 2, /* <!-- text --> */
+    TFSXML_INSTRUCTION = 3, /* <?target data?> */
+    TFSXML_DECLARATION = 4  /* <!DOCTYPE ...> and other declarations */
+} tfsxml_type_t;
+
+/** Values returned by the functions of the parser */
+#define TFSXML_OK    0  /* Done, the result is available */
+#define TFSXML_END  -1  /* Not available: end of the current level, no more attribute, no value, malformed content... */
+#define TFSXML_MORE  1  /* More data is needed, see tfsxml_feed and tfsxml_finish */
+
 /** Initialize the parser
  *
- * @param priv      pointer to a tfsxml_string dedicated instance, private use by the parser
+ * @param priv      pointer to a tfsxml_parser dedicated instance, private use by the parser
  * @param buf       pointer to start of the buffer
  * @param len       length of the buffer
  * @param version   API version supported by the client
  *
  * @return  0 if the content may be XML (UTF-8 BOM and whitespaces are skipped, next byte is "<")
  *          -1 if the content is not XML or the version is not supported
- *          (or if the buffer has only a BOM and whitespaces, more data may be needed)
- *
- * @note after init, priv should not be directly used (data may be something else than a buf/len pair)
+ *          1 if need of more data: the buffer has only a BOM (maybe not complete) and whitespaces,
+ *          init must be called again with the whole content
  */
-int tfsxml_init(tfsxml_string* priv, const void* buf, unsigned len, unsigned version);
+int tfsxml_init(tfsxml_parser* priv, const void* buf, unsigned len, unsigned version);
+
+/** Provide more data
+ *
+ * @param priv  pointer to a tfsxml_parser dedicated instance
+ * @param buf   pointer to the new buffer: the priv->len bytes not yet consumed (at priv->buf) followed by the new data
+ * @param len   length of the new buffer (not consumed bytes included)
+ *
+ * @return  0 if the parser uses the new buffer
+ *          -1 if the new buffer is shorter than what is not yet consumed (no change)
+ *
+ * @note to be used when a function returned 1, then the same function must be called again
+ * @note strings previously provided still point to the old buffer
+ */
+int tfsxml_feed(tfsxml_parser* priv, const void* buf, unsigned len);
+
+/** Indicate that there is no more data after the current buffer
+ *
+ * @param priv  pointer to a tfsxml_parser dedicated instance
+ *
+ * @return  0 if the whole content is already parsed (only whitespaces may remain)
+ *          1 if some content is not yet parsed or is not complete
+ *
+ * @note it can be called just after tfsxml_init if the buffer has the whole content, or later when the end of the data is known
+ * @note then a function returns 1 only if the content is truncated:
+ *       tfsxml_next returns -1 (with n->buf set to NULL) instead of 1 at the end of a complete content,
+ *       tfsxml_text returns the text after the last element
+ */
+int tfsxml_finish(tfsxml_parser* priv);
 
 /** Get next element or other content except an element value
  *
- * @param priv  pointer to a tfsxml_string dedicated instance, private use by the parser
+ * @param priv  pointer to a tfsxml_parser dedicated instance, private use by the parser
  * @param n  pointer to tfsxml_string instance receiving the element name or other content
  *
  * @return  0 if an element is available at the current level
@@ -94,11 +151,19 @@ int tfsxml_init(tfsxml_string* priv, const void* buf, unsigned len, unsigned ver
  *       Content of the previous element is skipped if it was not entered.
  * @note when -1 is returned at the end of the current element, n receives the name in the end tag
  */
-int tfsxml_next(tfsxml_string* priv, tfsxml_string* n);
+int tfsxml_next(tfsxml_parser* priv, tfsxml_string* n);
+
+/** Get the type of what is provided by tfsxml_next
+ *
+ * @param n  string filled by tfsxml_next when it returned 0
+ *
+ * @return  type of the corresponding content
+ */
+tfsxml_type_t tfsxml_type(const tfsxml_string* n);
 
 /** Get the text before the next element or other content (mixed content)
  *
- * @param priv  pointer to a tfsxml_string dedicated instance, private use by the parser
+ * @param priv  pointer to a tfsxml_parser dedicated instance, private use by the parser
  * @param v  pointer to tfsxml_string instance receiving the text
  *
  * @return  0 if text is available (may contain only whitespaces)
@@ -109,11 +174,11 @@ int tfsxml_next(tfsxml_string* priv, tfsxml_string* n);
  * @note same position as tfsxml_next: content of the previous element is skipped if it was not entered,
  *       call it before tfsxml_next for getting the text before each element and before the end of the current element
  */
-int tfsxml_text(tfsxml_string* priv, tfsxml_string* v);
+int tfsxml_text(tfsxml_parser* priv, tfsxml_string* v);
 
 /** Get next attribute of an element
  *
- * @param priv  pointer to a tfsxml_string dedicated instance, private use by the parser
+ * @param priv  pointer to a tfsxml_parser dedicated instance, private use by the parser
  * @param n  pointer to tfsxml_string instance receiving the attribute name
  * @param v  pointer to tfsxml_string instance receiving the attribute value
  *
@@ -123,11 +188,11 @@ int tfsxml_text(tfsxml_string* priv, tfsxml_string* v);
  *
  * @note available only just after tfsxml_next returned an element
  */
-int tfsxml_attr(tfsxml_string* priv, tfsxml_string* n, tfsxml_string* v);
+int tfsxml_attr(tfsxml_parser* priv, tfsxml_string* n, tfsxml_string* v);
 
 /** Get next value of an element
  *
- * @param priv  pointer to a tfsxml_string dedicated instance, private use by the parser
+ * @param priv  pointer to a tfsxml_parser dedicated instance, private use by the parser
  * @param v  pointer to tfsxml_string instance receiving the value
  *
  * @return  0 if a value is available for the current element
@@ -138,21 +203,21 @@ int tfsxml_attr(tfsxml_string* priv, tfsxml_string* n, tfsxml_string* v);
  *       (CDATA sections are included), the rest of the element content is skipped by the next call
  * @note the value is available as soon as its end is known, even if the end of the element is not yet in the buffer
  */
-int tfsxml_value(tfsxml_string* priv, tfsxml_string* v);
+int tfsxml_value(tfsxml_parser* priv, tfsxml_string* v);
 
 /** Enter in the element in order to get sub-elements
  *
- * @param priv  pointer to a tfsxml_string dedicated instance, private use by the parser
+ * @param priv  pointer to a tfsxml_parser dedicated instance, private use by the parser
  *
  * @return  0 if it is possible to enter in an element
  *          -1 if it is not possible to enter in an element
  *          1 if need of more data
  */
-int tfsxml_enter(tfsxml_string* priv);
+int tfsxml_enter(tfsxml_parser* priv);
 
 /** Leave the current parsed element (going to upper level)
  *
- * @param priv  pointer to a tfsxml_string dedicated instance, private use by the parser
+ * @param priv  pointer to a tfsxml_parser dedicated instance, private use by the parser
  *
  * @return  0 if it is possible to leave an element
  *          -1 if it is not possible to leave an element (no element is entered)
@@ -160,7 +225,7 @@ int tfsxml_enter(tfsxml_string* priv);
  *
  * @note the current element is the one entered with tfsxml_enter, the rest of its content is skipped
  */
-int tfsxml_leave(tfsxml_string* priv);
+int tfsxml_leave(tfsxml_parser* priv);
 
 /** -------------------------------------------------------------------------
         Handling the encoded XML block
@@ -182,9 +247,71 @@ int tfsxml_leave(tfsxml_string* priv);
  */
 void tfsxml_decode(void* s, const tfsxml_string* v, void (*func)(void* func_s, const char* func_buf, unsigned func_len));
 
+/** Convert encoded XML block (attribute or value) to real content (encoded in UTF-8) in a buffer
+ *
+ * @param buf   buffer receiving the decoded content followed by a NUL character
+ * @param size  size of the buffer
+ * @param v     XML content to decode
+ *
+ * @return  length of the whole decoded content (without the NUL character), the content is truncated if it is not lower than size
+ *
+ * @note the decoded content is never longer than the encoded one, a buffer of v->len + 1 bytes is always enough
+ * @note the buffer must not be the parsed one
+ */
+unsigned tfsxml_decode_buffer(char* buf, unsigned size, const tfsxml_string* v);
+
+/** -------------------------------------------------------------------------
+        Conversion to numbers and booleans
+------------------------------------------------------------------------- **/
+
+/** Convert to an integer
+ *
+ * @param v       content to convert (attribute or value)
+ * @param result  receives the value, not modified if the conversion is not possible
+ *
+ * @return  0 if the content is converted
+ *          -1 if the content is not only an integer in base 10 (with optional sign and surrounding whitespaces) or if it is out of range
+ *
+ * @note "1.0" and "1e3" are not integers, see tfsxml_to_double
+ */
+int tfsxml_to_int64(const tfsxml_string* v, int64_t* result);
+int tfsxml_to_uint64(const tfsxml_string* v, uint64_t* result);
+
+/** Convert to a floating point number
+ *
+ * @param v       content to convert (attribute or value)
+ * @param result  receives the nearest value, not modified if the conversion is not possible
+ *
+ * @return  0 if the content is converted
+ *          -1 if the content is not only a number (with optional surrounding whitespaces) or if it is too big
+ *
+ * @note does not depend on the locale, the decimal separator is always "."
+ * @note with TFSXML_NO_LIBC, the last digits may be different if the number has more than 15 digits or a big exponent
+ */
+int tfsxml_to_double(const tfsxml_string* v, double* result);
+
+/** Convert to a boolean
+ *
+ * @param v       content to convert (attribute or value)
+ * @param result  receives 1 ("true" or "1") or 0 ("false" or "0"), not modified if the conversion is not possible
+ *
+ * @return  0 if the content is converted
+ *          -1 if the content is not a boolean
+ */
+int tfsxml_to_bool(const tfsxml_string* v, int* result);
+
 /** -------------------------------------------------------------------------
         Helper functions related to tfsxml_string
 ------------------------------------------------------------------------- **/
+
+/** Test if a content is equal to a string
+ *
+ * @param a  content to compare, it is decoded if needed
+ * @param b  string to compare
+ *
+ * @return  1 if the decoded content is equal to b, else 0 (also if a.buf is NULL)
+ */
+int tfsxml_equal(tfsxml_string a, const char* b);
 
 /** Compare two strings
  *

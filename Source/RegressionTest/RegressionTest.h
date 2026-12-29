@@ -111,6 +111,16 @@ int walk(const unsigned char* data, size_t size, const walk_config* config, trac
  */
 int walk_chaos(const unsigned char* data, size_t size, unsigned seed, trace* out);
 
+/** Parse data with tfsxml_feed and tfsxml_finish and append the trace of the results
+ *
+ * If chunk_seed is 0, all data is provided at once and tfsxml_finish is called at the start, else chunk sizes are
+ * pseudo-random and tfsxml_finish is called when more data is needed at the end. The trace must be the same.
+ *
+ * @return  0 if the walk is OK
+ *          other values if tfsxml_feed or tfsxml_finish failed
+ */
+int walk_finish(const unsigned char* data, size_t size, unsigned chunk_seed, trace* out);
+
 /** -------------------------------------------------------------------------
         Walk of a JSON content with the tfsjson API
 ------------------------------------------------------------------------- **/
@@ -125,6 +135,9 @@ int json_walk(const unsigned char* data, size_t size, const walk_config* config,
 
 /** Same as walk_chaos() with a JSON content */
 int json_walk_chaos(const unsigned char* data, size_t size, unsigned seed, trace* out);
+
+/** Same as walk_finish() with a JSON content */
+int json_walk_finish(const unsigned char* data, size_t size, unsigned chunk_seed, trace* out);
 
 #ifdef __cplusplus
 }

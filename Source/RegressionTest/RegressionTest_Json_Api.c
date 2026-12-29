@@ -410,15 +410,16 @@ static void test_after_malformed(void) {
     }
 }
 
-/* No limit on the count of entered elements */
+/* The count of entered elements is limited, a deeper one is skipped */
 static void test_depth(void) {
-    static const int depths[] = { 1, 7, 2047, 2048, 20000 };
+    static const int depths[] = { 1, 7, 2048, 1023, 1024, 100000 };
     char brackets[1024];
     trace t;
     int i, d;
     trace_init(&t);
     for (d = 0; d < (int)(sizeof(depths) / sizeof(*depths)); d++) {
         const int depth = depths[d];
+        const int entered = depth < 1023 ? depth : 1023;
         t.len = 0;
         for (i = 0; i < depth; i++) {
             trace_puts(&t, "[");
@@ -428,10 +429,13 @@ static void test_depth(void) {
         }
         trace_puts(&t, "2 ");
         CHECK(!start(t.buf));
-        for (i = 0; i < depth; i++) {
+        for (i = 0; i < entered; i++) {
             CHECK(!tfsjson_next(&p, &n) && !tfsjson_enter(&p));
         }
-        for (i = 0; i < depth; i++) {
+        if (depth > entered) {
+            CHECK(next_is(NULL, TFSJSON_ARRAY) && tfsjson_enter(&p) == -1);
+        }
+        for (i = 0; i < entered; i++) {
             CHECK(end_is("]"));
         }
         CHECK(next_is(NULL, TFSJSON_NUMBER) && value_is("2", TFSJSON_NUMBER));

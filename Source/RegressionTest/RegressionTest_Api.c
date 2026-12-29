@@ -874,6 +874,37 @@ static void test_conversions(void) {
         More data, end of the data
 ------------------------------------------------------------------------- **/
 
+/* The count of entered elements is limited, a deeper one is skipped */
+static void test_depth(void) {
+    static const int depths[] = { 1, 31, 32, 1023, 1024, 100000 };
+    trace t;
+    int i, d;
+    trace_init(&t);
+    for (d = 0; d < (int)(sizeof(depths) / sizeof(*depths)); d++) {
+        const int depth = depths[d];
+        const int entered = depth < 1023 ? depth : 1023;
+        t.len = 0;
+        for (i = 0; i < depth; i++) {
+            trace_puts(&t, "<a>");
+        }
+        for (i = 0; i < depth; i++) {
+            trace_puts(&t, "</a>");
+        }
+        CHECK(!tfsxml_init(&seq_p, t.buf, (unsigned)t.len, 0) && tfsxml_finish(&seq_p));
+        for (i = 0; i < entered; i++) {
+            CHECK(!tfsxml_next(&seq_p, &seq_n) && !tfsxml_enter(&seq_p));
+        }
+        if (depth > entered) {
+            CHECK(!tfsxml_next(&seq_p, &seq_n) && tfsxml_enter(&seq_p) == -1);
+        }
+        for (i = 0; i < entered; i++) {
+            CHECK(tfsxml_next(&seq_p, &seq_n) == -1 && tfsxml_equal(seq_n, "a"));
+        }
+        CHECK(!tfsxml_finish(&seq_p) && tfsxml_leave(&seq_p) == -1);
+    }
+    trace_free(&t);
+}
+
 static void test_finish(void) {
     static const char xml[] = "<a>b</a> c &amp; ";
     tfsxml_parser p;
@@ -926,6 +957,7 @@ int test_api(void) {
     test_sequences();
     test_long_items();
     test_conversions();
+    test_depth();
     test_finish();
     return failures;
 }

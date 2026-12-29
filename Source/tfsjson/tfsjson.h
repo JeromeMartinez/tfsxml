@@ -60,7 +60,8 @@ extern "C"
  *       A closing bracket always closes the current level, even if it is not the expected one (e.g. "[1}")
  *       or if it is after a comma (e.g. "[1,]")
  *
- * @note the count of entered levels is limited only by the size of the content.
+ * @note at most 1023 levels can be entered, tfsjson_enter returns -1 for the next one (as if it was not possible to enter).
+ *       It is then skipped by the next call, as any not entered element.
  *       A skip is limited to 2^23 - 1 levels, functions return -1 and the parser no longer advances for deeper content
  */
 typedef struct tfsjson_parser {

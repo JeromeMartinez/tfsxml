@@ -48,7 +48,7 @@ SOFTWARE.
  *
  * priv depth:
  * bit 0: no more data after the buffer (tfsxml_finish)
- * bits 1+: count of entered elements
+ * bits 1-10: count of entered elements
  */
 #define TFSXML_HEADER    1u
 #define TFSXML_OPEN      2u
@@ -98,7 +98,7 @@ enum tfsxml_state {
 
 #define TFSXML_FINISHED  1u
 #define TFSXML_DEPTH_ONE 2u
-#define TFSXML_DEPTH_MAX 0xFFFFFFFEu
+#define TFSXML_DEPTH_MAX (1023u * TFSXML_DEPTH_ONE)
 
 /*
  * attribute / value flags:
@@ -1297,7 +1297,7 @@ int tfsxml_enter(tfsxml_parser* priv) {
         return 1;
     }
 
-    /* Previous element must not be finished */
+    /* Previous element must not be finished, and the count of levels is limited */
     if (!(priv->flags & TFSXML_OPEN) || priv->depth >= TFSXML_DEPTH_MAX) {
         return -1;
     }

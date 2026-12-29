@@ -171,8 +171,9 @@ value per line is supported, and 1 (more data is needed) is returned after the
 last one, or -1 if `tfsjson_finish()` was called. `tfsjson_finish()` is also
 needed for a content which is only a number, its end is not known without it.
 
-The count of entered levels is not limited. A skip is limited to 2^23 - 1 levels,
-deeper content is refused.
+At most 1023 levels can be entered: `tfsjson_enter()` returns -1 for the next
+one, it is then skipped as any not entered element. A skip is limited to 2^23 - 1
+levels, deeper content is refused.
 
 See [HowToUse_Json.c](Source/Example/HowToUse_Json.c) for a complete example.
 
@@ -186,7 +187,8 @@ tfsxml is not a validating parser:
 - end tags are counted, not matched with start tags (the name in the end tag
   is provided for checking it)
 - malformed content is parsed as much as possible, without crash or hang
-- nesting depth is limited to 2^19 levels when data is provided in several chunks
+- at most 1023 levels can be entered, deeper elements are skipped
+- a skip is limited to 2^19 levels when data is provided in several chunks
 
 ## Build
 

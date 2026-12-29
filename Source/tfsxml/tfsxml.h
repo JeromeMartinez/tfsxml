@@ -212,6 +212,9 @@ int tfsxml_value(tfsxml_parser* priv, tfsxml_string* v);
  * @return  0 if it is possible to enter in an element
  *          -1 if it is not possible to enter in an element
  *          1 if need of more data
+ *
+ * @note at most 1023 levels can be entered, -1 is returned for the next one.
+ *       It is then skipped by the next call, as any not entered element
  */
 int tfsxml_enter(tfsxml_parser* priv);
 

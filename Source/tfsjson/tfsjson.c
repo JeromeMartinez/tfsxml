@@ -44,7 +44,7 @@ SOFTWARE.
  *
  * priv depth:
  * 0: no more data after the buffer (tfsjson_finish)
- * 1-31: count of entered elements
+ * 1-10: count of entered elements
  */
 #define FLAG_IS_PENDING     (1U << 0)
 #define FLAG_NEED_COMMA     (1U << 1)
@@ -57,7 +57,7 @@ SOFTWARE.
 
 #define FINISHED            1U
 #define DEPTH_ONE           2U
-#define DEPTH_MAX           0xFFFFFFFEU
+#define DEPTH_MAX           (1023U * DEPTH_ONE)
 
 #define IS_SKIPPING (FLAG_IS_IN_STRING | SKIP_MASK)
 #define IS_RESUMING (FLAG_IS_PENDING | FLAG_NEED_COMMA)

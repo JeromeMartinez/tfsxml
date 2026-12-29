@@ -35,6 +35,7 @@ SOFTWARE.
 #include <cstdarg>
 #include <cstdlib>
 #include <new>
+#include <set>
 
 #if defined(_MSC_VER)
     #define TFSXML_SSCANF sscanf_s
@@ -109,8 +110,15 @@ static bool tfsxml_name_is(const char* p, const char* end, const char* name)
 /* Character reference starting at p ("&#") in [p, end)
  * return the position after the reference, NULL if it is invalid
  * Same decisions as tinyxml2: digits are read backward from the first ";" up to "x" or "#",
- * a value is computed even with overflows, "&#" just before the end is removed */
-static const char* tfsxml_character_reference(const char* p, const char* end, char* utf8, int* length)
+ * a value is computed even with overflows, "&#" just before the end is removed
+ * cache is for references of the same content in increasing order: the next ";" is not searched again and
+ * the digits before it are not read again */
+struct tfsxml_reference_cache {
+    const char* semicolon;      /* First ";" after the last reference, end if there is none, NULL if not yet searched */
+    bool        isInvalid[2];   /* Digits before semicolon are invalid (decimal, hexadecimal) */
+};
+
+static const char* tfsxml_character_reference(const char* p, const char* end, char* utf8, int* length, tfsxml_reference_cache& cache)
 {
     unsigned long ucs = 0;
     unsigned mult = 1;
@@ -121,14 +129,19 @@ static const char* tfsxml_character_reference(const char* p, const char* end, ch
     if (end - p <= 2) {
         return p + 1;
     }
-    if (p[2] == 'x') {
-        if (end - p <= 3) {
-            return 0;
+    const bool isHexa = p[2] == 'x';
+    if (!cache.semicolon || cache.semicolon < p + 2) {
+        cache.semicolon = (const char*)memchr(p + 2, ';', (size_t)(end - (p + 2)));
+        if (!cache.semicolon) {
+            cache.semicolon = end;
         }
-        semicolon = (const char*)memchr(p + 3, ';', (size_t)(end - (p + 3)));
-        if (!semicolon) {
-            return 0;
-        }
+        cache.isInvalid[0] = cache.isInvalid[1] = false;
+    }
+    semicolon = cache.semicolon;
+    if (semicolon == end || cache.isInvalid[isHexa]) {
+        return 0;
+    }
+    if (isHexa) {
         for (q = semicolon - 1; *q != 'x'; q--) {
             unsigned digit;
             if (*q >= '0' && *q <= '9') {
@@ -141,6 +154,7 @@ static const char* tfsxml_character_reference(const char* p, const char* end, ch
                 digit = (unsigned)(*q - 'A' + 10);
             }
             else {
+                cache.isInvalid[isHexa] = true;
                 return 0;
             }
             ucs += mult * digit;
@@ -148,12 +162,9 @@ static const char* tfsxml_character_reference(const char* p, const char* end, ch
         }
     }
     else {
-        semicolon = (const char*)memchr(p + 2, ';', (size_t)(end - (p + 2)));
-        if (!semicolon) {
-            return 0;
-        }
         for (q = semicolon - 1; *q != '#'; q--) {
             if (*q < '0' || *q > '9') {
+                cache.isInvalid[isHexa] = true;
                 return 0;
             }
             ucs += mult * (unsigned)(*q - '0');
@@ -165,39 +176,49 @@ static const char* tfsxml_character_reference(const char* p, const char* end, ch
 }
 
 /* Return true if tfsxml and tinyxml2 decode the content the same way: all "&" are the start of
- * a predefined entity or of a reference to a valid character */
-static bool tfsxml_is_standard(const char* p, const char* end)
+ * a predefined entity or of a reference to a valid character. hasCR is set if there is a CR */
+static bool tfsxml_is_standard(const char* p, const char* end, bool& hasCR)
 {
-    while (p < end && (p = (const char*)memchr(p, '&', (size_t)(end - p)))) {
-        p++;
-        const char* semicolon = (const char*)memchr(p, ';', (size_t)(end - p < 9 ? end - p : 9));
-        if (!semicolon) {
-            return false;
+    for (; p < end; p++) {
+        if (*p != '&') {
+            hasCR |= *p == '\r';
+            continue;
         }
-        const size_t length = (size_t)(semicolon - p);
-        if (*p == '#') {
-            const bool isHexa = p[1] == 'x';
+        const char* const name = p + 1;
+        const size_t left = (size_t)(end - name);
+        if (left >= 3 && !memcmp(name, "lt;", 3)) {
+            p += 3;
+        }
+        else if (left >= 3 && !memcmp(name, "gt;", 3)) {
+            p += 3;
+        }
+        else if (left >= 4 && !memcmp(name, "amp;", 4)) {
+            p += 4;
+        }
+        else if (left >= 5 && (!memcmp(name, "quot;", 5) || !memcmp(name, "apos;", 5))) {
+            p += 5;
+        }
+        else if (left && *name == '#') {
+            const bool isHexa = left >= 2 && name[1] == 'x';
             unsigned long value = 0;
-            for (const char* q = p + (isHexa ? 2 : 1); q < semicolon; q++) {
+            const char* q = name + (isHexa ? 2 : 1);
+            for (; q < end && *q != ';'; q++) {
                 if (isHexa ? !isxdigit((unsigned char)*q) : (*q < '0' || *q > '9')) {
                     return false;
                 }
                 value = value * (isHexa ? 16 : 10) + (unsigned long)(*q <= '9' ? *q - '0' : (*q | 0x20) - 'a' + 10);
+                if (value > 0x10FFFF) {
+                    return false;
+                }
             }
-            if (!value || (value >= 0xD800 && value < 0xE000) || value > 0x10FFFF) {
+            if (q >= end || !value || (value >= 0xD800 && value < 0xE000)) {
                 return false;
             }
+            p = q;
         }
         else {
-            size_t i = 0;
-            while (i < 5 && (tfsxml_entities[i].length != length || memcmp(p, tfsxml_entities[i].pattern, length))) {
-                i++;
-            }
-            if (i == 5) {
-                return false;
-            }
+            return false;
         }
-        p = semicolon + 1;
     }
     return true;
 }
@@ -206,7 +227,12 @@ static bool tfsxml_is_standard(const char* p, const char* end)
 static void tfsxml_decode_append(void* s, const char* buf, unsigned len)
 {
     char** out = (char**)s;
-    memmove(*out, buf, len);
+    if (len == 1) {
+        **out = *buf; /* Most of references */
+    }
+    else {
+        memmove(*out, buf, len);
+    }
     *out += len;
 }
 
@@ -301,6 +327,7 @@ private:
     unsigned            textFlags;
     unsigned            attrFlags;
     std::vector<Attr>   attrs;
+    std::set<std::string> attrNames;        /* Names of attrs, only if there are a lot of them */
 };
 
 TfsxmlParser::TfsxmlParser(XMLDocument* document, char* begin_, char* end_) :
@@ -379,6 +406,13 @@ void TfsxmlParser::Run()
         }
         else if (result >= 0) {
             /* End of the data (tinyxml2 errors), or tfsxml is not at the expected position (not expected) */
+            if (!Tail(cur)) {
+                return;
+            }
+            continue;
+        }
+        if (end - cur >= 9 && !memcmp(cur, "<!DOCTYPE", 9)) {
+            /* tinyxml2 ends it at the first ">", even in the internal subset or in a quoted string */
             if (!Tail(cur)) {
                 return;
             }
@@ -724,8 +758,23 @@ bool TfsxmlParser::ParseTag(char* lt, Tag& tag)
 bool TfsxmlParser::AddAttr(const Attr& attr)
 {
     const size_t len = (size_t)(attr.nameEnd - attr.name);
-    for (size_t i = 0; i < attrs.size(); i++) {
-        if ((size_t)(attrs[i].nameEnd - attrs[i].name) == len && !memcmp(attrs[i].name, attr.name, len)) {
+    const size_t maxCompared = 32;
+    if (attrs.size() < maxCompared) {
+        for (size_t i = 0; i < attrs.size(); i++) {
+            if ((size_t)(attrs[i].nameEnd - attrs[i].name) == len && !memcmp(attrs[i].name, attr.name, len)) {
+                return false;
+            }
+        }
+    }
+    else {
+        /* Lot of attributes: comparing with all of them would be too slow */
+        if (attrs.size() == maxCompared) {
+            attrNames.clear();
+            for (size_t i = 0; i < maxCompared; i++) {
+                attrNames.insert(std::string(attrs[i].name, attrs[i].nameEnd));
+            }
+        }
+        if (!attrNames.insert(std::string(attr.name, attr.nameEnd)).second) {
             return false;
         }
     }
@@ -880,7 +929,8 @@ const char* XMLUtil::GetCharacterRef(const char* p, char* value, int* length)
 {
     *length = 0;
     if (p[1] == '#' && p[2]) {
-        return tfsxml_character_reference(p, p + strlen(p), value, length);
+        tfsxml_reference_cache cache = { 0, { false, false } };
+        return tfsxml_character_reference(p, p + strlen(p), value, length, cache);
     }
     return p + 1;
 }
@@ -1497,14 +1547,22 @@ void XMLDocument::FreeAll()
 /* Copy of raw content, decoded as tinyxml2 does */
 const char* XMLDocument::Decode(const char* start, const char* end, unsigned flags) const
 {
-    if ((flags & TFSXML_ENTITIES) && (flags & TFSXML_PARSED) && tfsxml_is_standard(start, end)) {
-        /* Line endings first, "&#13;" is not a line ending */
-        const bool hasNewLines = end != start && memchr(start, '\r', (size_t)(end - start));
-        char* s = (char*)Decode(start, end, hasNewLines ? flags & TFSXML_NEWLINES : 0);
-        char* sEnd = s;
+    bool hasCR = false;
+    if ((flags & TFSXML_ENTITIES) && (flags & TFSXML_PARSED) && tfsxml_is_standard(start, end, hasCR)) {
+        char* s;
         tfsxml_string v;
-        v.buf = s;
-        v.len = (unsigned)strlen(s);
+        if (hasCR) {
+            /* Line endings first, "&#13;" is not a line ending */
+            s = (char*)Decode(start, end, flags & TFSXML_NEWLINES);
+            v.buf = s;
+            v.len = (unsigned)strlen(s);
+        }
+        else {
+            s = (char*)Alloc((size_t)(end - start) + 1);
+            v.buf = start;
+            v.len = (unsigned)(end - start);
+        }
+        char* sEnd = s;
         v.flags = flags >> TFSXML_PARSED_SHIFT;
         tfsxml_decode(&sEnd, &v, tfsxml_decode_append);
         *sEnd = '\0';
@@ -1518,6 +1576,7 @@ const char* XMLDocument::Decode(const char* start, const char* end, unsigned fla
         memcpy(out, start, q);
     }
     else {
+        tfsxml_reference_cache references = { 0, { false, false } };
         const char* p = start;
         while (p < end) {
             const char c = *p;
@@ -1529,7 +1588,7 @@ const char* XMLDocument::Decode(const char* start, const char* end, unsigned fla
                 if (end - p >= 2 && p[1] == '#') {
                     char utf8[4];
                     int length;
-                    const char* next = tfsxml_character_reference(p, end, utf8, &length);
+                    const char* next = tfsxml_character_reference(p, end, utf8, &length, references);
                     if (next) {
                         memcpy(out + q, utf8, (size_t)length);
                         q += (size_t)length;

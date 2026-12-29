@@ -33,6 +33,7 @@ SOFTWARE.
  * --reference  the dump is compared with the one from tinyxml2 instead of
  *              FILE.txt (build with TFSXML_TINYXML2_REFERENCE)
  * --dump       the dump is printed
+ * --no-time    the time complexity is not checked
  */
 
 #ifdef _MSC_VER
@@ -40,6 +41,7 @@ SOFTWARE.
 #endif
 #include "RegressionTest/RegressionTest_TinyXml2.h"
 #include <algorithm>
+#include <ctime>
 #include <vector>
 #ifdef _WIN32
     #include <windows.h>
@@ -180,11 +182,110 @@ void print_difference(const std::string& expected, const std::string& result)
            result.substr(line_start, end2 == std::string::npos ? std::string::npos : end2 - line_start).c_str());
 }
 
+/* Time complexity: contents made of a repeated pattern, the time must increase as the size does (see RegressionTest_Time.c).
+ * "#" in the pattern is replaced by a number, different for each one */
+const struct time_pattern {
+    const char* name;
+    const char* begin;
+    const char* repeated;
+    const char* end;
+} time_patterns[] = {
+    { "empty elements",             "<r>", "<a/>", "</r>" },
+    { "elements with value",        "<r>", "<a>b</a>", "</r>" },
+    { "comments",                   "<r>", "<!-- a -->", "</r>" },
+    { "comments without end",       "<r>", "<!--", "" },
+    { "declarations",               "<r>", "<!A>", "</r>" },
+    { "DOCTYPE without end",        "", "<!DOCTYPE a [><a/>", "" },
+    { "DOCTYPE declarations",       "<!DOCTYPE a [", "<!ENTITY a 'b>'>", "]><r/>" },
+    { "CDATA",                      "<r>", "<![CDATA[a]]>", "</r>" },
+    { "CDATA without end",          "<r>", "<![CDATA[", "" },
+    { "mixed content",              "<r>", "a<b/>", "</r>" },
+    { "text",                       "<r>", "a", "</r>" },
+    { "spaces after <",             "<r>", "< a/>", "</r>" },
+    { "attributes",                 "<r ", "a#='b' ", "/>" },
+    { "attributes and spaces after <", "<r>< a ", "a#='b' ", "/></r>" },
+    { "spaces in tag",              "<r", " ", "/>" },
+    { "entities in attribute",      "<r a=\"", "&amp;", "\"/>" },
+    { "entities in value",          "<r>", "&#x41;", "</r>" },
+    { "& in value",                 "<r>", "&", "</r>" },
+    { "&# in value",                "<r>", "&#", "</r>" },
+    { "&# in value with ; at the end", "<r>", "&#", ";</r>" },
+    { "invalid references with ; at the end", "<r>", "&#a", ";</r>" },
+    { "long reference",             "<r>&#", "0", ";</r>" },
+    { "CR in value",                "<r>", "\r", "a</r>" },
+    { "unquoted attributes",        "<r>", "<a b=c>", "</r>" }
+};
+
+unsigned long time_sink;
+
+template<class Node>
+void time_visit(const Node* node)
+{
+    /* Not recursive between siblings */
+    for (; node; node = node->NextSibling()) {
+        const char* value = node->Value();
+        time_sink += value ? strlen(value) + (unsigned)node->GetLineNum() : 0;
+        if (node->ToElement()) {
+            for (const auto* a = node->ToElement()->FirstAttribute(); a; a = a->Next()) {
+                time_sink += strlen(a->Value());
+            }
+        }
+        time_visit(node->FirstChild());
+    }
+}
+
+double time_measure(const std::string& data)
+{
+    const clock_t start = clock();
+    TFSXML_TINYXML2_NAMESPACE::XMLDocument doc;
+    doc.Parse(data.c_str(), data.size());
+    time_visit(static_cast<const TFSXML_TINYXML2_NAMESPACE::XMLNode*>(doc.FirstChild()));
+    return (double)(clock() - start) / CLOCKS_PER_SEC;
+}
+
+int test_time()
+{
+    const double ratio_max = 10, time_floor = 0.005;
+    int failures = 0;
+    for (size_t p = 0; p < sizeof(time_patterns) / sizeof(time_patterns[0]); p++) {
+        double previous = 0;
+        for (size_t size = 64 * 1024; size <= 1024 * 1024; size *= 4) {
+            std::string data = time_patterns[p].begin;
+            for (unsigned i = 0; data.size() < size; i++) {
+                for (const char* c = time_patterns[p].repeated; *c; c++) {
+                    if (*c == '#' && (c == time_patterns[p].repeated || c[-1] != '&')) {
+                        data += std::to_string(i);
+                    }
+                    else {
+                        data += *c;
+                    }
+                }
+            }
+            data += time_patterns[p].end;
+            double current = time_measure(data);
+            const double limit = ratio_max * std::max(previous, time_floor);
+            for (int i = 1; i < 5 && current > limit; i++) {
+                current = std::min(current, time_measure(data)); /* The machine may be busy, trying again */
+            }
+            if (previous > 0 && current > limit) {
+                printf("FAILED: time is not linear, %s: %.1f ms for %u KiB, %.1f ms for %u KiB\n", time_patterns[p].name,
+                       previous * 1000, (unsigned)(size / 4096), current * 1000, (unsigned)(size / 1024));
+                fflush(stdout);
+                failures++;
+                break;
+            }
+            previous = std::max(current, 1e-9);
+        }
+    }
+    printf("Time complexity tests: %s\n", failures ? "FAILED" : "OK");
+    return failures;
+}
+
 } /* namespace */
 
 int main(int argc, char* argv[])
 {
-    bool update = false, reference = false, dump = false;
+    bool update = false, reference = false, dump = false, time = true;
     std::vector<std::string> files;
     for (int i = 1; i < argc; i++) {
         const std::string arg = argv[i];
@@ -201,8 +302,11 @@ int main(int argc, char* argv[])
         else if (arg == "--dump") {
             dump = true;
         }
+        else if (arg == "--no-time") {
+            time = false;
+        }
         else if (!arg.empty() && arg[0] == '-') {
-            fprintf(stderr, "Usage: %s [--update] [--reference] [--dump] files or directories\n", argv[0]);
+            fprintf(stderr, "Usage: %s [--update] [--reference] [--dump] [--no-time] files or directories\n", argv[0]);
             return 1;
         }
         else {
@@ -249,5 +353,8 @@ int main(int argc, char* argv[])
         }
     }
     printf("Files: %u checked, %u failed%s\n", checked, failed, update ? " (updated)" : reference ? " (compared with tinyxml2)" : "");
+    if (time && !update && !dump && test_time()) {
+        return 1;
+    }
     return failed ? 1 : 0;
 }

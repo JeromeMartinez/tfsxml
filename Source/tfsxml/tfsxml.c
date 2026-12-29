@@ -957,8 +957,8 @@ int tfsxml_next(tfsxml_string* priv, tfsxml_string* n) {
 }
 
 int tfsxml_text(tfsxml_string* priv, tfsxml_string* v) {
-    const char* p;
-    unsigned flags;
+    const char* p = priv->buf;
+    unsigned flags = 0;
     int result = -1;
 
     if (priv->flags & TFSXML_STATE_MAX) {
@@ -1056,8 +1056,8 @@ int tfsxml_attr(tfsxml_string* priv, tfsxml_string* n, tfsxml_string* v) {
 }
 
 int tfsxml_value(tfsxml_string* priv, tfsxml_string* v) {
-    const char* p;
-    unsigned flags;
+    const char* p = priv->buf;
+    unsigned flags = 0;
     int result = -1;
 
     if (priv->flags & TFSXML_STATE_MAX) {

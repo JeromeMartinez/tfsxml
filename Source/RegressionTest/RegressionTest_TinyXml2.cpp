@@ -263,9 +263,9 @@ int test_time()
             }
             data += time_patterns[p].end;
             double current = time_measure(data);
-            const double limit = ratio_max * std::max(previous, time_floor);
+            const double limit = ratio_max * (std::max)(previous, time_floor);
             for (int i = 1; i < 5 && current > limit; i++) {
-                current = std::min(current, time_measure(data)); /* The machine may be busy, trying again */
+                current = (std::min)(current, time_measure(data)); /* The machine may be busy, trying again */
             }
             if (previous > 0 && current > limit) {
                 printf("FAILED: time is not linear, %s: %.1f ms for %u KiB, %.1f ms for %u KiB\n", time_patterns[p].name,
@@ -274,7 +274,7 @@ int test_time()
                 failures++;
                 break;
             }
-            previous = std::max(current, 1e-9);
+            previous = (std::max)(current, 1e-9);
         }
     }
     printf("Time complexity tests: %s\n", failures ? "FAILED" : "OK");

@@ -120,6 +120,25 @@ static int rule_value;
 /* tfsxml_decode keeps CDATA sections in attribute values */
 static int rule_attribute_cdata;
 
+/* A DOCTYPE may contain ">" in quoted strings and in its internal subset */
+static int rule_doctype;
+
+/* Return 1 if the content has a DOCTYPE with a quote or an internal subset before the first ">" */
+static int has_complex_doctype(const unsigned char* data, size_t size) {
+    static const char doctype[] = "<!DOCTYPE";
+    size_t i, j;
+    for (i = 0; i + 9 <= size; i++) {
+        if (!memcmp(data + i, doctype, 9)) {
+            for (j = i + 9; j < size && data[j] != '>'; j++) {
+                if (data[j] == '[' || data[j] == '"' || data[j] == '\'') {
+                    return 1;
+                }
+            }
+        }
+    }
+    return 0;
+}
+
 /* Return 1 if the trace of the reference contains the text */
 static int reference_has(const char* xml, int mode, const char* text) {
     walk_config config;
@@ -147,6 +166,10 @@ static void rules_init(void) {
     rule_attribute_cdata = reference_has("<a b=\"&amp;<![CDATA[c]]>\"/>", walk_tree, " -> \"&c\" @");
     if (rule_attribute_cdata) {
         fputs("Intended change not compared: decoding of attribute values with a CDATA section\n", stderr);
+    }
+    rule_doctype = reference_has("<!DOCTYPE a [<!ELEMENT a ANY>]><a/>", walk_tree, "ANY\" @");
+    if (rule_doctype) {
+        fputs("Intended change not compared: contents having a DOCTYPE with a quote or an internal subset\n", stderr);
     }
 }
 
@@ -244,7 +267,7 @@ static void check_walk(const unsigned char* data, size_t size, int mode, unsigne
     }
 
 #ifdef TFSXML_FUZZ_REFERENCE
-    {
+    if (!rule_doctype || !has_complex_doctype(data, size)) {
         trace reference;
         trace_init(&reference);
         memset(&config, 0, sizeof(config));

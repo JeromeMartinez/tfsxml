@@ -611,6 +611,104 @@ static void test_sequences(void) {
     CHECK(!start("<?pi a > b?><r/>"));
     CHECK(next_is("?pi a > b?"));
     CHECK(next_is("r"));
+
+    /* DOCTYPE ends after its internal subset */
+    CHECK(!start("<!DOCTYPE a [<!ENTITY b \"]>\"><!-- ']> --><?p ]>?>]><a/>"));
+    CHECK(next_is("!DOCTYPE a [<!ENTITY b \"]>\"><!-- ']> --><?p ]>?>]"));
+    CHECK(next_is("a"));
+    CHECK(!start("<!DOCTYPE a SYSTEM 'b>c'><a/>"));
+    CHECK(next_is("!DOCTYPE a SYSTEM 'b>c'"));
+    CHECK(!start("<!DOCTYPE a [ ><a/>"));
+    CHECK(tfsxml_next(&seq_p, &seq_n) == 1 && seq_p.len == 19);
+    CHECK(!start("<!DOCTYP [><a/>")); /* Other declarations end at the first ">" */
+    CHECK(next_is("!DOCTYP ["));
+}
+
+/* Long items with data byte per byte around the positions used for resuming, and other function called when data is missing */
+static void test_long_items(void) {
+    static const char* const contents[][3] = {
+        { "<r>",                 "a",         "</r>" },
+        { "<r>&amp;",            "a",         "<b/></r>" },
+        { "<r>",                 "<![CDATA[a]]>", "</r>" },
+        { "<r><![CDATA[",        "]>",        "]]></r>" },
+        { "<r a='",              "b",         "' c='&lt;'/>" },
+        { "<r><!--",             "->",        "--></r>" },
+        { "<r><?p ",             ">",         "?></r>" },
+        { "<!DOCTYPE r [",       "<!-- ' -->", "]><r/>" },
+        { "<!DOCTYPE r [<!E '",  "]>",        "'>]><r/>" }
+    };
+    size_t i;
+    int function;
+    for (i = 0; i < sizeof(contents) / sizeof(contents[0]); i++) {
+        trace whole;
+        size_t len;
+        trace_init(&whole);
+        trace_puts(&whole, contents[i][0]);
+        while (whole.len < 3 * 4096) {
+            trace_puts(&whole, contents[i][1]);
+        }
+        trace_puts(&whole, contents[i][2]);
+        /* 0: same function again (as required), else also a call of another function each time data is missing */
+        for (function = 0; function < 5; function++) {
+            tfsxml_string strings[2][4];
+            int pass, count[2];
+            memset(strings, 0, sizeof(strings));
+            for (pass = 0; pass < 2; pass++) {
+                /* pass 0: all data at once */
+                int result, step = 0;
+                count[pass] = 0;
+                len = pass ? 4096 - 40 : whole.len;
+                CHECK(!tfsxml_init(&seq_p, whole.buf, (unsigned)len, 0));
+                for (;;) {
+                    tfsxml_string* s = &strings[pass][count[pass]];
+                    switch (step) {
+                        case 0:  result = tfsxml_next(&seq_p, s); break;
+                        case 1:  result = tfsxml_attr(&seq_p, &seq_n, s); break;
+                        case 2:  result = tfsxml_value(&seq_p, s); break;
+                        default: result = tfsxml_next(&seq_p, &seq_n);
+                    }
+                    if (result == 1 && len < whole.len) {
+                        if (function == 1) {
+                            tfsxml_text(&seq_p, &seq_v);
+                        }
+                        else if (function == 2) {
+                            tfsxml_leave(&seq_p);
+                        }
+                        else if (function == 3 && step) {
+                            tfsxml_value(&seq_p, &seq_v);
+                        }
+                        else if (function == 4 && step == 2) {
+                            tfsxml_next(&seq_p, &seq_v);
+                        }
+                        seq_p.len += (unsigned)(len % 4096 > 4096 - 40 || len % 4096 < 40 ? 1 : (whole.len - len < 64 ? whole.len - len : 64));
+                        len = (size_t)(seq_p.buf - whole.buf) + seq_p.len;
+                        continue;
+                    }
+                    if (!result && step < 3) {
+                        count[pass]++;
+                        if (step == 0 && (s->buf[0] == '!' || s->buf[0] == '?')) {
+                            continue;
+                        }
+                    }
+                    if (step == 3 || count[pass] == 4) {
+                        break;
+                    }
+                    if (step != 1 || result) {
+                        step++;
+                    }
+                }
+                CHECK(seq_p.buf + seq_p.len <= whole.buf + whole.len);
+            }
+            if (!function) {
+                /* The calls of other functions are not allowed, there is only no crash */
+                CHECK(count[0] == count[1] && count[0] >= 1);
+                for (pass = 0; pass < 4; pass++) {
+                    CHECK(strings[0][pass].buf == strings[1][pass].buf && strings[0][pass].len == strings[1][pass].len && strings[0][pass].flags == strings[1][pass].flags);
+                }
+            }
+        }
+        trace_free(&whole);
+    }
 }
 
 /** -------------------------------------------------------------------------
@@ -626,5 +724,6 @@ int test_api(void) {
     test_names();
     test_decode();
     test_sequences();
+    test_long_items();
     return failures;
 }

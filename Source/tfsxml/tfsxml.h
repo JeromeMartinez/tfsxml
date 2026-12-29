@@ -89,7 +89,7 @@ int tfsxml_init(tfsxml_string* priv, const void* buf, unsigned len, unsigned ver
  * @note n receives the element name, or for other content the content between "<" and ">":
  *       "?target data?" for processing instructions,
  *       "!-- text --" for comments,
- *       "!DOCTYPE ..." for other declarations.
+ *       "!DOCTYPE ..." for other declarations (with its internal subset if any).
  *       Text and CDATA sections are skipped (see tfsxml_text for getting them).
  *       Content of the previous element is skipped if it was not entered.
  * @note when -1 is returned at the end of the current element, n receives the name in the end tag

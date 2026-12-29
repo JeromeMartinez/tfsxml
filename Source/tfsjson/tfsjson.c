@@ -97,7 +97,7 @@ enum resume_kind {
  * 0: must be decoded
  * 1-3: type
  */
-#define FLAG_MUST_BE_DECODED    (1U << 0)
+#define FLAG_MUST_BE_DECODED    TFSJSON_ENCODED
 #define TYPE_OFFSET             1
 
 #define is_space(c) ((c) == ' ' || (c) == '\n' || (c) == '\r' || (c) == '\t')

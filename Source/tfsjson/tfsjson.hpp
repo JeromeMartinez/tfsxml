@@ -23,7 +23,7 @@ SOFTWARE.
 */
 
 /*
- * C++11 layer over tfsjson.h (header only, no allocation except in str())
+ * C++11 layer over tfsjson.h (header only, no allocation except in str(), and in view() for a content to decode)
  *
  * tfsjson::document doc(buf, len);
  * for (auto root : doc) {
@@ -58,6 +58,7 @@ SOFTWARE.
 
 #include "tfsjson.h"
 #include <cstddef>
+#include <cstring>
 #include <iterator>
 #include <limits>
 #include <string>
@@ -69,6 +70,41 @@ SOFTWARE.
 namespace tfsjson
 {
 
+#if __cplusplus >= 201703L || (defined(_MSVC_LANG) && _MSVC_LANG >= 201703L)
+typedef std::string_view string_view;
+#else
+/** Replacement of std::string_view before C++17, with only the most used functions */
+class string_view {
+public:
+    typedef char        value_type;
+    typedef std::size_t size_type;
+    typedef const char* const_iterator;
+
+    string_view() : b(nullptr), l(0) {}
+    string_view(const char* s, std::size_t size) : b(s), l(size) {}
+    string_view(const char* s) : b(s), l(std::strlen(s)) {}
+    string_view(const std::string& s) : b(s.data()), l(s.size()) {}
+
+    const char* data() const { return b; }
+    std::size_t size() const { return l; }
+    std::size_t length() const { return l; }
+    bool empty() const { return !l; }
+    const char* begin() const { return b; }
+    const char* end() const { return b + l; }
+    const char& operator[](std::size_t i) const { return b[i]; }
+
+    /** A copy, explicit as with std::string_view */
+    explicit operator std::string() const { return l ? std::string(b, l) : std::string(); }
+
+    friend bool operator==(string_view v1, string_view v2) { return v1.l == v2.l && (!v1.l || !std::memcmp(v1.b, v2.b, v1.l)); }
+    friend bool operator!=(string_view v1, string_view v2) { return !(v1 == v2); }
+
+private:
+    const char* b;
+    std::size_t l;
+};
+#endif
+
 /** Part of the content, not decoded, it can be provided to the functions of tfsjson.h */
 class string : public tfsjson_string {
 public:
@@ -79,18 +115,40 @@ public:
     explicit operator bool() const { return buf != nullptr; }
 
     /** Comparison of the decoded content */
-    bool operator==(const char* s) const { return tfsjson_equal(*this, s) != 0; }
+    bool operator==(const char* s) const { return is_encoded() ? tfsjson_equal(*this, s) != 0 : is_same(s, std::strlen(s)); }
     bool operator!=(const char* s) const { return !(*this == s); }
-    bool operator==(const std::string& s) const { return buf && str() == s; }
+    bool operator==(const std::string& s) const { return is_encoded() ? str() == s : is_same(s.data(), s.size()); }
     bool operator!=(const std::string& s) const { return !(*this == s); }
+    bool operator==(const string_view& s) const { return is_encoded() ? string_view(str()) == s : is_same(s.data(), s.size()); }
+    bool operator!=(const string_view& s) const { return !(*this == s); }
 
-    /** Decoded content */
+    /** true if the content is not the same after decoding (escaped characters...) */
+    bool is_encoded() const { return (flags & TFSJSON_ENCODED) != 0; }
+
+    /** Decoded content, without copy if there is nothing to decode (most of cases), else decoded in the provided string
+     *
+     * The result can be used as long as the content is kept and the provided string is not modified, it is not NUL terminated.
+     * The same string can be provided for all the calls, so it is allocated only once.
+     * Another type can be requested, if it can be constructed from a pointer and a size: view<other_view>(s)
+     */
+    template<typename View = string_view>
+    View view(std::string& decoded) const {
+        if (!is_encoded()) {
+            return View(buf, len);
+        }
+        decoded.clear();
+        tfsjson_decode(decoded, *this);
+        return View(decoded.data(), decoded.size());
+    }
+    template<typename View = string_view>
+    View view(const std::string&&) const = delete; /* The decoded content would not be kept */
+
+    /** Decoded content, as a copy */
     std::string str() const { return buf ? tfsjson_decode(*this) : std::string(); }
 
-#if __cplusplus >= 201703L || (defined(_MSVC_LANG) && _MSVC_LANG >= 201703L)
     /** Content as is, without decoding */
-    std::string_view raw() const { return std::string_view(buf, len); }
-#endif
+    template<typename View = string_view>
+    View raw() const { return View(buf, len); }
 
     /** Convert to an integer, a floating point number or a boolean
      *
@@ -104,6 +162,8 @@ public:
     T get(T default_value = T()) const { to(default_value); return default_value; }
 
 private:
+    bool is_same(const char* s, std::size_t size) const { return buf && len == size && (!size || !std::memcmp(buf, s, size)); }
+
     enum { is_bool, is_signed, is_unsigned, is_float };
     template<typename T>
     struct kind : std::integral_constant<int, std::is_same<T, bool>::value ? is_bool

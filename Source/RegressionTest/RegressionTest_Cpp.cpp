@@ -43,6 +43,74 @@ static void check_result(bool ok, const char* text, int line)
     }
 }
 
+/* Same for both layers. plain and encoded are "ab" and "a&b" (or "a\"b") once decoded, none has no content */
+template<typename View, typename String>
+static void test_view(const String& plain, const String& encoded, const std::string& decoded)
+{
+    std::string buffer = "not modified";
+    const String none;
+
+    /* No copy if there is nothing to decode */
+    View v = plain.view(buffer);
+    CHECK(!plain.is_encoded() && v.data() == plain.buf && v.size() == 2 && buffer == "not modified");
+    CHECK(v == View("ab") && v != View("a") && v != View("ac") && v[1] == 'b' && std::string(v) == "ab");
+    CHECK(plain == "ab" && plain != "a" && plain != "abc" && plain != "ac" && plain != "");
+    CHECK(plain == std::string("ab") && plain != std::string("ac") && plain != std::string("ab", 3));
+    CHECK(plain == v && plain != View("a") && plain != View());
+    CHECK(plain.str() == "ab");
+
+    /* Else in the provided string, which is replaced */
+    v = encoded.view(buffer);
+    CHECK(encoded.is_encoded() && v.data() == buffer.data() && buffer == decoded && std::string(v.begin(), v.end()) == decoded);
+    CHECK(encoded == decoded.c_str() && encoded == decoded && encoded == v && encoded != "ab" && encoded != std::string("ab") && encoded != View("ab"));
+    CHECK(encoded.raw().data() == encoded.buf && encoded.raw().size() == encoded.len && encoded != encoded.raw());
+    CHECK(encoded.str() == decoded);
+
+    /* No content is not the same as an empty content */
+    v = none.view(buffer);
+    CHECK(v.empty() && none.raw().empty() && std::string(v).empty() && none.str().empty() && buffer == decoded);
+    CHECK(none != "" && none != std::string() && none != View());
+
+    /* Another type */
+    struct other_view {
+        const char* data;
+        std::size_t size;
+        other_view(const char* data_, std::size_t size_) : data(data_), size(size_) {}
+    };
+    CHECK(plain.template view<other_view>(buffer).size == 2 && encoded.template raw<other_view>().data == encoded.buf);
+}
+
+static void test_views()
+{
+    static const std::string xml = "<a x='ab' y='a&amp;b' z=''/>";
+    tfsxml::document doc(xml);
+    for (auto root : doc) {
+        tfsxml::string s[3];
+        int i = 0;
+        for (auto a : root.attributes()) {
+            if (i < 3) {
+                s[i++] = a.value;
+            }
+        }
+        CHECK(i == 3 && s[2] && s[2] == "" && s[2] == std::string());
+        test_view<tfsxml::string_view>(s[0], s[1], "a&b");
+    }
+
+    static const std::string json = "[\"ab\",\"a\\\"b\",\"\"]";
+    tfsjson::document doc_json(json);
+    for (auto root : doc_json) {
+        tfsjson::string s[3];
+        int i = 0;
+        for (auto item : root) {
+            if (i < 3) {
+                s[i++] = item.value();
+            }
+        }
+        CHECK(i == 3 && s[2] && s[2] == "" && s[2] == std::string());
+        test_view<tfsjson::string_view>(s[0], s[1], "a\"b");
+    }
+}
+
 static void test_xml()
 {
     static const std::string xml =
@@ -252,6 +320,7 @@ static void test_json()
 
 int main()
 {
+    test_views();
     test_xml();
     test_json();
     printf("C++ layers unit tests: %s\n", failures ? "FAILED" : "OK");

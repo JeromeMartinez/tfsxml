@@ -83,6 +83,9 @@ typedef struct tfsjson_string {
     unsigned    flags;
 } tfsjson_string;
 
+/** Bit of tfsjson_string::flags, set if the content is not the same after decoding. If not set, buf and len are the decoded content */
+#define TFSJSON_ENCODED 1u
+
 /** Type of a value */
 typedef enum tfsjson_type_t {
     TFSJSON_NONE    = 0,
@@ -338,14 +341,28 @@ inline void tfsjson_decode_string(void* d, const char* buf, unsigned len) { ((st
  * @param s  string which will be appended with the decoded content
  * @param b  JSON content to decode
  */
-inline void tfsjson_decode(std::string& s, const tfsjson_string& b) { tfsjson_decode(&s, &b, tfsjson_decode_string); }
+inline void tfsjson_decode(std::string& s, const tfsjson_string& b) {
+    if (b.flags & TFSJSON_ENCODED) {
+        tfsjson_decode(&s, &b, tfsjson_decode_string);
+    }
+    else if (b.len) {
+        s.append(b.buf, b.len);
+    }
+}
 
 /** Convert encoded JSON block (name or value) to real content (encoded in UTF-8)
  *
  * @param b  JSON content to decode
  * @return  decoded content
  */
-inline std::string tfsjson_decode(const tfsjson_string& b) { std::string s; tfsjson_decode(&s, &b, tfsjson_decode_string); return s; }
+inline std::string tfsjson_decode(const tfsjson_string& b) {
+    if (b.len && !(b.flags & TFSJSON_ENCODED)) {
+        return std::string(b.buf, b.len);
+    }
+    std::string s;
+    tfsjson_decode(s, b);
+    return s;
+}
 
 #endif /* __cplusplus */
 

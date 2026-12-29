@@ -77,6 +77,11 @@ namespace lib0
     static buffer Buffer;
     static void add(sink& Sink, char Type, const tfsjson_string& Value)
     {
+        if (!(Value.flags & TFSJSON_ENCODED))
+        {
+            Sink.add(Type, std::string_view(Value.buf, Value.len));
+            return;
+        }
         char* const Data = Buffer.reserve(Value.len + 1);
         Sink.add(Type, std::string_view(Data, tfsjson_decode_buffer(Data, Value.len + 1, &Value)));
     }
@@ -152,10 +157,10 @@ namespace lib0
 #include "tfsjson/tfsjson.hpp"
 namespace lib1
 {
-    static void level(const tfsjson::element& Element, sink& Sink, int Depth)
+    static void level(const tfsjson::element& Element, sink& Sink, std::string& Decoded, int Depth)
     {
         if (Element.name())
-            Sink.add('K', Element.name().str());
+            Sink.add('K', Element.name().view(Decoded));
         switch (Element.type())
         {
             case TFSJSON_OBJECT:
@@ -163,10 +168,10 @@ namespace lib1
                 Sink.add(Element.type() == TFSJSON_OBJECT ? '{' : '[');
                 if (Depth < Depth_Max)
                     for (const auto& Child : Element)
-                        level(Child, Sink, Depth + 1);
+                        level(Child, Sink, Decoded, Depth + 1);
                 Sink.add(Element.type() == TFSJSON_OBJECT ? '}' : ']');
                 break;
-            case TFSJSON_STRING: Sink.add('S', Element.value().str()); break;
+            case TFSJSON_STRING: Sink.add('S', Element.value().view(Decoded)); break;
             case TFSJSON_NUMBER: Sink.number(Element.value().get<double>()); break;
             case TFSJSON_BOOLEAN: Sink.add(Element.value().get<bool>() ? 't' : 'f'); break;
             default: Sink.add('n');
@@ -175,20 +180,22 @@ namespace lib1
     static bool read(const content& Content, sink& Sink)
     {
         tfsjson::document Document(Content.Data, Content.Size);
+        std::string Decoded;
         for (const auto& Element : Document)
-            level(Element, Sink, 0);
+            level(Element, Sink, Decoded, 0);
         return Document.is_complete();
     }
     static bool find(const content& Content, sink& Sink)
     {
         tfsjson::document Document(Content.Data, Content.Size);
+        std::string Decoded;
         for (const auto& Root : Document)
             for (const auto& Info : Root)
                 if (Info.name() == "info")
                     for (const auto& Field : Info)
                         if (Field.name() == "title")
                         {
-                            Sink.add('S', Field.value().str());
+                            Sink.add('S', Field.value().view(Decoded));
                             return true;
                         }
         return false;

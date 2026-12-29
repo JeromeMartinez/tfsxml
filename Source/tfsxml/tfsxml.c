@@ -105,7 +105,7 @@ enum tfsxml_state {
  * bit 0: must be decoded
  * bit 1: it is an attribute value, it has no CDATA section
  */
-#define TFSXML_DECODE 1u
+#define TFSXML_DECODE TFSXML_ENCODED
 #define TFSXML_NO_CDATA 2u
 
 #define tfsxml_is_space(c) ((c) == ' ' || (c) == '\n' || (c) == '\t' || (c) == '\r')

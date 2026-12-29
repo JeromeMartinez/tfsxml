@@ -15,7 +15,9 @@ x tfsxml_enter: at most 1023 levels can be entered, -1 is returned for a deeper 
 + Faster (up to 60% for reading a whole content): content is searched by words of 8 bytes on 64-bit processors
   (TFSXML_NO_WORD and TFSJSON_NO_WORD for not using them), short texts are copied without loop on each byte
 + TFSXML_OK, TFSXML_END, TFSXML_MORE: names of the returned values
-+ tfsxml.hpp, tfsjson.hpp: C++11 layers, loops on elements and attributes
++ tfsxml.hpp, tfsjson.hpp: C++11 layers, loops on elements and attributes, values without copy (view(), std::string_view or
+  its replacement before C++17)
++ TFSXML_ENCODED, TFSJSON_ENCODED: know if a content must be decoded
 x tfsxml_leave: works at any depth (the count of entered elements was unknown after 31 levels)
 + tfsjson: JSON parser with the same principles as tfsxml (tfsjson.h, tfsjson.c, tfsjson library),
   with regression tests, fuzz target and example

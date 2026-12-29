@@ -73,6 +73,11 @@ namespace lib0
     static buffer Buffer;
     static void add(sink& Sink, char Type, const tfsxml_string& Value)
     {
+        if (!(Value.flags & TFSXML_ENCODED))
+        {
+            Sink.add(Type, std::string_view(Value.buf, Value.len));
+            return;
+        }
         char* const Data = Buffer.reserve(Value.len + 1);
         Sink.add(Type, std::string_view(Data, tfsxml_decode_buffer(Data, Value.len + 1, &Value)));
     }
@@ -148,7 +153,7 @@ namespace lib1
 {
     /* The interface provides either the value or the sub-elements, so the names of the elements with sub-elements must be known */
     static bool is_container(const tfsxml::string& Name) { return Name == "book" || Name == "tags" || Name == "books" || Name == "library" || Name == "info"; }
-    static void level(const tfsxml::element& Element, sink& Sink, int Depth)
+    static void level(const tfsxml::element& Element, sink& Sink, std::string& Decoded, int Depth)
     {
         if (Element.type() != TFSXML_ELEMENT)
             return;
@@ -156,28 +161,30 @@ namespace lib1
         for (const auto& Attribute : Element.attributes())
         {
             Sink.add('A', Attribute.name.raw());
-            Sink.add('V', Attribute.value.str());
+            Sink.add('V', Attribute.value.view(Decoded));
         }
         if (is_container(Element.name()))
         {
             if (Depth < Depth_Max)
                 for (const auto& Child : Element)
-                    level(Child, Sink, Depth + 1);
+                    level(Child, Sink, Decoded, Depth + 1);
         }
         else
-            Sink.add('T', Element.value().str());
+            Sink.add('T', Element.value().view(Decoded));
         Sink.add('>');
     }
     static bool read(const content& Content, sink& Sink)
     {
         tfsxml::document Document(Content.Data, Content.Size);
+        std::string Decoded;
         for (const auto& Element : Document)
-            level(Element, Sink, 0);
+            level(Element, Sink, Decoded, 0);
         return Document.is_complete();
     }
     static bool find(const content& Content, sink& Sink)
     {
         tfsxml::document Document(Content.Data, Content.Size);
+        std::string Decoded;
         for (const auto& Library : Document)
             if (Library.name() == "library")
                 for (const auto& Info : Library)
@@ -185,7 +192,7 @@ namespace lib1
                         for (const auto& Field : Info)
                             if (Field.name() == "title")
                             {
-                                Sink.add('T', Field.value().str());
+                                Sink.add('T', Field.value().view(Decoded));
                                 return true;
                             }
         return false;

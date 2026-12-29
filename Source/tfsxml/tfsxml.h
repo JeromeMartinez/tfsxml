@@ -78,6 +78,9 @@ typedef struct tfsxml_string {
     unsigned    flags;
 } tfsxml_string;
 
+/** Bit of tfsxml_string::flags, set if the content is not the same after decoding. If not set, buf and len are the decoded content */
+#define TFSXML_ENCODED 1u
+
 /** Type of what is provided by tfsxml_next */
 typedef enum tfsxml_type_t {
     TFSXML_NONE        = 0,
@@ -400,14 +403,28 @@ inline void tfsxml_decode_string(void* d, const char* buf, unsigned len) { ((std
  * @param s  string which will be appended with the decoded content
  * @param b  XML content to decode
  */
-inline void tfsxml_decode(std::string& s, const tfsxml_string& b) { tfsxml_decode(&s, &b, tfsxml_decode_string); }
+inline void tfsxml_decode(std::string& s, const tfsxml_string& b) {
+    if (b.flags & TFSXML_ENCODED) {
+        tfsxml_decode(&s, &b, tfsxml_decode_string);
+    }
+    else if (b.len) {
+        s.append(b.buf, b.len);
+    }
+}
 
 /** Convert encoded XML block (attribute or value) to real content (encoded in UTF-8)
  *
  * @param b  XML content to decode
  * @return  decoded content
  */
-inline std::string tfsxml_decode(const tfsxml_string& b) { std::string s; tfsxml_decode(&s, &b, tfsxml_decode_string); return s; }
+inline std::string tfsxml_decode(const tfsxml_string& b) {
+    if (b.len && !(b.flags & TFSXML_ENCODED)) {
+        return std::string(b.buf, b.len);
+    }
+    std::string s;
+    tfsxml_decode(s, b);
+    return s;
+}
 
 #endif /* __cplusplus */
 

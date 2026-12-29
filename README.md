@@ -283,8 +283,8 @@ XML:
 
 | Library | Mixed, 1 KB | Mixed, 100 KB | Mixed, 10 MB | Mixed, 1 GB | Long texts | Attributes | Small elements | Find | Memory, long texts | Memory, attributes | Extra size |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| **tfsxml, C++** | 1034 | 1129 | 974 | 988 | 7528 | 791 | 390 | 1522 | 0 | 0 | 20.7 KB |
 | **tfsxml, C** | 939 | 1019 | 913 | 909 | 7243 | 911 | 327 | 1524 | 0 | 0 | 19.9 KB |
+| **tfsxml, C++** | 1034 | 1129 | 974 | 988 | 7528 | 791 | 390 | 1522 | 0 | 0 | 20.7 KB |
 | **tfsxml, tinyxml2 layer** | 277 | 336 | 269 | 210 | 1076 | 197 | 121 | 478 | 2.3 x | 8.4 x | 38.3 KB |
 | pugixml | 593 | 622 | 470 | 295 | 2298 | 398 | 222 | 821 | 1.1 x | 4.8 x | 29.3 KB |
 | pugixml, in place | 605 | 622 | 501 | 337 | 2419 | 402 | 224 | 936 | 0.1 x | 3.8 x | 29.3 KB |

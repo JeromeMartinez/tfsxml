@@ -62,11 +62,13 @@ awk -F '\t' -v count="$Count" -v values="$Values" -v small="$Small" -v sizes="$S
             if (sizes != "")
                 getline code[l] < sizes
         }
-        # The fastest one with the mixed content of 100 KB first
+        # This library first (its name is in bold), then the fastest ones with the mixed content of 100 KB
+        for (l = 0; l < count; l++)
+            rank[l] = best[l, 4] + (name[l] ~ /^[*][*]/ ? 1000000 : 0)
         for (n = 0; n < count; n++) {
             l = -1
             for (i = 0; i < count; i++)
-                if (!(i in done) && (l < 0 || best[i, 4] > best[l, 4]))
+                if (!(i in done) && (l < 0 || rank[i] > rank[l]))
                     l = i
             done[l] = 1
             printf "| %s |", name[l]

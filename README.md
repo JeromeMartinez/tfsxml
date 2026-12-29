@@ -272,9 +272,9 @@ make -C Source/Bench bench         # tfsxml and tfsjson only
 make -C Source/Bench bench-others  # download, build and compare other libraries, and test their behavior
 ```
 
-Speed in MB of content per second, higher is better. One thread, best of several runs, the
-fastest library with the mixed content of 100 KB is first. All the libraries must provide the
-same content, this is checked. Virtual machine with an Intel Xeon at 2.6 GHz, Ubuntu 24.04,
+Speed in MB of content per second, higher is better. One thread, best of several runs. tfsxml
+and tfsjson are first, then the other libraries from the fastest to the slowest one with the
+mixed content of 100 KB. All the libraries must provide the same content, this is checked. Virtual machine with an Intel Xeon at 2.6 GHz, Ubuntu 24.04,
 GCC 13.3 with `-O2`.
 
 XML:
@@ -283,9 +283,9 @@ XML:
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
 | **tfsxml, C++** | 1045 | 1147 | 962 | 961 | 6499 | 807 | 392 | 1496 | 0 | 0 | 20.1 KB |
 | **tfsxml, C** | 943 | 1026 | 909 | 920 | 6403 | 923 | 329 | 1481 | 0 | 0 | 19.2 KB |
+| **tfsxml, tinyxml2 layer** | 273 | 331 | 259 | 199 | 1048 | 198 | 119 | 453 | 2.3 x | 8.4 x | 37.8 KB |
 | pugixml, in place | 608 | 623 | 477 | 337 | 2421 | 402 | 223 | 905 | 0.1 x | 3.8 x | 29.3 KB |
 | pugixml | 589 | 617 | 440 | 295 | 2293 | 398 | 221 | 759 | 1.1 x | 4.8 x | 29.3 KB |
-| **tfsxml, tinyxml2 layer** | 273 | 331 | 259 | 199 | 1048 | 198 | 119 | 453 | 2.3 x | 8.4 x | 37.8 KB |
 | tinyxml2 | 152 | 164 | 114 | 103 | 565 | 136 | 57 | 147 | 1.3 x | 8.5 x | 41.3 KB |
 | expat | 85 | 138 | 131 | 134 | 303 | 85 | 78 | 137 | 0 | 0 | 158.3 KB |
 | libxml2 | 61 | 77 | 52 | 49 | 227 | 38 | 36 | 56 | 1.9 x | 20.9 x | 215.9 KB |
@@ -294,13 +294,13 @@ JSON:
 
 | Library | Mixed, 1 KB | Mixed, 100 KB | Mixed, 10 MB | Mixed, 1 GB | Long texts | Numbers | Small objects | Find | Memory, long texts | Memory, numbers | Extra size |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| **tfsjson, C** | 1220 | 1271 | 1080 | 1052 | 7593 | 332 | 502 | 2816 | 0 | 0 | 16.5 KB |
+| **tfsjson, C++** | 990 | 1056 | 907 | 910 | 7276 | 249 | 383 | 2785 | 0 | 0 | 17.2 KB |
 | simdjson, On-Demand | 1522 | 1474 | 1092 | 1080 | 7355 | 312 | 538 | 2767 | 5.7 x | 5.7 x | 543.6 KB |
 | yyjson, in place | 1258 | 1405 | 784 | 707 | 2734 | 359 | 542 | 1062 | 2.7 x | 2.7 x | 105.4 KB |
 | yyjson | 1182 | 1331 | 700 | 559 | 2575 | 347 | 532 | 917 | 3.7 x | 3.7 x | 105.4 KB |
 | RapidJSON, SAX (events), in place | 1319 | 1280 | 879 | 884 | 11408 | 360 | 465 | 1002 | 0 | 0 | 13.2 KB |
-| **tfsjson, C** | 1220 | 1271 | 1080 | 1052 | 7593 | 332 | 502 | 2816 | 0 | 0 | 16.5 KB |
 | RapidJSON, DOM (tree), in place | 939 | 1115 | 714 | 620 | 10764 | 309 | 372 | 901 | < 0.1 x | 3.4 x | 18.0 KB |
-| **tfsjson, C++** | 990 | 1056 | 907 | 910 | 7276 | 249 | 383 | 2785 | 0 | 0 | 17.2 KB |
 | RapidJSON, SAX (events) | 803 | 810 | 651 | 653 | 5231 | 361 | 367 | 705 | 0 | 0 | 16.0 KB |
 | RapidJSON, DOM (tree) | 601 | 657 | 502 | 420 | 4577 | 299 | 285 | 587 | 1.0 x | 3.4 x | 21.2 KB |
 | cJSON | 271 | 257 | 146 | 150 | 851 | 64 | 90 | 160 | 1.1 x | 7.4 x | 6.6 KB |
@@ -353,10 +353,10 @@ JSON:
 
 | Library | Pros | Cons |
 |---|---|---|
+| **tfsjson** | No allocation<br>Fast (1052 to 1271 MB/s with mixed content), similar to the fastest ones with a lot of numbers or small objects, and when only a part of the content is needed<br>Small (17 KB), C89, 1 file and 1 header<br>Content in several chunks<br>What is before an error is provided | Slower than simdjson with mixed content, and than yyjson and RapidJSON (in place) if it is small (less than 10 MB)<br>Slower than RapidJSON (in place) with long texts<br>Few errors are reported<br>Content is read only once and in order, no tree<br>No writing |
 | [simdjson](https://github.com/simdjson/simdjson) | Fastest with mixed content<br>Reports errors, in the part which is read | Biggest (544 KB), C++ only<br>Whole content in memory, plus 5.7 times its size, and it must be followed by 64 bytes |
 | [yyjson](https://github.com/ibireme/yyjson) | Fast (559 to 1331 MB/s with mixed content), without SIMD code, among the fastest with a lot of numbers or small objects<br>C89, 1 file and 1 header<br>Reports errors, tree, writing | Big (105 KB)<br>Whole content in memory, plus 3.7 times its size |
 | [RapidJSON](https://github.com/Tencent/rapidjson) | Tree (DOM, 420 to 657 MB/s with mixed content) or events (SAX, 651 to 810 MB/s), faster if it is decoded in place (620 to 1115 and 879 to 1319 MB/s)<br>Fastest with long texts if they are decoded in place<br>Events are without allocation of the content<br>Reports errors, writing | C++ only<br>Whole content in memory, plus 1.0 to 3.4 times its size with a tree<br>Crashes with a very deep content, except with an option<br>No release since 2016 |
-| **tfsjson** | No allocation<br>Fast (1052 to 1271 MB/s with mixed content), similar to the fastest ones with a lot of numbers or small objects, and when only a part of the content is needed<br>Small (17 KB), C89, 1 file and 1 header<br>Content in several chunks<br>What is before an error is provided | Slower than simdjson with mixed content, and than yyjson and RapidJSON (in place) if it is small (less than 10 MB)<br>Slower than RapidJSON (in place) with long texts<br>Few errors are reported<br>Content is read only once and in order, no tree<br>No writing |
 | [cJSON](https://github.com/DaveGamble/cJSON) | Smallest (6.6 KB), C89, 1 file and 1 header<br>Simple interface, tree which can be modified, writing | Slower (146 to 271 MB/s with mixed content)<br>Whole content in memory, plus 1.1 to 7.4 times its size<br>Text after the end is not reported |
 | [jsmn](https://github.com/zserge/jsmn) | Small, 1 header, C<br>No allocation by the library itself | Strings and numbers are not decoded<br>Slow (168 to 199 MB/s with mixed content)<br>An array of all the values must be provided (up to 2 times the size of the content)<br>Very slow with a very deep content<br>No commit since 2021 |
 | [nlohmann/json](https://github.com/nlohmann/json) | Most convenient interface in C++<br>Reports errors, tree which can be modified, writing, binary formats | Slowest (58 to 82 MB/s with mixed content)<br>Whole content in memory, plus 1.1 to 3.3 times its size<br>C++ only |

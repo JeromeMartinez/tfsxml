@@ -17,6 +17,7 @@ x tfsxml_leave: -1 is returned if no element is entered (was skipping the conten
 x tfsxml_decode: quadratic time with many "<![CDATA[" without "]]>" in an attribute value having an entity
 x Streaming: depth of a skipped content is limited to 2^24 levels (was 2^30)
 x Differential fuzzing: build with a reference version having tfsxml_text and the namespace functions
++ Differential fuzzing: intended changes are declared by rules, other differences are still failures
 x CI: differences with the reference version were reported as a success
 
 Version 0.1.0, 2026-11-10

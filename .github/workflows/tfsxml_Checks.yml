@@ -184,7 +184,7 @@ jobs:
             oom-*
           if-no-files-found: ignore
 
-  # libFuzzer, and comparison with the previous version
+  # libFuzzer, and comparison with the previous version (intended changes are declared in Source/Fuzz/Fuzz.c)
   # A failed step does not prevent the next ones from running, so all the issues are reported, but the job is failed
   Fuzz:
     runs-on: ubuntu-26.04

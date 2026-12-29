@@ -238,9 +238,15 @@ The CI does it with the version before the change, and fails if there is a
 difference.
 
 A difference stops the fuzzer with both traces. If the difference is intended,
-it must be in the test files, and the differential fuzzing must be run again
-with a reference having the same intended change (or the inputs showing only
-the intended difference must be checked by hand).
+it must be in the test files, and declared by a rule in `Source/Fuzz/Fuzz.c`
+("Intended changes"), which removes from the comparison only what is changed on
+purpose, so the CI is not failed by a bug fix and other differences are still
+detected. A rule:
+- must be as narrow as possible, what it removes is checked only by the expected
+  traces and the unit tests
+- checks the behavior of the reference with a small content, and is used only if
+  the reference has the old behavior: it has no effect when the reference has
+  the change (the fuzzer displays the rules in use), it can then be removed
 
 With a reference version without `tfsxml_text()` and without the name of the
 end tag returned by `tfsxml_next()` (e.g. the version from MediaInfoLib before

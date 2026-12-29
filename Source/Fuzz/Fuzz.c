@@ -31,7 +31,8 @@ SOFTWARE.
  * - walk with random calls and random buffer refills
  * - string helpers compared to naive implementations
  * - if built with TFSXML_FUZZ_REFERENCE, traces compared to the ones of a
- *   reference implementation (e.g. previous release), see Fuzz_Reference.c
+ *   reference implementation (e.g. previous release), see Fuzz_Reference.c,
+ *   except the intended changes (see "Intended changes" below)
  */
 
 #ifdef _MSC_VER
@@ -102,6 +103,112 @@ static void normalize_end(trace* t) {
         }
     }
 }
+
+/** -------------------------------------------------------------------------
+        Intended changes
+
+    A rule removes from the comparison only what is changed on purpose, all
+    other differences are still failures. A rule is used only if the reference
+    has the old behavior (checked with a small content), so it has no effect
+    anymore when the reference has the change, and can then be removed.
+------------------------------------------------------------------------- **/
+
+/* tfsxml_value does not wait for the end of the element: other position until
+ * the next element, and value available where more data was needed */
+static int rule_value;
+
+/* tfsxml_decode keeps CDATA sections in attribute values */
+static int rule_attribute_cdata;
+
+/* Return 1 if the trace of the reference contains the text */
+static int reference_has(const char* xml, int mode, const char* text) {
+    walk_config config;
+    trace t;
+    int result;
+    memset(&config, 0, sizeof(config));
+    config.mode = mode;
+    trace_init(&t);
+    ref_walk((const unsigned char*)xml, strlen(xml), &config, &t);
+    result = strstr(t.buf, text) != NULL;
+    trace_free(&t);
+    return result;
+}
+
+static void rules_init(void) {
+    static int is_init;
+    if (is_init) {
+        return;
+    }
+    is_init = 1;
+    rule_value = reference_has("<a>1<b/></a>", walk_value, "value 0 \"1\" @12\n");
+    if (rule_value) {
+        fputs("Intended change not compared: position after tfsxml_value, tfsxml_value without the end of the element\n", stderr);
+    }
+    rule_attribute_cdata = reference_has("<a b=\"&amp;<![CDATA[c]]>\"/>", walk_tree, " -> \"&c\" @");
+    if (rule_attribute_cdata) {
+        fputs("Intended change not compared: decoding of attribute values with a CDATA section\n", stderr);
+    }
+}
+
+static int starts_with(const char* s, const char* begin) {
+    return !strncmp(s, begin, strlen(begin));
+}
+
+/* Remove what is not compared, line per line */
+static void rules_apply(trace* t) {
+    trace out;
+    char* line = t->buf;
+    int is_after_value = 0;
+    if (!rule_value && !rule_attribute_cdata) {
+        return;
+    }
+    trace_init(&out);
+    while (line && *line) {
+        char* end = strchr(line, '\n');
+        char* call = line + strspn(line, " ");
+        char* position;
+        *end = '\0';
+        position = strrchr(line, '@');
+        if (starts_with(call, "value 0 ")) {
+            is_after_value = 1;
+        }
+        else if (!starts_with(call, "value -1 ") && !starts_with(call, "enter -1 ") && !starts_with(call, "attr -1 ")) {
+            is_after_value = 0;
+        }
+        if (rule_attribute_cdata && position && starts_with(call, "attr 0 ") && strstr(call, "<![CDATA[")) {
+            char* decoded = strstr(call, "\" -> \"");
+            trace_append(&out, line, (size_t)((decoded ? decoded + 1 : position - 1) - line));
+            trace_puts(&out, " -> ? ");
+            trace_puts(&out, position);
+        }
+        else if (rule_value && position && is_after_value) {
+            trace_append(&out, line, (size_t)(position + 1 - line));
+            trace_puts(&out, "?");
+        }
+        else {
+            trace_puts(&out, line);
+        }
+        trace_puts(&out, "\n");
+        line = end + 1;
+    }
+    trace_free(t);
+    *t = out;
+}
+
+/* Return 1 if the only difference is a value available where the reference needs more data (end of its trace) */
+static int is_value_available(const trace* reference, const trace* got) {
+    static const char incomplete[] = "value 1\nend ?\n";
+    static const char available[] = "value 0 ";
+    size_t same_len;
+    if (!rule_value || reference->len < sizeof(incomplete) - 1) {
+        return 0;
+    }
+    same_len = reference->len - (sizeof(incomplete) - 1);
+    return !strcmp(reference->buf + same_len, incomplete)
+        && got->len > same_len + sizeof(available) - 1
+        && !memcmp(reference->buf, got->buf, same_len)
+        && !memcmp(got->buf + same_len, available, sizeof(available) - 1);
+}
 #endif
 
 static void check_walk(const unsigned char* data, size_t size, int mode, unsigned seed) {
@@ -146,7 +253,9 @@ static void check_walk(const unsigned char* data, size_t size, int mode, unsigne
         ref_walk(data, size, &config, &reference);
         normalize_end(&reference);
         normalize_end(&whole);
-        if (!same(&reference, &whole)) {
+        rules_apply(&reference);
+        rules_apply(&whole);
+        if (!same(&reference, &whole) && !is_value_available(&reference, &whole)) {
             fail("walk compared to the reference implementation", &reference, &whole);
         }
         trace_free(&reference);
@@ -270,6 +379,10 @@ int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
     unsigned seed = hash(data, size);
     int mode;
     trace chaos;
+
+#ifdef TFSXML_FUZZ_REFERENCE
+    rules_init();
+#endif
 
     for (mode = 0; mode < walk_mode_max; mode++) {
         check_walk(data, size, mode, seed + (unsigned)mode);

@@ -222,6 +222,7 @@
     <ClCompile Include="..\..\..\Source\RegressionTest\RegressionTest.c" />
     <ClCompile Include="..\..\..\Source\RegressionTest\RegressionTest_Api.c" />
     <ClCompile Include="..\..\..\Source\RegressionTest\RegressionTest_Speed.c" />
+    <ClCompile Include="..\..\..\Source\RegressionTest\RegressionTest_Time.c" />
     <ClCompile Include="..\..\..\Source\RegressionTest\RegressionTest_Trace.c" />
   </ItemGroup>
   <ItemGroup>

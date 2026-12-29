@@ -223,6 +223,7 @@ set(tfsxml_TEST_SRCS
   ${tfsxml_SOURCES_PATH}/RegressionTest/RegressionTest.c
   ${tfsxml_SOURCES_PATH}/RegressionTest/RegressionTest_Api.c
   ${tfsxml_SOURCES_PATH}/RegressionTest/RegressionTest_Speed.c
+  ${tfsxml_SOURCES_PATH}/RegressionTest/RegressionTest_Time.c
   ${tfsxml_SOURCES_PATH}/RegressionTest/RegressionTest_Trace.c
   )
 

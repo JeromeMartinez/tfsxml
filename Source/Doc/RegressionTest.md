@@ -14,6 +14,7 @@ merging a change and before a release.
 | Robustness | `Fuzz` (coverage-guided) | crash, hang, sanitizer report, any check of the fuzz target |
 | Behavior changes | `Fuzz` built with a reference version | trace different from the trace of the reference version |
 | Portability | CI | warning or failure with GCC, Clang, MSVC, C89, C++, signed and unsigned `char`, without C library |
+| Time complexity | `RegressionTest` | time not linear with the size of the content (e.g. quadratic) |
 | Speed | `RegressionTest --speed` | slower than the reference version |
 | tinyxml2 compatibility layer | `RegressionTest_TinyXml2` | dump of a test file different from its `.xml.txt` file |
 | Same results as tinyxml2 | `RegressionTest_TinyXml2_Reference`, `Fuzz_TinyXml2` built with tinyxml2 | dump different from the dump of tinyxml2 |
@@ -72,6 +73,22 @@ not consumed by the parser followed by the next chunk, so the sanitizers detect
 a read outside of what the caller provided and a reuse of a previous buffer.
 After each call, the parser position must be in the buffer and the end of its
 remaining data must be the end of the buffer.
+
+### Time complexity
+
+`RegressionTest_Time.c` builds contents made of a pattern repeated a lot of
+times (elements, attributes, `&`, `<![CDATA[`, markup without end...), and
+parses them with 64 KiB, 256 KiB and 1 MiB of content (all data at once, and
+in chunks for the contents without long item). The CPU time must increase as
+the size does: it fails if the time is multiplied by more than 10 when the size
+is multiplied by 4 (4 is expected, 16 if quadratic). Times lower than 5 ms are
+considered as 5 ms, and the lowest of up to 5 measures is used, so the result
+does not depend on the speed or the load of the machine. Values with data in
+chunks are not tested, they are parsed again from their start after each new
+chunk by design (see Speed).
+
+It is run with the unit tests, `--no-time` disables it. When a pattern could
+have a non linear time, add it in `time_patterns`.
 
 ### Fuzz target
 
@@ -161,6 +178,7 @@ Direct use of the tool:
 ```sh
 RegressionTest Files                           # Unit tests, expected traces, streaming
 RegressionTest --no-streaming Files            # Faster, without streaming checks
+RegressionTest --no-time Files                 # Without time complexity checks
 RegressionTest --check-only Dir                # All files of Dir, streaming and harness checks only
 RegressionTest --dump File.xml                 # Traces of all walk modes
 RegressionTest --dump --mode=random --seed=7 --chunks=1,3,5 File.xml
@@ -214,6 +232,9 @@ cmake -S Project/CMake -B Build_Diff -DCMAKE_C_COMPILER=clang -DCMAKE_BUILD_TYPE
 cmake --build Build_Diff
 Build_Diff/tfsxml_Fuzz -fork=8 -max_total_time=1800 -dict=Source/Fuzz/Fuzz.dict Corpus ../tfsxml-RegressionTestingFiles/Files
 ```
+
+The CI does it with the version before the change, and fails if there is a
+difference.
 
 A difference stops the fuzzer with both traces. If the difference is intended,
 it must be in the test files, and the differential fuzzing must be run again

@@ -26,6 +26,7 @@ SOFTWARE.
  * Regression test tool
  *
  * - unit tests of the API
+ * - check that the time is linear with the size of the content
  * - comparison of the traces of the XML files with the expected traces
  * - check that the traces do not depend on how the data is split in chunks
  * - speed test
@@ -48,6 +49,7 @@ SOFTWARE.
 #endif
 
 int test_api(void);
+int test_time(void);
 int test_speed(const char* file_name, double seconds, int value_depth, const char* write_dir, int whole_only);
 
 /* Seeds of the random walks in the expected traces */
@@ -60,6 +62,7 @@ static int option_update;
 static int option_check_only;
 static int option_streaming = 1;
 static int option_verbose;
+static int option_time = 1;
 
 /** -------------------------------------------------------------------------
         Files
@@ -445,6 +448,7 @@ static void usage(void) {
          "  --check-only     do not compare with expected traces (for files without\n"
          "                   expected traces, e.g. real files or fuzzing corpus)\n"
          "  --no-streaming   do not check the traces with data in chunks (faster)\n"
+         "  --no-time        do not check that the time is linear with the size\n"
          "  --verbose        list also files without issue\n"
          "  --dump           print the traces of the files\n"
          "  --mode=MODE      with --dump, only one walk mode\n"
@@ -483,6 +487,9 @@ int main(int argc, char* argv[]) {
         }
         else if (!strcmp(arg, "--no-streaming")) {
             option_streaming = 0;
+        }
+        else if (!strcmp(arg, "--no-time")) {
+            option_time = 0;
         }
         else if (!strcmp(arg, "--verbose")) {
             option_verbose = 1;
@@ -571,6 +578,11 @@ int main(int argc, char* argv[]) {
             int api = test_api();
             printf("API unit tests: %s\n", api ? "FAILED" : "OK");
             failed |= api != 0;
+            if (option_time) {
+                int time = test_time();
+                printf("Time complexity tests: %s\n", time ? "FAILED" : "OK");
+                failed |= time != 0;
+            }
         }
         for (f = 0; f < list.count; f++) {
             if (check_file(list.names[f])) {

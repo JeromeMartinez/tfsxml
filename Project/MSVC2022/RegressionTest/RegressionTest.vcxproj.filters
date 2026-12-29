@@ -20,6 +20,9 @@
     <ClCompile Include="..\..\..\Source\RegressionTest\RegressionTest_Speed.c">
       <Filter>Source Files</Filter>
     </ClCompile>
+    <ClCompile Include="..\..\..\Source\RegressionTest\RegressionTest_Time.c">
+      <Filter>Source Files</Filter>
+    </ClCompile>
     <ClCompile Include="..\..\..\Source\RegressionTest\RegressionTest_Trace.c">
       <Filter>Source Files</Filter>
     </ClCompile>

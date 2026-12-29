@@ -35,6 +35,7 @@ test_RegressionTest_SOURCES = \
                        ../../../Source/RegressionTest/RegressionTest.c \
                        ../../../Source/RegressionTest/RegressionTest_Api.c \
                        ../../../Source/RegressionTest/RegressionTest_Speed.c \
+                       ../../../Source/RegressionTest/RegressionTest_Time.c \
                        ../../../Source/RegressionTest/RegressionTest_Trace.c
 test_RegressionTest_CFLAGS = $(AM_CFLAGS) -Wall -Wextra
 test_RegressionTest_LDADD = libtfsxml.la

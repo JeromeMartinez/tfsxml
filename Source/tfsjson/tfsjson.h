@@ -59,8 +59,7 @@ extern "C"
  *       When malformed content is detected, functions return -1 and the parser no longer advances: what was already provided
  *       is valid, the loops of the caller end, and priv->buf is at the malformed place (priv->len is not 0).
  *       tfsjson_leave skips the end of the malformed element, for continuing with the following ones.
- *       Mismatched brackets are detected only in entered elements, and not at all levels if the nesting is deep
- *       (the types of the last 5 entered levels are kept)
+ *       A closing bracket always closes the current level, even if it is not the expected one (e.g. "[1}"), it is not reported
  *
  * @note nesting depth is limited to 2047 entered levels, tfsjson_enter returns -1 for the next one (as if it was not possible to enter).
  *       It is then skipped by the next call, as any not entered element.

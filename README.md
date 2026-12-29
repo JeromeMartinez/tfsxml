@@ -106,10 +106,11 @@ boolean, null) from its name or its value. An object or an array has no value,
 it is entered or skipped. Numbers are provided as text.
 
 It is not a validator: malformed content is parsed as much as possible, without
-crash or hang. In entered elements, mismatched brackets (`[1}`), commas without
-next element (`[1,]`) and missing or unexpected names are refused; mismatched
-brackets may not be detected when leaving more than 5 levels. Skipped content is
-not checked. `TFSJSON_NO_LIBC` removes the use of `memchr()`.
+crash or hang. A closing bracket always closes the current level, even if it is
+not the expected one: `b` is read in `{"a":[1},"b":2}`. In entered elements,
+commas without next element (`[1,]`) and missing or unexpected names are
+refused. Skipped content is not checked. `TFSJSON_NO_LIBC` removes the use of
+`memchr()`.
 
 When content is refused, functions return -1 and the parser no longer advances:
 what was already provided is valid, the loops of the caller end as at the end of

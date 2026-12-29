@@ -233,10 +233,14 @@ static void test_types(void) {
     int depth, i;
 
     CHECK(!start("[1}") && next_is(NULL, TFSJSON_ARRAY) && !tfsjson_enter(&p) && next_is(NULL, TFSJSON_NUMBER));
-    CHECK(tfsjson_next(&p, &n) == -1 && p.len == 1);
-    CHECK(tfsjson_next(&p, &n) == -1 && p.len == 1);
+    CHECK(tfsjson_next(&p, &n) == -1 && !p.len); /* Any closing bracket closes the current level */
     CHECK(!start("{\"a\":1]") && next_is(NULL, TFSJSON_OBJECT) && !tfsjson_enter(&p) && next_is("a", TFSJSON_NUMBER));
-    CHECK(tfsjson_next(&p, &n) == -1 && p.len == 1);
+    CHECK(tfsjson_next(&p, &n) == -1 && !p.len);
+    CHECK(!start("{\"a\":[1},\"b\":2}") && next_is(NULL, TFSJSON_OBJECT) && !tfsjson_enter(&p) && next_is("a", TFSJSON_ARRAY) && !tfsjson_enter(&p));
+    CHECK(next_is(NULL, TFSJSON_NUMBER) && tfsjson_next(&p, &n) == -1);
+    CHECK(next_is("b", TFSJSON_NUMBER) && value_is("2", TFSJSON_NUMBER) && tfsjson_next(&p, &n) == -1 && !p.len);
+    CHECK(!start("{\"a\":[1},\"b\":2}") && next_is(NULL, TFSJSON_OBJECT) && !tfsjson_enter(&p) && next_is("a", TFSJSON_ARRAY));
+    CHECK(next_is("b", TFSJSON_NUMBER) && value_is("2", TFSJSON_NUMBER) && tfsjson_next(&p, &n) == -1 && !p.len); /* Same if skipped */
     CHECK(!start("[1,]") && next_is(NULL, TFSJSON_ARRAY) && !tfsjson_enter(&p) && next_is(NULL, TFSJSON_NUMBER));
     CHECK(tfsjson_next(&p, &n) == -1 && p.len == 1);
     CHECK(tfsjson_next(&p, &n) == -1 && p.len == 1);
@@ -362,7 +366,6 @@ static void test_long_names(void) {
 /* After malformed content: functions still return -1 without advancing, tfsjson_leave skips the end of the element */
 static void test_after_malformed(void) {
     static const char* const contents[] = {
-        "{\"a\":[1},\"b\":2}",
         "{\"a\":[1,],\"b\":2}",
         "{\"a\":{1},\"b\":2}",
         "{\"a\":{\"c\"},\"b\":2}"

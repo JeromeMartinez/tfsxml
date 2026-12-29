@@ -546,11 +546,10 @@ int tfsjson_next(tfsjson_string* priv, tfsjson_string* n) {
     }
     priv_bak = *priv;
 
-    /* End of the current level */
+    /* End of the current level, whatever is the type of the bracket (same as when skipping) */
     types = priv->flags & TYPES_MASK;
     if ((*priv->buf == '}' || *priv->buf == ']') && (priv->flags & DEPTH_MASK)) {
-        if ((priv->flags & FLAG_IS_AFTER_COMMA)
-            || (types != TYPES_ONE && !(types & TYPES_ONE) != (*priv->buf == '}'))) {
+        if (priv->flags & FLAG_IS_AFTER_COMMA) {
             return -1; /* Malformed */
         }
         next_char(priv);

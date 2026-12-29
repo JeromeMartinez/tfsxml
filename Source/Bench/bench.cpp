@@ -96,7 +96,10 @@ int main(int argc, char* argv[])
                     double& Speed = Speeds[i][s + Find];
                     const size_t Loops = std::max((size_t)1, 200000 / Padded.Size);
                     double Total = 0;
-                    while (Total < 0.05)
+                    #ifdef __GLIBC__
+                    malloc_trim(0); /* Else the cleaning of what the previous library freed is done, and counted, during this measure */
+                    #endif
+                    for (int Run = 0; Run < 3 || Total < 0.05; Run++) /* The first one has to get the memory from the system */
                     {
                         sink Sink;
                         const auto Begin = std::chrono::steady_clock::now();

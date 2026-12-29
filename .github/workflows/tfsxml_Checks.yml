@@ -199,6 +199,11 @@ jobs:
           g++ -std=c++11 -Wall -Wextra -Werror -ISource header.cpp Source/tfsxml/tfsxml.c -o header
           printf '#include "tfsjson/tfsjson.h"\nint main() { tfsjson_string s = {}; return (int)tfsjson_decode(s).size(); }\n' > header_json.cpp
           g++ -std=c++11 -Wall -Wextra -Werror -ISource header_json.cpp Source/tfsjson/tfsjson.c -o header_json
+          # The .c files can be included in a program, their names must not conflict with the ones of the program
+          printf 'enum { move, find, block, mask, resume, suspend, powers, is_space, next_char, FINISHED, DEPTH_MAX, NOINLINE, SKIP_ONE };\n#include "tfsxml/tfsxml.c"\n#include "tfsjson/tfsjson.c"\nint main(void) { return 0; }\n' > include.c
+          for cc in gcc clang "g++ -x c++"; do
+            $cc -ISource include.c -o include
+          done
           for cxx in g++ clang++; do
             $cxx -std=c++11 -pedantic -Wall -Wextra -Wshadow -Wconversion -Werror -c Source/tfsxml/tfsxml_tinyxml2.cpp -o tinyxml2.o
             for std in 11 14 17 20; do

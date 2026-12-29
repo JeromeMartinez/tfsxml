@@ -1,5 +1,4 @@
 /* Handling of unusual content by each library: what is read from it and if there is an error */
-#define BEHAVIOR /* The names of the elements are not the ones of the benchmark */
 #include FORMAT
 #include <csignal>
 #include <sys/wait.h>
@@ -22,8 +21,8 @@ static std::string readable(const std::string& In)
     return Out;
 }
 
-/* The C++ interfaces have the same parser as the C ones */
-static bool is_skipped(const library* Library) { return strstr(Library->Name, ", C++") != NULL; }
+/* The C++ interfaces have the same parser as the C ones, it is also the same one in place */
+static bool is_skipped(const library* Library) { return strstr(Library->Name, ", C++") || strstr(Library->Name, ", in place"); }
 
 int main()
 {

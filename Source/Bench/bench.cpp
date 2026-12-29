@@ -1,5 +1,5 @@
-/* Speed and memory, optionally compared to other libraries (BENCH_OTHERS)
- * Usage: bench [file with the sizes of the code, from size.sh] */
+/* Speed and memory of a library, selected with LIBRARY. The result is a line for bench.sh
+ * There is 1 program per library: with all of them in the same one, the compiler optimizes less some of them */
 #include FORMAT
 #include <algorithm>
 #include <chrono>
@@ -44,85 +44,114 @@ extern "C"
 
 static const size_t Sizes[] = { 1000, 100000, 10000000 };
 static const size_t Sizes_Count = sizeof(Sizes) / sizeof(*Sizes);
+static const size_t Size_Other = 100000;
+static const library& Library = *Libraries[0];
 static volatile uint64_t Sink_Sum;
+static bool Ok = true;
 
+/* The content, several times. Some libraries modify it, so it is copied again before each measure, for all the libraries */
+struct copies
+{
+    const std::string& Data;
+    size_t             Count, Step;
+    std::vector<char>  Buffer;
+
+    explicit copies(const std::string& Data_) : Data(Data_), Count(std::max((size_t)1, 200000 / Data_.size())), Step((Data_.size() + 64 + 63) / 64 * 64), Buffer(Count * Step) {}
+    content get(size_t Index) { return { Buffer.data() + Index * Step, Data.size() }; }
+    void reset()
+    {
+        for (size_t i = 0; i < Count; i++)
+        {
+            memcpy(get(i).Data, Data.data(), Data.size());
+            memset(get(i).Data + Data.size(), 0, Step - Data.size());
+        }
+    }
+};
+
+typedef bool (*function)(const content& Content, sink& Sink);
+
+static void check(function Function, copies& Copies, const sink& Expected)
+{
+    sink Sink;
+    Sink.Check = true;
+    Copies.reset();
+    if (!Function(Copies.get(0), Sink) || Sink.Hash != Expected.Hash)
+    {
+        fprintf(stderr, "Wrong result: %s, %zu bytes\n", Library.Name, Copies.Data.size());
+        Ok = false;
+    }
+}
+
+static void measure(function Function, copies& Copies, double& Speed)
+{
+    double Total = 0;
+    for (int Run = 0; Run < 3 || Total < 0.05; Run++) /* The first one has to get the memory from the system */
+    {
+        sink Sink;
+        Copies.reset();
+        const auto Begin = std::chrono::steady_clock::now();
+        for (size_t i = 0; i < Copies.Count; i++)
+            Function(Copies.get(i), Sink);
+        const double Time = std::chrono::duration<double>(std::chrono::steady_clock::now() - Begin).count();
+        Sink_Sum = Sink.Sum;
+        Total += Time;
+        Speed = std::max(Speed, (double)(Copies.Data.size() * Copies.Count) / 1e6 / Time);
+    }
+}
+
+/* Usage: bench [1 for keeping the freed memory in the program] */
 int main(int argc, char* argv[])
 {
-    std::vector<double> Extra;
-    if (argc > 1)
+    #ifdef __GLIBC__
+    /* By default, the memory freed after a big content is given back to the system then requested again. Depending on the library
+     * creating a tree, this is slower or faster than using again the same memory */
+    if (argc > 1 && !strcmp(argv[1], "1"))
     {
-        FILE* File = fopen(argv[1], "r");
-        double Size;
-        while (File && fscanf(File, "%lf", &Size) == 1)
-            Extra.push_back(Size);
-        if (File)
-            fclose(File);
+        mallopt(M_MMAP_THRESHOLD, 32 * 1024 * 1024);
+        mallopt(M_TRIM_THRESHOLD, 1024 * 1024 * 1024);
     }
-
-    const size_t Libraries_Count = sizeof(Libraries) / sizeof(*Libraries) - 1;
-    std::vector<std::vector<double>> Speeds(Libraries_Count, std::vector<double>(Sizes_Count + 1));
-    std::vector<double> Memory(Libraries_Count);
-    bool Ok = true;
-    for (size_t s = Sizes_Count; s--;) /* The biggest one first, for the memory kept by a library between the calls */
+    #else
+    (void)argc;
+    (void)argv;
+    #endif
+    static const int Rounds = 2;
+    double Speeds[Sizes_Count + 1] = {}, Memory = 0;
+    for (size_t s = Sizes_Count; s--;) /* The biggest one first, for the memory kept by the library between the calls */
     {
+        const bool Is_Last = s == Sizes_Count - 1;
         sink Expected[2];
         Expected[0].Check = Expected[1].Check = true;
-        std::string Data = generate(Sizes[s], Expected[0], Expected[1]);
-        const content Content = { Data.data(), Data.size() };
-        Data.append(64, '\0');
-        const content Padded = { Data.data(), Content.Size };
-
-        for (size_t i = 0; i < Libraries_Count; i++)
+        const std::string Data = generate(Sizes[s], Expected[0], Expected[1]);
+        copies Copies(Data);
+        Memory_Peak = Memory_Current;
+        const size_t Before = Memory_Current;
+        check(Library.Read, Copies, Expected[0]);
+        if (Is_Last)
+            Memory = (double)(Memory_Peak - Before) / (double)Data.size();
+        check(Library.Find, Copies, Expected[1]);
+        for (int Round = 0; Round < Rounds; Round++)
         {
-            Memory_Peak = Memory_Current;
-            const size_t Before = Memory_Current;
-            sink Read, Find;
-            Read.Check = Find.Check = true;
-            const bool Read_Ok = Libraries[i]->Read(Padded, Read);
-            if (s == Sizes_Count - 1)
-                Memory[i] = (double)(Memory_Peak - Before) / (double)Padded.Size;
-            if (!Read_Ok || Read.Hash != Expected[0].Hash || !Libraries[i]->Find(Padded, Find) || Find.Hash != Expected[1].Hash)
-            {
-                fprintf(stderr, "Wrong result: %s, %zu bytes\n", Libraries[i]->Name, Padded.Size);
-                Ok = false;
-            }
+            measure(Library.Read, Copies, Speeds[s]);
+            if (Is_Last)
+                measure(Library.Find, Copies, Speeds[s + 1]);
         }
-
-        /* Several rounds, so a temporary load of the machine does not penalize a library */
-        for (int Round = 0; Round < 5; Round++)
-            for (size_t i = 0; i < Libraries_Count; i++)
-                for (size_t Find = 0; Find < (s == Sizes_Count - 1 ? 2 : 1); Find++)
-                {
-                    double& Speed = Speeds[i][s + Find];
-                    const size_t Loops = std::max((size_t)1, 200000 / Padded.Size);
-                    double Total = 0;
-                    #ifdef __GLIBC__
-                    malloc_trim(0); /* Else the cleaning of what the previous library freed is done, and counted, during this measure */
-                    #endif
-                    for (int Run = 0; Run < 3 || Total < 0.05; Run++) /* The first one has to get the memory from the system */
-                    {
-                        sink Sink;
-                        const auto Begin = std::chrono::steady_clock::now();
-                        for (size_t Loop = 0; Loop < Loops; Loop++)
-                            (Find ? Libraries[i]->Find : Libraries[i]->Read)(Padded, Sink);
-                        const double Time = std::chrono::duration<double>(std::chrono::steady_clock::now() - Begin).count();
-                        Sink_Sum = Sink.Sum;
-                        Total += Time;
-                        Speed = std::max(Speed, (double)(Padded.Size * Loops) / 1e6 / Time);
-                    }
-                }
     }
-
-    printf("| Library | Read, 1 KB | Read, 100 KB | Read, 10 MB | Find, 10 MB | Memory |%s\n|---|---:|---:|---:|---:|---:|%s\n", Extra.empty() ? "" : " Extra size |", Extra.empty() ? "" : "---:|");
-    for (size_t i = 0; i < Libraries_Count; i++)
+    printf("%s", Library.Name);
+    for (double Speed : Speeds)
+        printf("\t%.0f", Speed);
+    printf("\t%.4f", Memory);
+    for (int Kind = 0; Kind < contents_count; Kind++)
     {
-        printf("| %s |", Libraries[i]->Name);
-        for (double Speed : Speeds[i])
-            printf(" %.0f |", Speed);
-        Memory[i] < 0.001 ? printf(" 0 |") : printf(" %.1f x |", Memory[i]);
-        if (i < Extra.size())
-            printf(" %.1f KB |", Extra[i] / 1000);
-        printf("\n");
+        sink Expected;
+        Expected.Check = true;
+        const std::string Data = generate_other(Kind, Size_Other, Expected);
+        copies Copies(Data);
+        check(Library.Read, Copies, Expected);
+        double Speed = 0;
+        for (int Round = 0; Round < Rounds; Round++)
+            measure(Library.Read, Copies, Speed);
+        printf("\t%.0f", Speed);
     }
+    printf("\n");
     return !Ok;
 }

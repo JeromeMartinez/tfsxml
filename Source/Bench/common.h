@@ -70,8 +70,8 @@ struct buffer
 
 struct content
 {
-    const char* Data; /* Followed by at least 64 NUL characters (requested by simdjson) */
-    size_t      Size;
+    char*  Data; /* Followed by at least 64 NUL characters (requested by simdjson). It is a copy, the libraries working in place modify it */
+    size_t Size;
 };
 
 struct library
@@ -80,5 +80,27 @@ struct library
     bool (*Read)(const content& Content, sink& Sink); /* Everything, decoded. Return false if there is an error */
     bool (*Find)(const content& Content, sink& Sink); /* Only the title in the info part, at the end of the content */
 };
+
+/* Random but always the same */
+struct generator
+{
+    unsigned long long Random = 88172645463325252ULL; /* xorshift64 */
+    unsigned random(unsigned Max) { Random ^= Random << 13; Random ^= Random >> 7; Random ^= Random << 17; return (unsigned)(Random % Max); }
+    std::string words(unsigned Count, unsigned Special_Rate, const char* Special0, const char* Special1)
+    {
+        static const char* const Words[] = { "Notes", "on", "Clocks", "for", "the", "Morning", "Engineer", "caf\xC3\xA9", "of", "Small", "Rivers", "and", "Bridges" };
+        std::string Text;
+        for (unsigned i = 0; i < Count; i++)
+        {
+            if (i)
+                Text += random(Special_Rate) ? " " : random(2) ? Special0 : Special1;
+            Text += Words[random(sizeof(Words) / sizeof(*Words))];
+        }
+        return Text;
+    }
+};
+
+/* Other contents, only for Read */
+enum { content_small, content_long, content_values, contents_count };
 
 static const int Depth_Max = 1000; /* Limit of the recursion in this program, it is not the one of the libraries */

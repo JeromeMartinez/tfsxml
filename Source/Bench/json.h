@@ -5,20 +5,10 @@
 /* Content for the benchmark, and what must be read from it */
 static std::string generate(size_t Size, sink& Read, sink& Find)
 {
-    static const char* const Words[] = { "Notes", "on", "Clocks", "for", "the", "Morning", "Engineer", "caf\xC3\xA9", "of", "Small", "Rivers", "and", "Bridges" };
     std::string Out = "{\n  \"books\": [";
-    unsigned long long Random = 88172645463325252ULL; /* xorshift64 */
-    const auto random = [&](unsigned Max) { Random ^= Random << 13; Random ^= Random >> 7; Random ^= Random << 17; return (unsigned)(Random % Max); };
-    const auto text = [&](unsigned Count) {
-        std::string Text;
-        for (unsigned i = 0; i < Count; i++)
-        {
-            if (i)
-                Text += random(30) ? " " : random(2) ? " \"" : "\n";
-            Text += Words[random(sizeof(Words) / sizeof(*Words))];
-        }
-        return Text;
-    };
+    generator Generator;
+    const auto random = [&](unsigned Max) { return Generator.random(Max); };
+    const auto text = [&](unsigned Count) { return Generator.words(Count, 30, " \"", "\n"); };
     const auto name = [&](const char* Before, const char* Name) {
         Read.add('K', Name);
         Out += std::string(Before) + '"' + Name + "\": ";
@@ -68,6 +58,61 @@ static std::string generate(size_t Size, sink& Read, sink& Find)
     Find.add('S', "Books \"and\" more");
     Read.add('}'); Read.add('}'); Out += "\n  }\n}\n";
     return Out;
+}
+
+static std::string generate_other(int Kind, size_t Size, sink& Read)
+{
+    std::string Out = "[";
+    generator Generator;
+    const auto number = [&](const std::string& Text) {
+        Read.number(strtod(Text.c_str(), NULL));
+        Out += Text;
+    };
+    const auto decimal = [&]() {
+        const std::string Fraction = std::to_string(1000000 + Generator.random(1000000));
+        return std::to_string((int)Generator.random(360) - 180) + '.' + Fraction.substr(1);
+    };
+    const auto name = [&](const char* Before, const char* Name) {
+        Read.add('K', Name);
+        Out += std::string(Before) + '"' + Name + "\":";
+    };
+    Read.add('[');
+    for (unsigned Id = 1; Out.size() < Size; Id++)
+    {
+        if (Id > 1)
+            Out += Id % 8 ? "," : ",\n";
+        switch (Kind)
+        {
+            case content_small:
+            {
+                const bool Visible = Generator.random(2) != 0;
+                Read.add('{');
+                name("{", "id"); number(std::to_string(Id));
+                name(",", "name");
+                const std::string Name = Generator.words(1, 1, "", "");
+                Read.add('S', Name);
+                Out += '"' + Name + '"';
+                name(",", "x"); number(std::to_string(Generator.random(1000)) + ".25");
+                name(",", "visible"); Read.add(Visible ? 't' : 'f'); Out += Visible ? "true" : "false";
+                Read.add('}');
+                Out += '}';
+                break;
+            }
+            case content_long:
+            {
+                const std::string Text = Generator.words(50 + Generator.random(200), 100, " \"", "\n");
+                Read.add('S', Text);
+                Out += '"';
+                for (char c : Text)
+                    c == '"' ? Out += "\\\"" : c == '\n' ? Out += "\\n" : Out += c;
+                Out += '"';
+                break;
+            }
+            default: number(Generator.random(4) ? decimal() : std::to_string(Generator.random(100000)));
+        }
+    }
+    Read.add(']');
+    return Out + "]\n";
 }
 
 #if WITH(0)
@@ -400,13 +445,16 @@ namespace lib3
 }
 #endif
 
-#if WITH(4) || WITH(5)
+#if WITH(4) || WITH(5) || WITH(6) || WITH(7)
+#ifdef __SSE2__
+    #define RAPIDJSON_SSE2 /* Option for using the instructions available with all the x86-64 processors */
+#endif
 #include "rapidjson/include/rapidjson/document.h"
 #include "rapidjson/include/rapidjson/memorystream.h"
 #include "rapidjson/include/rapidjson/reader.h"
 #endif
-#if WITH(4)
-namespace lib4
+#if WITH(4) || WITH(5)
+namespace rapidjson_common
 {
     static void level(const rapidjson::Value& Value, sink& Sink, int Depth)
     {
@@ -436,28 +484,40 @@ namespace lib4
             default: Sink.add('n');
         }
     }
+    /* The content is followed by a NUL character, this is the fastest way to provide it */
+    static bool parse(rapidjson::Document& Document, const content& Content, bool In_Place)
+    {
+        return !(In_Place ? Document.ParseInsitu(Content.Data) : Document.Parse(Content.Data)).HasParseError();
+    }
+    template<bool In_Place>
     static bool read(const content& Content, sink& Sink)
     {
         rapidjson::Document Document;
-        if (Document.Parse(Content.Data, Content.Size).HasParseError())
+        if (!parse(Document, Content, In_Place))
             return false;
         level(Document, Sink, 0);
         return true;
     }
+    template<bool In_Place>
     static bool find(const content& Content, sink& Sink)
     {
         rapidjson::Document Document;
-        if (Document.Parse(Content.Data, Content.Size).HasParseError() || !Document.IsObject())
+        if (!parse(Document, Content, In_Place) || !Document.IsObject())
             return false;
         const rapidjson::Value& Value = Document["info"]["title"];
         Sink.add('S', std::string_view(Value.GetString(), Value.GetStringLength()));
         return true;
     }
-    static const library Library = { "RapidJSON, DOM (tree)", read, find };
 }
 #endif
+#if WITH(4)
+namespace lib4 { static const library Library = { "RapidJSON, DOM (tree)", rapidjson_common::read<false>, rapidjson_common::find<false> }; }
+#endif
 #if WITH(5)
-namespace lib5
+namespace lib5 { static const library Library = { "RapidJSON, DOM (tree), in place", rapidjson_common::read<true>, rapidjson_common::find<true> }; }
+#endif
+#if WITH(6) || WITH(7)
+namespace rapidjson_sax_common
 {
     typedef rapidjson::SizeType size;
     struct handler
@@ -506,23 +566,34 @@ namespace lib5
         bool StartArray() { Depth++; return Default(); }
         bool EndArray(size) { Depth--; return Default(); }
     };
-    template<typename Handler>
+    template<bool In_Place, typename Handler>
     static bool parse(const content& Content, Handler& Handler_)
     {
-        rapidjson::MemoryStream Memory(Content.Data, Content.Size);
-        rapidjson::EncodedInputStream<rapidjson::UTF8<>, rapidjson::MemoryStream> Stream(Memory);
         rapidjson::Reader Reader;
+        if (In_Place)
+        {
+            rapidjson::InsituStringStream Stream(Content.Data);
+            return !Reader.Parse<rapidjson::kParseInsituFlag>(Stream, Handler_).IsError();
+        }
+        rapidjson::StringStream Stream(Content.Data);
         return !Reader.Parse(Stream, Handler_).IsError();
     }
-    static bool read(const content& Content, sink& Sink) { handler Handler { Sink }; return parse(Content, Handler); }
-    static bool find(const content& Content, sink& Sink) { find_handler Handler(Sink); parse(Content, Handler); return Handler.Found; }
-    static const library Library = { "RapidJSON, SAX (events)", read, find };
+    template<bool In_Place>
+    static bool read(const content& Content, sink& Sink) { handler Handler { Sink }; return parse<In_Place>(Content, Handler); }
+    template<bool In_Place>
+    static bool find(const content& Content, sink& Sink) { find_handler Handler(Sink); parse<In_Place>(Content, Handler); return Handler.Found; }
 }
 #endif
-
 #if WITH(6)
+namespace lib6 { static const library Library = { "RapidJSON, SAX (events)", rapidjson_sax_common::read<false>, rapidjson_sax_common::find<false> }; }
+#endif
+#if WITH(7)
+namespace lib7 { static const library Library = { "RapidJSON, SAX (events), in place", rapidjson_sax_common::read<true>, rapidjson_sax_common::find<true> }; }
+#endif
+
+#if WITH(8)
 #include "nlohmann/single_include/nlohmann/json.hpp"
-namespace lib6
+namespace lib8
 {
     typedef nlohmann::ordered_json json; /* The other libraries also keep the order of the members */
     static void level(const json& Value, sink& Sink, int Depth)
@@ -572,9 +643,9 @@ namespace lib6
 }
 #endif
 
-#if WITH(7)
+#if WITH(9) || WITH(10)
 #include "yyjson/src/yyjson.h"
-namespace lib7
+namespace yyjson_common
 {
     static void level(yyjson_val* Value, sink& Sink, int Depth)
     {
@@ -609,31 +680,38 @@ namespace lib7
             default: Sink.add('n');
         }
     }
+    template<bool In_Place>
     static bool read(const content& Content, sink& Sink)
     {
-        yyjson_doc* const Document = yyjson_read(Content.Data, Content.Size, 0);
+        yyjson_doc* const Document = yyjson_read_opts(Content.Data, Content.Size, In_Place ? YYJSON_READ_INSITU : 0, NULL, NULL);
         if (!Document)
             return false;
         level(yyjson_doc_get_root(Document), Sink, 0);
         yyjson_doc_free(Document);
         return true;
     }
+    template<bool In_Place>
     static bool find(const content& Content, sink& Sink)
     {
-        yyjson_doc* const Document = yyjson_read(Content.Data, Content.Size, 0);
+        yyjson_doc* const Document = yyjson_read_opts(Content.Data, Content.Size, In_Place ? YYJSON_READ_INSITU : 0, NULL, NULL);
         yyjson_val* const Value = yyjson_obj_get(yyjson_obj_get(yyjson_doc_get_root(Document), "info"), "title");
         if (Value)
             Sink.add('S', std::string_view(yyjson_get_str(Value), yyjson_get_len(Value)));
         yyjson_doc_free(Document);
         return Value != NULL;
     }
-    static const library Library = { "yyjson", read, find };
 }
 #endif
+#if WITH(9)
+namespace lib9 { static const library Library = { "yyjson", yyjson_common::read<false>, yyjson_common::find<false> }; }
+#endif
+#if WITH(10)
+namespace lib10 { static const library Library = { "yyjson, in place", yyjson_common::read<true>, yyjson_common::find<true> }; }
+#endif
 
-#if WITH(8)
+#if WITH(11)
 #include "simdjson/singleheader/simdjson.h"
-namespace lib8
+namespace lib11
 {
     using namespace simdjson;
     static ondemand::parser Parser; /* Kept between the documents, as recommended */
@@ -787,6 +865,15 @@ static const library* const Libraries[] =
 #endif
 #if WITH(8)
     &lib8::Library,
+#endif
+#if WITH(9)
+    &lib9::Library,
+#endif
+#if WITH(10)
+    &lib10::Library,
+#endif
+#if WITH(11)
+    &lib11::Library,
 #endif
     NULL
 };

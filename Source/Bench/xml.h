@@ -5,20 +5,10 @@
 /* Content for the benchmark, and what must be read from it */
 static std::string generate(size_t Size, sink& Read, sink& Find)
 {
-    static const char* const Words[] = { "Notes", "on", "Clocks", "for", "the", "Morning", "Engineer", "caf\xC3\xA9", "of", "Small", "Rivers", "and", "Bridges" };
     std::string Out = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<library>\n  <books>\n";
-    unsigned long long Random = 88172645463325252ULL; /* xorshift64 */
-    const auto random = [&](unsigned Max) { Random ^= Random << 13; Random ^= Random >> 7; Random ^= Random << 17; return (unsigned)(Random % Max); };
-    const auto text = [&](unsigned Count) {
-        std::string Text;
-        for (unsigned i = 0; i < Count; i++)
-        {
-            if (i)
-                Text += random(30) ? " " : random(2) ? " & " : " < ";
-            Text += Words[random(sizeof(Words) / sizeof(*Words))];
-        }
-        return Text;
-    };
+    generator Generator;
+    const auto random = [&](unsigned Max) { return Generator.random(Max); };
+    const auto text = [&](unsigned Count) { return Generator.words(Count, 30, " & ", " < "); };
     const auto element = [&](const char* Indent, const char* Name, const std::string& Text) {
         Read.add('<', Name);
         Read.add('T', Text);
@@ -66,6 +56,58 @@ static std::string generate(size_t Size, sink& Read, sink& Find)
     return Out;
 }
 
+static std::string generate_other(int Kind, size_t Size, sink& Read)
+{
+    std::string Out = "<list>\n";
+    generator Generator;
+    const auto attribute = [&](const char* Name, const std::string& Value) {
+        Read.add('A', Name);
+        Read.add('V', Value);
+        Out += std::string(" ") + Name + "=\"" + Value + '"';
+    };
+    const auto element = [&](const char* Name, const std::string& Text) {
+        Read.add('<', Name);
+        Read.add('T', Text);
+        Read.add('>');
+        Out += std::string("<") + Name + '>';
+        for (char c : Text)
+            c == '&' ? Out += "&amp;" : c == '<' ? Out += "&lt;" : Out += c;
+        Out += std::string("</") + Name + '>';
+    };
+    Read.add('<', "list");
+    for (unsigned Id = 1; Out.size() < Size; Id++)
+    {
+        switch (Kind)
+        {
+            case content_small:
+                Read.add('<', "point");
+                Out += "  <point";
+                attribute("id", std::to_string(Id));
+                attribute("name", Generator.words(1, 1, "", ""));
+                attribute("x", std::to_string(Generator.random(1000)) + ".25");
+                attribute("y", std::to_string(Generator.random(1000)));
+                attribute("visible", Generator.random(2) ? "true" : "false");
+                Read.add('>');
+                Out += "/>";
+                break;
+            case content_long:
+                element("p", Generator.words(50 + Generator.random(200), 100, " & ", " < "));
+                break;
+            default:
+                Read.add('<', "row");
+                Out += "<row>";
+                element("a", std::to_string(Id));
+                element("b", std::to_string(Generator.random(100)));
+                element("c", Generator.words(1, 1, "", ""));
+                Read.add('>');
+                Out += "</row>";
+        }
+        Out += '\n';
+    }
+    Read.add('>');
+    return Out + "</list>\n";
+}
+
 #if WITH(0)
 #include "tfsxml/tfsxml.h"
 namespace lib0
@@ -81,7 +123,6 @@ namespace lib0
         char* const Data = Buffer.reserve(Value.len + 1);
         Sink.add(Type, std::string_view(Data, tfsxml_decode_buffer(Data, Value.len + 1, &Value)));
     }
-#ifdef BEHAVIOR
     /* Any content: each element is entered, its text is used if it has no sub-element */
     static int level(tfsxml_parser& P, sink& Sink, int Depth)
     {
@@ -112,45 +153,6 @@ namespace lib0
             add(Sink, 'T', Text);
         return Result;
     }
-#else
-    /* Either the value or the sub-elements are read, so the names of the elements with sub-elements must be known (same in C++) */
-    static bool is_container(const tfsxml_string& Name)
-    {
-        return tfsxml_equal(Name, "book") || tfsxml_equal(Name, "tags") || tfsxml_equal(Name, "books") || tfsxml_equal(Name, "library") || tfsxml_equal(Name, "info");
-    }
-    static int level(tfsxml_parser& P, sink& Sink, int Depth)
-    {
-        tfsxml_string Element, Name, Value;
-        int Result;
-        while ((Result = tfsxml_next(&P, &Element)) == TFSXML_OK)
-        {
-            if (tfsxml_type(&Element) != TFSXML_ELEMENT)
-                continue;
-            Sink.add('<', std::string_view(Element.buf, Element.len));
-            while ((Result = tfsxml_attr(&P, &Name, &Value)) == TFSXML_OK)
-            {
-                Sink.add('A', std::string_view(Name.buf, Name.len));
-                add(Sink, 'V', Value);
-            }
-            if (Result == TFSXML_MORE)
-                return Result;
-            if (is_container(Element))
-            {
-                if (Depth < Depth_Max && ((Result = tfsxml_enter(&P)) == TFSXML_MORE || (Result == TFSXML_OK && level(P, Sink, Depth + 1) == TFSXML_MORE)))
-                    return TFSXML_MORE;
-            }
-            else if ((Result = tfsxml_value(&P, &Value)) == TFSXML_OK)
-            {
-                if (Value.len)
-                    add(Sink, 'T', Value);
-            }
-            else if (Result == TFSXML_MORE)
-                return Result;
-            Sink.add('>');
-        }
-        return Result;
-    }
-#endif
     static bool read(const content& Content, sink& Sink)
     {
         tfsxml_parser P;
@@ -192,8 +194,9 @@ namespace lib0
 #include "tfsxml/tfsxml.hpp"
 namespace lib1
 {
-    /* Same as in C */
-    static bool is_container(const tfsxml::string& Name) { return Name == "book" || Name == "tags" || Name == "books" || Name == "library" || Name == "info"; }
+    /* The interface provides either the value or the sub-elements, so the names of the elements with sub-elements must be known */
+    static bool is_container(const tfsxml::string& Name) { return Name == "book" || Name == "tags" || Name == "books" || Name == "library" || Name == "info"
+        || Name == "list" || Name == "row"; }
     static void level(const tfsxml::element& Element, sink& Sink, std::string& Decoded, int Depth)
     {
         if (Element.type() != TFSXML_ELEMENT)
@@ -210,8 +213,8 @@ namespace lib1
                 for (const auto& Child : Element)
                     level(Child, Sink, Decoded, Depth + 1);
         }
-        else
-            Sink.add('T', Element.value().view(Decoded));
+        else if (const tfsxml::string Value = Element.value())
+            Sink.add('T', Value.view(Decoded));
         Sink.add('>');
     }
     static bool read(const content& Content, sink& Sink)
@@ -313,9 +316,9 @@ namespace lib3
 }
 #endif
 
-#if WITH(4)
+#if WITH(4) || WITH(5)
 #include "pugixml/src/pugixml.hpp"
-namespace lib4
+namespace pugixml_common
 {
     static void level(const pugi::xml_node& Node, sink& Sink, int Depth)
     {
@@ -337,32 +340,43 @@ namespace lib4
             Sink.add('T', Node.child_value());
         Sink.add('>');
     }
+    static bool load(pugi::xml_document& Document, const content& Content, bool In_Place)
+    {
+        return In_Place ? Document.load_buffer_inplace(Content.Data, Content.Size) : Document.load_buffer(Content.Data, Content.Size);
+    }
+    template<bool In_Place>
     static bool read(const content& Content, sink& Sink)
     {
         pugi::xml_document Document;
-        const bool Result = Document.load_buffer(Content.Data, Content.Size);
+        const bool Result = load(Document, Content, In_Place);
         for (const pugi::xml_node& Child : Document)
             if (Child.type() == pugi::node_element)
                 level(Child, Sink, 0);
         return Result;
     }
+    template<bool In_Place>
     static bool find(const content& Content, sink& Sink)
     {
         pugi::xml_document Document;
-        Document.load_buffer(Content.Data, Content.Size);
+        load(Document, Content, In_Place);
         const pugi::xml_node Node = Document.child("library").child("info").child("title");
         if (!Node)
             return false;
         Sink.add('T', Node.child_value());
         return true;
     }
-    static const library Library = { "pugixml", read, find };
 }
 #endif
-
+#if WITH(4)
+namespace lib4 { static const library Library = { "pugixml", pugixml_common::read<false>, pugixml_common::find<false> }; }
+#endif
 #if WITH(5)
+namespace lib5 { static const library Library = { "pugixml, in place", pugixml_common::read<true>, pugixml_common::find<true> }; }
+#endif
+
+#if WITH(6)
 #include "expat/expat/lib/expat.h"
-namespace lib5
+namespace lib6
 {
     /* Text is provided in several parts */
     struct state
@@ -449,10 +463,10 @@ namespace lib5
 }
 #endif
 
-#if WITH(6)
+#if WITH(7)
 #include <libxml/parser.h>
 #include <libxml/tree.h>
-namespace lib6
+namespace lib7
 {
     static const char* str(const xmlChar* Value) { return Value ? (const char*)Value : ""; }
     /* Without copy in the usual case of a single text */
@@ -565,6 +579,9 @@ static const library* const Libraries[] =
 #endif
 #if WITH(6)
     &lib6::Library,
+#endif
+#if WITH(7)
+    &lib7::Library,
 #endif
     NULL
 };

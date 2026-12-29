@@ -309,6 +309,78 @@ static void test_long_string(void) {
     }
 }
 
+/* Same with names, numbers, and spaces around the colon: result is the same as with all data at once */
+static void test_long_names(void) {
+    static const char* const contents[][3] = {
+        { "{\"",      "a",      "\" : 1,\"b\":2}" },
+        { "{\"",      "\\\"",   "\":1,\"b\":2}" },
+        { "{\"a\"",   " ",      ":1,\"b\":2}" },
+        { "{\"a\": ", " ",      "1,\"b\":2}" },
+        { "{\"a\"",   "\n",     "1,\"b\":2}" }, /* Malformed */
+        { "{\"a\":",  "1",      ",\"b\":2}" },
+        { "[",        "1",      ",2]" }
+    };
+    size_t i;
+    for (i = 0; i < sizeof(contents) / sizeof(contents[0]); i++) {
+        trace t;
+        tfsjson_string strings[2][6];
+        int pass, results[2][6], with_value;
+        trace_init(&t);
+        trace_puts(&t, contents[i][0]);
+        while (t.len < 10000) {
+            trace_puts(&t, contents[i][1]);
+        }
+        trace_puts(&t, contents[i][2]);
+        for (with_value = 0; with_value < 2; with_value++) {
+            memset(strings, 0, sizeof(strings));
+            for (pass = 0; pass < 2; pass++) {
+                int step;
+                CHECK(!tfsjson_init(&p, t.buf, pass ? 1 : (unsigned)t.len, 0) && next_is(NULL, *t.buf == '{' ? TFSJSON_OBJECT : TFSJSON_ARRAY) && !tfsjson_enter(&p));
+                for (step = 0; step < 6; step++) {
+                    for (;;) {
+                        const int is_value = with_value && (step & 1);
+                        const int result = is_value ? tfsjson_value(&p, &strings[pass][step]) : tfsjson_next(&p, &strings[pass][step]);
+                        results[pass][step] = result;
+                        if (result != 1 || p.buf + p.len == t.buf + t.len) {
+                            break;
+                        }
+                        p.len++;
+                    }
+                }
+            }
+            for (pass = 0; pass < 6; pass++) {
+                CHECK(results[0][pass] == results[1][pass]);
+                if (!results[0][pass]) {
+                    CHECK(strings[0][pass].buf == strings[1][pass].buf && strings[0][pass].len == strings[1][pass].len && strings[0][pass].flags == strings[1][pass].flags);
+                }
+            }
+        }
+        trace_free(&t);
+    }
+}
+
+/* After malformed content: functions still return -1 without advancing, tfsjson_leave skips the end of the element */
+static void test_after_malformed(void) {
+    static const char* const contents[] = {
+        "{\"a\":[1},\"b\":2}",
+        "{\"a\":[1,],\"b\":2}",
+        "{\"a\":{1},\"b\":2}",
+        "{\"a\":{\"c\"},\"b\":2}"
+    };
+    size_t i;
+    for (i = 0; i < sizeof(contents) / sizeof(contents[0]); i++) {
+        const char* buf;
+        CHECK(!start(contents[i]) && next_is(NULL, TFSJSON_OBJECT) && !tfsjson_enter(&p));
+        CHECK(!tfsjson_next(&p, &n) && !tfsjson_enter(&p));
+        while (!tfsjson_next(&p, &n)) {
+        }
+        buf = p.buf;
+        CHECK(p.len && tfsjson_next(&p, &n) == -1 && tfsjson_value(&p, &v) == -1 && tfsjson_enter(&p) == -1 && p.buf == buf);
+        CHECK(!tfsjson_leave(&p));
+        CHECK(next_is("b", TFSJSON_NUMBER) && value_is("2", TFSJSON_NUMBER) && tfsjson_next(&p, &n) == -1 && !p.len);
+    }
+}
+
 /* The nesting level is limited, the limit must be reported */
 static void test_depth(void) {
     trace t;
@@ -324,6 +396,33 @@ static void test_depth(void) {
     CHECK(depth == 2047);
     CHECK(!start(t.buf) && !tfsjson_next(&p, &n));
     CHECK(tfsjson_next(&p, &n) == -1);
+
+    /* An element which can not be entered is skipped, if its content is not deeper than the limit */
+    for (depth = 2048; depth <= 4095; depth += 2047) {
+        t.len = 0;
+        for (i = 0; i < depth; i++) {
+            trace_puts(&t, "[");
+        }
+        for (i = 0; i < depth - 1; i++) {
+            trace_puts(&t, "]");
+        }
+        trace_puts(&t, ",2]");
+        CHECK(!start(t.buf));
+        for (i = 0; i < 2047; i++) {
+            CHECK(!tfsjson_next(&p, &n) && !tfsjson_enter(&p));
+        }
+        CHECK(next_is(NULL, TFSJSON_ARRAY));
+        CHECK(tfsjson_enter(&p) == -1);
+        for (i = 0; i < (depth == 2048 ? 2046 : 5000); i++) {
+            CHECK(tfsjson_next(&p, &n) == -1);
+        }
+        if (depth == 2048) {
+            CHECK(next_is(NULL, TFSJSON_NUMBER) && value_is("2", TFSJSON_NUMBER) && tfsjson_next(&p, &n) == -1 && !p.len);
+        }
+        else {
+            CHECK(p.len);
+        }
+    }
     trace_free(&t);
 }
 
@@ -335,6 +434,8 @@ int test_json_api(void) {
     test_sequences();
     test_types();
     test_long_string();
+    test_long_names();
+    test_after_malformed();
     test_depth();
     return failures;
 }

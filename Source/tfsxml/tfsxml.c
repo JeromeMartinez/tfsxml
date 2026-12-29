@@ -40,8 +40,8 @@ SOFTWARE.
  * bit 1: the last element has a content which is not yet entered nor skipped
  * bit 2: the skip of content to do or to resume is the one of tfsxml_leave (else it is the one of the last element)
  * bits 3-7: count of entered elements, the maximum value means unknown (too many elements entered)
- * bits 8-11: what is in progress (enum tfsxml_state)
- * bits 12+: count of levels of a skip of content to do or to resume,
+ * bits 8-12: what is in progress (enum tfsxml_state)
+ * bits 13+: count of levels of a skip of content to do or to resume,
  *           or position to resume from (count of blocks of TFSXML_BLOCK bytes after priv->buf) if the state is a "resume" one
  */
 #define TFSXML_HEADER    1u
@@ -50,11 +50,11 @@ SOFTWARE.
 #define TFSXML_DEPTH_ONE 8u
 #define TFSXML_DEPTH_MAX 0xF8u
 #define TFSXML_STATE     8
-#define TFSXML_STATE_MAX 0xF00u
-#define TFSXML_LEVEL     12
-#define TFSXML_LEVEL_MAX 0xFFFFFu
+#define TFSXML_STATE_MAX 0x1F00u
+#define TFSXML_LEVEL     13
+#define TFSXML_LEVEL_MAX 0x7FFFFu
 #ifndef TFSXML_BLOCK
-    #define TFSXML_BLOCK 4096u /* At least 4096 for supporting all lengths */
+    #define TFSXML_BLOCK 4096u /* Items longer than TFSXML_LEVEL_MAX blocks (2 GiB) are resumed from this limit */
 #endif
 
 enum tfsxml_state {
@@ -65,19 +65,31 @@ enum tfsxml_state {
     tfsxml_state_cdata,
     tfsxml_state_pi,
     tfsxml_state_markup,            /* other markup ended by ">", if it is an end tag it is already removed from the count of levels */
+    tfsxml_state_word,              /* element name, or attribute value without quotes */
+    tfsxml_state_equal,             /* between "=" and the attribute value */
     tfsxml_state_quote,             /* attribute value between " */
     tfsxml_state_apos,              /* attribute value between ' */
-    tfsxml_state_header,            /* between 2 attributes */
+    tfsxml_state_header,            /* other places in the header, attribute names included */
 
     /* Item returned to the caller, so nothing is consumed: resume of the search of its end */
     tfsxml_state_resume_text,       /* tfsxml_text, tfsxml_value */
     tfsxml_state_resume_cdata,      /* same, in a CDATA section */
-    tfsxml_state_resume_markup,     /* tfsxml_next (comment...), tfsxml_attr (attribute value) */
+    tfsxml_state_resume_markup,     /* tfsxml_next (element name, comment...) */
+    tfsxml_state_resume_doctype,    /* tfsxml_next, in a DOCTYPE before its internal subset */
+    tfsxml_state_resume_doctype_quote,
+    tfsxml_state_resume_doctype_apos,
+    tfsxml_state_resume_doctype_end, /* same, after its internal subset */
     tfsxml_state_resume_subset,     /* tfsxml_next, in the internal subset of a DOCTYPE */
     tfsxml_state_resume_subset_quote,
     tfsxml_state_resume_subset_apos,
     tfsxml_state_resume_subset_comment,
-    tfsxml_state_resume_subset_pi
+    tfsxml_state_resume_subset_pi,
+    tfsxml_state_resume_attr_name,  /* tfsxml_attr */
+    tfsxml_state_resume_attr_space, /* same, after the name */
+    tfsxml_state_resume_attr_equal, /* same, after "=" */
+    tfsxml_state_resume_attr_word,  /* same, in a value without quotes */
+    tfsxml_state_resume_attr_quote,
+    tfsxml_state_resume_attr_apos
 };
 
 /*
@@ -217,7 +229,10 @@ typedef struct tfsxml_mark {
 
 /* [p, end] is checked: the last block boundary in it (if any) can be used for resuming with this state */
 static void tfsxml_mark_set(tfsxml_mark* mark, const char* p, const char* end, int state) {
-    const unsigned block = (unsigned)(end - mark->begin) / TFSXML_BLOCK;
+    unsigned block = (unsigned)(end - mark->begin) / TFSXML_BLOCK;
+    if (block > TFSXML_LEVEL_MAX) {
+        block = TFSXML_LEVEL_MAX;
+    }
     if (end >= p && block && block * TFSXML_BLOCK >= (unsigned)(p - mark->begin)) {
         mark->block = block;
         mark->state = state;
@@ -228,29 +243,38 @@ static void tfsxml_mark_set(tfsxml_mark* mark, const char* p, const char* end, i
  * Quoted strings, and the internal subset with its comments and processing instructions, may contain ">" */
 static const char* tfsxml_doctype_end(const char* p, const char* end, tfsxml_mark* mark, int state) {
     const char* q;
-    if (state == tfsxml_state_none) {
-        for (;; p++) {
-            if (p == end) {
-                return NULL;
-            }
-            if (*p == '>') {
-                return p + 1;
-            }
-            if (*p == '[') {
-                p++;
-                state = tfsxml_state_resume_subset;
-                break;
-            }
-            if (*p == '"' || *p == '\'') {
-                p = tfsxml_find_cold(p + 1, end, *p);
-                if (!p) {
-                    return NULL;
-                }
-            }
-        }
-    }
     for (;;) {
         switch (state) {
+            case tfsxml_state_resume_doctype:
+                q = p;
+                while (p < end && *p != '>' && *p != '[' && *p != '"' && *p != '\'') {
+                    p++;
+                }
+                tfsxml_mark_set(mark, q, p, state);
+                if (p == end) {
+                    return NULL;
+                }
+                switch (*p++) {
+                    case '>': return p;
+                    case '[': state = tfsxml_state_resume_subset; break;
+                    case '"': state = tfsxml_state_resume_doctype_quote; break;
+                    default:  state = tfsxml_state_resume_doctype_apos;
+                }
+                continue;
+            case tfsxml_state_resume_doctype_quote:
+            case tfsxml_state_resume_doctype_apos:
+                q = tfsxml_find_cold(p, end, state == tfsxml_state_resume_doctype_quote ? '"' : '\'');
+                tfsxml_mark_set(mark, p, q ? q : end, state);
+                if (!q) {
+                    return NULL;
+                }
+                p = q + 1;
+                state = tfsxml_state_resume_doctype;
+                continue;
+            case tfsxml_state_resume_doctype_end:
+                q = tfsxml_find_cold(p, end, '>');
+                tfsxml_mark_set(mark, p, q ? q : end, state);
+                return q ? q + 1 : NULL;
             case tfsxml_state_resume_subset_quote:
             case tfsxml_state_resume_subset_apos:
                 q = tfsxml_find_cold(p, end, state == tfsxml_state_resume_subset_quote ? '"' : '\'');
@@ -279,8 +303,9 @@ static const char* tfsxml_doctype_end(const char* p, const char* end, tfsxml_mar
                     return NULL;
                 }
                 if (*p == ']') {
-                    q = tfsxml_find_cold(p + 1, end, '>');
-                    return q ? q + 1 : NULL;
+                    p++;
+                    state = tfsxml_state_resume_doctype_end;
+                    continue;
                 }
                 if (*p != '<') {
                     state = *p == '"' ? tfsxml_state_resume_subset_quote : tfsxml_state_resume_subset_apos;
@@ -323,7 +348,7 @@ static TFSXML_NOINLINE const char* tfsxml_doctype_end_whole(const char* p, const
     tfsxml_mark mark;
     mark.begin = p;
     mark.block = 0;
-    return tfsxml_doctype_end(p + 9, end, &mark, tfsxml_state_none);
+    return tfsxml_doctype_end(p + 9, end, &mark, tfsxml_state_resume_doctype);
 }
 
 /* End of markup which is not an element (after ">"), NULL if not found */
@@ -350,11 +375,11 @@ static TFSXML_NOINLINE const char* tfsxml_markup_end_resume(const char* p, const
         mark->block = 0;
     }
     if (type == tfsxml_declaration && tfsxml_is_doctype(p, end)) {
-        if (mark->block && mark->state >= tfsxml_state_resume_subset) {
+        if (mark->block && mark->state >= tfsxml_state_resume_doctype) {
             return tfsxml_doctype_end(p + mark->block * TFSXML_BLOCK, end, mark, mark->state);
         }
         mark->block = 0;
-        return tfsxml_doctype_end(p + 9, end, mark, tfsxml_state_none);
+        return tfsxml_doctype_end(p + 9, end, mark, tfsxml_state_resume_doctype);
     }
     p += type == tfsxml_cdata ? 9 : (type == tfsxml_comment ? 4 : 2);
     if (mark->block && begin + mark->block * TFSXML_BLOCK > p) {
@@ -428,8 +453,7 @@ static void tfsxml_depth_decrease(tfsxml_string* priv) {
 
 /* Next attribute in an element header
  * TFSXML_OPEN in flags is unset when "/" is found, value flags are set only if decode is not 0
- * return 0 if an attribute is found, -1 at the end of the header, 1 if more data is needed (pp and flags not modified,
- * v->buf is the start of the value if its closing quote is missing, else NULL) */
+ * return 0 if an attribute is found, -1 at the end of the header, 1 if more data is needed (pp and flags not modified) */
 static int tfsxml_header_next(const char** pp, const char* end, unsigned* flags, tfsxml_string* n, tfsxml_string* v, int decode) {
     const char* p = *pp;
     unsigned f = *flags;
@@ -505,38 +529,61 @@ static int tfsxml_header_next(const char** pp, const char* end, unsigned* flags,
         *flags = f;
         return 0;
     }
-    v->buf = NULL;
     return 1;
 }
 
 /* Resume of the skip of attributes until the end of the header (state is then none) or of the data (state is what must be resumed)
+ * All the available data is consumed, TFSXML_OPEN in flags is unset when "/" is found
  * return 0 when done, 1 if more data is needed */
 static TFSXML_NOINLINE int tfsxml_skip_header(const char** pp, const char* end, unsigned* flags, int* state) {
     const char* p = *pp;
-    tfsxml_string n, v;
-    int result;
-    if (*state == tfsxml_state_quote || *state == tfsxml_state_apos) {
-        p = tfsxml_find_cold(p, end, *state == tfsxml_state_quote ? '"' : '\'');
-        if (!p) {
-            *pp = end;
-            return 1;
+    int s = *state;
+    while (p < end) {
+        const char c = *p;
+        switch (s) {
+            case tfsxml_state_word:
+                p = tfsxml_find_name_end(p, end);
+                if (p < end) {
+                    s = tfsxml_state_header;
+                }
+                continue;
+            case tfsxml_state_equal:
+                if (c == '"' || c == '\'') {
+                    s = c == '"' ? tfsxml_state_quote : tfsxml_state_apos;
+                }
+                else if (!tfsxml_is_space(c)) {
+                    s = tfsxml_state_word;
+                    continue;
+                }
+                break;
+            case tfsxml_state_quote:
+            case tfsxml_state_apos:
+                p = tfsxml_find_cold(p, end, s == tfsxml_state_quote ? '"' : '\'');
+                if (!p) {
+                    p = end;
+                    continue;
+                }
+                s = tfsxml_state_header;
+                break;
+            default:
+                s = tfsxml_state_header;
+                if (c == '>') {
+                    *pp = p + 1;
+                    *state = tfsxml_state_none;
+                    return 0;
+                }
+                if (c == '/') {
+                    *flags &= ~TFSXML_OPEN;
+                }
+                else if (c == '=' && (*flags & TFSXML_OPEN)) {
+                    s = tfsxml_state_equal;
+                }
         }
         p++;
     }
-    do {
-        result = tfsxml_header_next(&p, end, flags, &n, &v, 0);
-    } while (!result);
-    *state = tfsxml_state_none;
-    if (result > 0) {
-        *state = tfsxml_state_header;
-        if (v.buf) {
-            /* In a value */
-            *state = v.buf[-1] == '"' ? tfsxml_state_quote : tfsxml_state_apos;
-            p = end;
-        }
-    }
     *pp = p;
-    return result > 0;
+    *state = s ? s : (int)tfsxml_state_header;
+    return 1;
 }
 
 static TFSXML_NOINLINE int tfsxml_leave_header_resume(tfsxml_string* priv) {
@@ -579,10 +626,15 @@ static int tfsxml_leave_header(tfsxml_string* priv) {
 static TFSXML_NOINLINE int tfsxml_skip_item(const char** pp, const char* end, int* state, unsigned* level) {
     const char* p = *pp;
     const char* q;
-    if (*state >= tfsxml_state_quote) {
+    if (*state >= tfsxml_state_word) {
         unsigned flags = TFSXML_OPEN;
         const int result = tfsxml_skip_header(pp, end, &flags, state);
-        if (!result && (flags & TFSXML_OPEN)) {
+        if (!(flags & TFSXML_OPEN)) {
+            if (result) {
+                *state = tfsxml_state_markup; /* Empty element, only ">" is expected */
+            }
+        }
+        else if (!result) {
             (*level)++;
         }
         return result;
@@ -594,7 +646,10 @@ static TFSXML_NOINLINE int tfsxml_skip_item(const char** pp, const char* end, in
         default:                   q = tfsxml_find_end_cold(p, end, '?', 1);
     }
     if (!q) {
-        if (end - p > 2) {
+        if (*state == tfsxml_state_markup) {
+            *pp = end;
+        }
+        else if (end - p > 2) {
             *pp = end - 2; /* The last bytes may be the start of the end */
         }
         return 1;
@@ -609,11 +664,8 @@ static TFSXML_NOINLINE void tfsxml_skip_item_start(const char** pp, const char* 
     const char* p = *pp;
     switch (type) {
         case tfsxml_element:
-            p = tfsxml_find_name_end(p + 1, end);
-            if (p == end) {
-                return;
-            }
-            *state = tfsxml_state_header;
+            p++;
+            *state = tfsxml_state_word;
             break;
         case tfsxml_cdata:   p += 9; *state = tfsxml_state_cdata; break;
         case tfsxml_comment: p += 4; *state = tfsxml_state_comment; break;
@@ -846,7 +898,7 @@ static int tfsxml_skip_previous(tfsxml_string* priv) {
     return 0;
 }
 
-/* Item other than an element at priv->buf, not complete at the previous call or in the current buffer
+/* Item at priv->buf, not complete at the previous call or in the current buffer
  * return the result of tfsxml_next, or 2 if there is no such item or if it is ignored */
 static TFSXML_NOINLINE int tfsxml_next_resume(tfsxml_string* priv, tfsxml_string* n) {
     const char* p = priv->buf;
@@ -860,8 +912,23 @@ static TFSXML_NOINLINE int tfsxml_next_resume(tfsxml_string* priv, tfsxml_string
         return 2; /* A skip is in progress */
     }
     type = tfsxml_markup_type(p, end);
-    if (type == tfsxml_incomplete || type == tfsxml_element) {
+    if (type == tfsxml_incomplete) {
         return 2;
+    }
+    if (type == tfsxml_element) {
+        const char* resumed = p + mark.block * TFSXML_BLOCK;
+        q = tfsxml_find_name_end(mark.block ? resumed : p + 1, end);
+        if (q == end) {
+            tfsxml_mark_set(&mark, p + 1, end, tfsxml_state_resume_markup);
+            tfsxml_mark_save(priv, &mark);
+            return 1;
+        }
+        n->buf = p + 1;
+        n->len = (unsigned)(q - n->buf);
+        n->flags = 0;
+        tfsxml_move(priv, q);
+        priv->flags |= TFSXML_HEADER | TFSXML_OPEN;
+        return 0;
     }
     q = tfsxml_markup_end_resume(p, end, type, &mark);
     if (!q) {
@@ -913,7 +980,11 @@ int tfsxml_next(tfsxml_string* priv, tfsxml_string* n) {
         if (type == tfsxml_element) {
             q = tfsxml_find_name_end(p + 1, end);
             if (q == end) {
-                break;
+                tfsxml_move(priv, p);
+                if (priv->len >= TFSXML_BLOCK) {
+                    tfsxml_next_resume(priv, n);
+                }
+                return 1;
             }
             n->buf = p + 1;
             n->len = (unsigned)(q - n->buf);
@@ -989,7 +1060,61 @@ int tfsxml_text(tfsxml_string* priv, tfsxml_string* v) {
     return 0;
 }
 
-/* Attribute value not complete at the previous call or in the current buffer */
+/* Return 1 if the attribute is complete, else 0 with the position to resume from. p is its start, or the position to resume from
+ * An attribute is complete in the same cases as in tfsxml_header_next */
+static int tfsxml_attr_is_complete(const char* p, const char* end, tfsxml_mark* mark, int state) {
+    for (;;) {
+        const char* q = p;
+        switch (state) {
+            case tfsxml_state_resume_attr_name:
+                while (p < end && !tfsxml_is_attr_name_end(*p)) {
+                    p++;
+                }
+                break;
+            case tfsxml_state_resume_attr_space:
+            case tfsxml_state_resume_attr_equal:
+                while (p < end && tfsxml_is_space(*p)) {
+                    p++;
+                }
+                break;
+            case tfsxml_state_resume_attr_word:
+                p = tfsxml_find_name_end(p, end);
+                break;
+            default:
+                p = tfsxml_find_cold(p, end, state == tfsxml_state_resume_attr_quote ? '"' : '\'');
+                if (!p) {
+                    p = end;
+                }
+        }
+        tfsxml_mark_set(mark, q, p, state);
+        if (p == end) {
+            return 0;
+        }
+        switch (state) {
+            case tfsxml_state_resume_attr_name:
+                state = tfsxml_state_resume_attr_space;
+                break;
+            case tfsxml_state_resume_attr_space:
+                if (*p != '=') {
+                    return 1; /* No value */
+                }
+                p++;
+                state = tfsxml_state_resume_attr_equal;
+                break;
+            case tfsxml_state_resume_attr_equal:
+                state = tfsxml_state_resume_attr_word;
+                if (*p == '"' || *p == '\'') {
+                    state = *p == '"' ? tfsxml_state_resume_attr_quote : tfsxml_state_resume_attr_apos;
+                    p++;
+                }
+                break;
+            default:
+                return 1;
+        }
+    }
+}
+
+/* Attribute not complete at the previous call or in the current buffer */
 static TFSXML_NOINLINE int tfsxml_attr_resume(tfsxml_string* priv, tfsxml_string* n, tfsxml_string* v) {
     const char* p = priv->buf;
     const char* end = p + priv->len;
@@ -997,38 +1122,41 @@ static TFSXML_NOINLINE int tfsxml_attr_resume(tfsxml_string* priv, tfsxml_string
     int result;
     tfsxml_mark mark;
 
-    tfsxml_mark_get(priv, &mark, tfsxml_state_resume_markup, tfsxml_state_resume_markup, priv->flags & (TFSXML_HEADER | TFSXML_OPEN));
+    tfsxml_mark_get(priv, &mark, tfsxml_state_resume_attr_name, tfsxml_state_resume_attr_apos, priv->flags & (TFSXML_HEADER | TFSXML_OPEN));
     if (priv->flags & TFSXML_STATE_MAX) {
         return tfsxml_leave_header(priv) ? 1 : -1; /* The skip of the attributes is already started */
     }
-    if (mark.block) {
-        /* The closing quote is not before the position to resume from */
-        const char* resumed = p + mark.block * TFSXML_BLOCK;
-        const char* q = tfsxml_find_cold(p, resumed, '=');
-        while (q && ++q < resumed && tfsxml_is_space(*q)) {
+    flags = priv->flags;
+    if (!mark.block) {
+        /* What is before the attribute is consumed */
+        while (p < end && *p != '>' && (*p == '/' || tfsxml_is_space(*p) || !(flags & TFSXML_OPEN))) {
+            if (*p == '/') {
+                flags &= ~TFSXML_OPEN;
+            }
+            p++;
         }
-        if (q && q < resumed && (*q == '"' || *q == '\'') && !tfsxml_find_cold(resumed, end, *q)) {
-            tfsxml_mark_set(&mark, q + 1, end, tfsxml_state_resume_markup);
-            tfsxml_mark_save(priv, &mark);
+        tfsxml_move(priv, p);
+        priv->flags = flags;
+        if (p == end) {
             return 1;
         }
+        mark.begin = p;
+        mark.state = tfsxml_state_resume_attr_name;
     }
-    flags = priv->flags;
+    if (*p != '>' && !tfsxml_attr_is_complete(p + mark.block * TFSXML_BLOCK, end, &mark, mark.state)) {
+        tfsxml_mark_save(priv, &mark);
+        return 1;
+    }
     v->flags = 0;
     result = tfsxml_header_next(&p, end, &flags, n, v, 1);
     if (result <= 0) {
         tfsxml_move(priv, p);
         priv->flags = result ? (flags & ~TFSXML_HEADER) : flags;
     }
-    else if (v->buf) {
-        mark.block = 0;
-        tfsxml_mark_set(&mark, v->buf, end, tfsxml_state_resume_markup);
-        tfsxml_mark_save(priv, &mark);
-    }
     return result;
 }
 
-/* Save the position to resume from */
+/* Consume what is before the attribute, and save the position to resume from */
 static TFSXML_NOINLINE int tfsxml_attr_incomplete(tfsxml_string* priv) {
     tfsxml_string n, v;
     return tfsxml_attr_resume(priv, &n, &v);
@@ -1049,7 +1177,7 @@ int tfsxml_attr(tfsxml_string* priv, tfsxml_string* n, tfsxml_string* v) {
         tfsxml_move(priv, p);
         priv->flags = result ? (flags & ~TFSXML_HEADER) : flags;
     }
-    else if (priv->len >= TFSXML_BLOCK) {
+    else {
         return tfsxml_attr_incomplete(priv);
     }
     return result;

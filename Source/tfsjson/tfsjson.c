@@ -39,7 +39,8 @@ SOFTWARE.
  *        the highest set bit is not a type but the end of the list (types of the other ones are forgotten)
  * 21-31: count of entered elements
  *
- * If bits 0 and 1 are both set, tfsjson_value needs more data for a string: bits 2-14 are the length already checked
+ * If bits 0 and 1 are both set, more data is needed for a long item (not consumed): bits 2-14 are the length already checked
+ * and what is at this position (enum resume_kind)
  */
 #define FLAG_IS_PENDING     (1U << 0)
 #define FLAG_NEED_COMMA     (1U << 1)
@@ -56,10 +57,32 @@ SOFTWARE.
 #define IS_SKIPPING (FLAG_IS_IN_STRING | SKIP_MASK)
 #define IS_RESUMING (FLAG_IS_PENDING | FLAG_NEED_COMMA)
 
-/* Length already checked: 8 bits (highest bit always set) and a shift, rounded down (less than 1% is checked again) */
-#define CHECKED_VALUE       (1U << 2)
-#define CHECKED_SHIFT       (1U << 10)
-#define CHECKED_MASK        (0x1FFFU << 2)
+#define CHECKED_OFFSET      2
+#define CHECKED_MASK        (0x1FFFU << CHECKED_OFFSET)
+
+/* Items with a length lower than 1 << TFSJSON_RESUME_LOG are parsed again from their start */
+#ifndef TFSJSON_RESUME_LOG
+    #define TFSJSON_RESUME_LOG 12
+#endif
+#define CHECKED_LOGS 20
+
+/* What is at the position to resume from */
+enum resume_kind {
+    resume_value,  /* tfsjson_value: string or number */
+    resume_name,   /* tfsjson_next: name */
+    resume_before, /* tfsjson_next: spaces before the colon */
+    resume_after,  /* tfsjson_next: spaces after the colon */
+    resume_none
+};
+
+/* Functions used only when data is missing must not slow down the other ones */
+#if defined(__GNUC__)
+    #define NOINLINE __attribute__((noinline, cold))
+#elif defined(_MSC_VER)
+    #define NOINLINE __declspec(noinline)
+#else
+    #define NOINLINE
+#endif
 
 /*
  * name / value flags :
@@ -145,15 +168,97 @@ static const char* find_quote(const char* begin, const char* p, const char* end)
     }
 }
 
-/* Forget the length already checked by tfsjson_value (other function called, or value resumed), return it */
-static unsigned resume(tfsjson_string* priv) {
-    unsigned checked;
-    if ((priv->flags & IS_RESUMING) != IS_RESUMING) {
-        return 0;
+/* The item at priv->buf is checked from start to length, more data is needed
+ * The length is stored as a power of 2 and the bits following the highest one (7 bits for a value, 6 bits for a name), rounded down:
+ * less than 1% (2% for a name) is checked again. No change if start is after the rounded length (previous position is kept) */
+static NOINLINE void suspend(tfsjson_string* priv, unsigned start, unsigned length, int kind) {
+    const unsigned bits = kind == resume_value ? 7 : 6;
+    unsigned log = 0, code;
+    while (log < 31 && length >> (log + 1)) {
+        log++;
     }
-    checked = ((priv->flags & CHECKED_MASK) % CHECKED_SHIFT / CHECKED_VALUE) << ((priv->flags & CHECKED_MASK) / CHECKED_SHIFT);
+    if (log < TFSJSON_RESUME_LOG) {
+        return;
+    }
+    if (log >= TFSJSON_RESUME_LOG + CHECKED_LOGS) {
+        log = TFSJSON_RESUME_LOG + CHECKED_LOGS - 1;
+        length = (1U << log) - 1 + (1U << log);
+    }
+    if (log > bits) {
+        length = length >> (log - bits) << (log - bits);
+    }
+    if (length < start) {
+        return;
+    }
+    code = log > bits ? length >> (log - bits) : length << (bits - log);
+    code = ((log - TFSJSON_RESUME_LOG) << bits) + (code & ((1U << bits) - 1));
+    if (kind != resume_value) {
+        code += 4096 + (((unsigned)(kind - resume_name) * CHECKED_LOGS) << bits);
+    }
+    priv->flags &= ~CHECKED_MASK;
+    priv->flags |= IS_RESUMING | (code << CHECKED_OFFSET);
+}
+
+/* Forget the position to resume from (it must be stored again if needed), return it. Flags are the ones before suspend() */
+static NOINLINE unsigned resume_suspended(tfsjson_string* priv, int* kind) {
+    unsigned code = (priv->flags & CHECKED_MASK) >> CHECKED_OFFSET;
+    unsigned bits = 7, log, length;
+    *kind = resume_value;
     priv->flags &= ~(CHECKED_MASK | FLAG_NEED_COMMA);
-    return checked <= priv->len ? checked : 0;
+    if (code >= 4096) {
+        bits = 6;
+        code -= 4096;
+        *kind = resume_name + (int)(code / ((unsigned)CHECKED_LOGS << bits));
+        code %= (unsigned)CHECKED_LOGS << bits;
+        priv->flags &= ~FLAG_IS_PENDING;
+    }
+    log = (code >> bits) + TFSJSON_RESUME_LOG;
+    length = (code & ((1U << bits) - 1)) | (1U << bits);
+    length = log > bits ? length << (log - bits) : length >> (bits - log);
+    return length <= priv->len ? length : 0;
+}
+
+static unsigned resume(tfsjson_string* priv, int* kind) {
+    *kind = resume_none;
+    return (priv->flags & IS_RESUMING) == IS_RESUMING ? resume_suspended(priv, kind) : 0;
+}
+
+/* Check if the name at priv->buf, its colon and the first character of the value are available, starting at length (0 if not yet checked)
+ * return 0 if they are, or if it is malformed or not a name, 1 if more data is needed */
+static NOINLINE int check_name(tfsjson_string* priv, unsigned length, int kind) {
+    const char* begin = priv->buf;
+    const char* end = begin + priv->len;
+    const char* p = begin + length;
+    const char* q;
+    if (!length) {
+        p++;
+        kind = resume_name;
+    }
+    if (kind == resume_name) {
+        q = find_quote(begin + 1, p, end);
+        suspend(priv, (unsigned)(p - begin), (unsigned)((q ? q : end) - begin), resume_name);
+        if (!q) {
+            return 1;
+        }
+        p = q + 1;
+        kind = resume_before;
+    }
+    for (;;) {
+        q = p;
+        while (p < end && (*p == ' ' || *p == '\n' || *p == '\r' || *p == '\t')) {
+            p++;
+        }
+        suspend(priv, (unsigned)(q - begin), (unsigned)(p - begin), kind);
+        if (p == end) {
+            return 1;
+        }
+        if (kind == resume_after || *p != ':') {
+            resume(priv, &kind);
+            return 0;
+        }
+        p++;
+        kind = resume_after;
+    }
 }
 
 /* Get a string, must be at the opening quote. checked is the length already checked, 0 if none */
@@ -185,8 +290,8 @@ static int get_string(tfsjson_string* priv, tfsjson_string* v, unsigned checked)
     return 0;
 }
 
-/* Get a number, a boolean or null */
-static int get_literal(tfsjson_string* priv, tfsjson_string* v) {
+/* Get a number, a boolean or null. checked is the length of a number already checked, 0 if none */
+static int get_literal(tfsjson_string* priv, tfsjson_string* v, unsigned checked) {
     const char* expected = NULL;
 
     v->buf = priv->buf;
@@ -211,6 +316,7 @@ static int get_literal(tfsjson_string* priv, tfsjson_string* v) {
         }
     }
     else {
+        move(priv, priv->buf + checked);
         while (priv->len
             && ((*priv->buf >= '0' && *priv->buf <= '9')
                 || *priv->buf == '-' || *priv->buf == '+' || *priv->buf == '.'
@@ -301,7 +407,13 @@ static int skip_value(tfsjson_string* priv) {
             }
             default: {
                 tfsjson_string v;
-                return tfsjson_value(priv, &v);
+                int kind;
+                result = tfsjson_value(priv, &v);
+                resume(priv, &kind);
+                if (result > 0 && *priv->buf != 't' && *priv->buf != 'f' && *priv->buf != 'n') {
+                    move(priv, priv->buf + priv->len - 1); /* Number, only its last character is kept */
+                }
+                return result;
             }
         }
     }
@@ -396,9 +508,13 @@ int tfsjson_init(tfsjson_string* priv, const void* buf, unsigned len, unsigned v
 int tfsjson_next(tfsjson_string* priv, tfsjson_string* n) {
     tfsjson_string priv_bak;
     tfsjson_type_t type;
-    unsigned types;
+    unsigned types, checked;
+    int kind;
 
-    resume(priv);
+    checked = resume(priv, &kind);
+    if (checked && kind != resume_value && check_name(priv, checked, kind)) {
+        return 1;
+    }
 
     /* Skipping previous element, or finishing to leave the upper one, if needed */
     if (priv->flags & (FLAG_IS_PENDING | IS_SKIPPING)) {
@@ -474,8 +590,14 @@ int tfsjson_next(tfsjson_string* priv, tfsjson_string* n) {
         }
         if (result) {
             *priv = priv_bak;
-            if (result > 0 || is_object) {
-                return result; /* Need of more data, or malformed */
+            if (result > 0) {
+                if (priv->len >> TFSJSON_RESUME_LOG) {
+                    check_name(priv, 0, resume_name);
+                }
+                return 1;
+            }
+            if (is_object) {
+                return -1; /* Malformed */
             }
             n->buf = NULL;
             n->len = 0;
@@ -500,7 +622,8 @@ int tfsjson_next(tfsjson_string* priv, tfsjson_string* n) {
 }
 
 int tfsjson_value(tfsjson_string* priv, tfsjson_string* v) {
-    const unsigned checked = resume(priv);
+    int kind;
+    const unsigned checked = resume(priv, &kind);
     const tfsjson_string priv_bak = *priv;
     tfsjson_type_t type;
     int result;
@@ -519,22 +642,20 @@ int tfsjson_value(tfsjson_string* priv, tfsjson_string* v) {
         case TFSJSON_STRING: {
             result = get_string(priv, v, checked);
             if (result) {
-                unsigned length = priv->len, shift = 0;
-                while (length >= CHECKED_SHIFT / CHECKED_VALUE) {
-                    length >>= 1;
-                    shift++;
-                }
-                priv->flags |= FLAG_NEED_COMMA | (length * CHECKED_VALUE) | (shift * CHECKED_SHIFT);
+                suspend(priv, 1, priv->len, resume_value);
                 return 1;
             }
             break;
         }
         default: {
-            result = get_literal(priv, v);
+            result = get_literal(priv, v, checked);
         }
     }
     if (result) {
         *priv = priv_bak;
+        if (result > 0 && type != TFSJSON_BOOLEAN && type != TFSJSON_NULL) {
+            suspend(priv, 1, priv->len, resume_value);
+        }
         return result;
     }
 
@@ -546,8 +667,9 @@ int tfsjson_value(tfsjson_string* priv, tfsjson_string* v) {
 
 int tfsjson_enter(tfsjson_string* priv) {
     unsigned types;
+    int kind;
 
-    resume(priv);
+    resume(priv, &kind);
 
     /* Previous element must not be consumed, even partially */
     if (!(priv->flags & FLAG_IS_PENDING) || (priv->flags & IS_SKIPPING)) {
@@ -574,9 +696,9 @@ int tfsjson_enter(tfsjson_string* priv) {
 }
 
 int tfsjson_leave(tfsjson_string* priv) {
-    int result;
+    int result, kind;
 
-    resume(priv);
+    resume(priv, &kind);
 
     if (!(priv->flags & DEPTH_MASK)) {
         return -1; /* No entered element */

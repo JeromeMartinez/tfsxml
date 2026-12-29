@@ -97,9 +97,7 @@ considered as 5 ms, and the lowest of up to 5 measures is used, so the result
 does not depend on the speed or the load of the machine. A long item (text,
 attribute value, comment...) is returned in a single buffer, but the search of
 its end is resumed near the end of the previous buffer (4 KiB blocks with
-tfsxml, less than 1% of the length checked again with tfsjson). Only long names,
-long numbers and long whitespaces in markup are parsed again from their start
-after each new chunk, they are not tested with data in chunks.
+tfsxml, less than 1% of the length checked again with tfsjson, 2% for a name).
 `RegressionTest_TinyXml2` does the same check with the compatibility layer.
 
 It is run with the unit tests, `--no-time` disables it. When a pattern could
@@ -125,8 +123,8 @@ have a non linear time, add it in `time_patterns`.
 `Source/Fuzz/Fuzz_Json.dict`, seed corpus in `Json`) does the same with tfsjson,
 without reference implementation.
 
-The fuzzers are built with blocks of 4 bytes instead of 4 KiB (`TFSXML_BLOCK`),
-so the resume of long items is also tested with small contents.
+The fuzzers are built with blocks of 4 bytes instead of 4 KiB (`TFSXML_BLOCK`,
+`TFSJSON_RESUME_LOG`), so the resume of long items is also tested with small contents.
 
 The seed corpus is the test files, with the dictionary `Source/Fuzz/Fuzz.dict`.
 The first directory given to the fuzzer receives the new inputs (libFuzzer

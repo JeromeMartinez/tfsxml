@@ -67,7 +67,7 @@ typedef struct time_pattern {
     const char* middle;
     const char* repeated_after; /* same count as repeated */
     const char* end;
-    int         chunks;         /* also with data in chunks, not for long names, numbers and spaces in markup (parsed again from their start after each new chunk) */
+    int         chunks;         /* also with data in chunks */
 } time_pattern;
 
 static const time_pattern time_patterns[] = {
@@ -79,8 +79,8 @@ static const time_pattern time_patterns[] = {
     { "start tags only",             "", "<a>", "", "", "", 1 },
     { "end tags only",               "<r/>", "</a>", "", "", "", 1 },
     { "root elements",               "", "<a/>", "", "", "", 1 },
-    { "long name",                   "<r><", "a", "", "", "/></r>", 0 },
-    { "< only",                      "<r>", "<", "", "", "", 0 },
+    { "long name",                   "<r><", "a", "", "", "/></r>", 1 },
+    { "< only",                      "<r>", "<", "", "", "", 1 },
     { "incomplete end tags",         "<r>", "</", "", "", "", 1 },
     { "incomplete declarations",     "<r>", "<!", "", "", "", 1 },
 
@@ -90,10 +90,19 @@ static const time_pattern time_patterns[] = {
     { "attributes without quotes",   "<r ", "a=b ", "", "", "/>", 1 },
     { "attributes without end",      "<r ", "a=\"b\" ", "", "", "", 1 },
     { "quotes",                      "<r ", "a=\"'", "", "", "", 1 },
-    { "spaces in tag",               "<r", " ", "", "", "/>", 0 },
-    { "slashes in tag",              "<r", "/", "", "", ">", 0 },
+    { "spaces in tag",               "<r", " ", "", "", "/>", 1 },
+    { "slashes in tag",              "<r", "/", "", "", ">", 1 },
     { "long attribute value",        "<r a=\"", "b", "", "", "\"/>", 1 },
-    { "= in tag",                    "<r ", "=", "", "", "/>", 0 },
+    { "= in tag",                    "<r ", "=", "", "", "/>", 1 },
+    { "long name in skipped",        "<r><s><", "a", "", "", "/></s></r>", 1 },
+    { "long attribute name",         "<r ", "a", "", "", "='b'/>", 1 },
+    { "long attribute name and value", "<r ", "a", "='", "b", "'/>", 1 },
+    { "spaces before =",             "<r a", " ", "", "", "='b'/>", 1 },
+    { "spaces after =",              "<r a=", " ", "", "", "'b'/>", 1 },
+    { "long value without quotes",   "<r a=", "b", "", "", "/>", 1 },
+    { "junk after slash",            "<r/", "a='", "", "", ">", 1 },
+    { "slashes in skipped",          "<r><s><a", "/", "", "", "></s></r>", 1 },
+    { "long end tag",                "<r></r", " ", "", "", ">", 1 },
 
     /* Entities */
     { "entities in attribute",       "<r a=\"", "&amp;", "", "", "\"/>", 1 },
@@ -128,6 +137,9 @@ static const time_pattern time_patterns[] = {
     { "long processing instruction", "<r><?a ", "a", "", "", "?></r>", 1 },
     { "long declaration",            "<r><!A ", "a", "", "", "></r>", 1 },
     { "DOCTYPE without end",         "", "<!DOCTYPE a [", "", "", "", 1 },
+    { "DOCTYPE long name",           "<!DOCTYPE ", "a", "", "", "><r/>", 1 },
+    { "DOCTYPE long identifier",     "<!DOCTYPE a SYSTEM \"", ">", "", "", "\"><r/>", 1 },
+    { "DOCTYPE spaces after subset", "<!DOCTYPE a []", " ", "", "", "><r/>", 1 },
     { "DOCTYPE declarations",        "<!DOCTYPE a [", "<!ENTITY a 'b>'>", "", "", "]><r/>", 1 },
     { "DOCTYPE comments",            "<!DOCTYPE a [", "<!-- ' -->", "", "", "]><r/>", 1 },
     { "DOCTYPE long comment",        "<!DOCTYPE a [<!--", "]>", "", "", "-->]><r/>", 1 },
@@ -163,15 +175,19 @@ static const time_pattern time_json_patterns[] = {
     { "spaces in array",             "[", " ", "", "", "]", 1 },
     { "spaces after an item",        "[1", " ", "", "", "]", 1 },
     { "spaces after a comma",        "[1,", " ", "", "", "1]", 1 },
-    { "spaces before a colon",       "{\"a\"", " ", "", "", ":1}", 0 },
-    { "spaces after a colon",        "{\"a\":", " ", "", "", "1}", 0 },
+    { "spaces before a colon",       "{\"a\"", " ", "", "", ":1}", 1 },
+    { "spaces after a colon",        "{\"a\":", " ", "", "", "1}", 1 },
 
     /* Strings, numbers */
     { "strings",                     "[", "\"a\",", "", "", "1]", 1 },
     { "long string",                 "[\"", "a", "", "", "\"]", 1 },
     { "long string without end",     "[\"", "a", "", "", "", 1 },
-    { "long name",                   "{\"", "a", "", "", "\":1}", 0 },
-    { "long number",                 "[", "1", "", "", "]", 0 },
+    { "long name",                   "{\"", "a", "", "", "\":1}", 1 },
+    { "long name and spaces",        "{\"", "a", "\"", " ", ":1}", 1 },
+    { "long string, type of level not known", "[[[[[[[1]]]]]],\"", "a", "", "", "\"]", 1 },
+    { "long name with escaped quotes", "{\"", "\\\"", "", "", "\":1}", 1 },
+    { "long skipped number",         "[[", "1", "", "", "]]", 1 },
+    { "long number",                 "[", "1", "", "", "]", 1 },
     { "escaped quotes",              "[\"", "\\\"", "", "", "\"]", 1 },
     { "long skipped string",         "[[\"", "a", "", "", "\"]]", 1 },
     { "escape sequences",            "[\"", "\\n", "", "", "\"]", 1 },

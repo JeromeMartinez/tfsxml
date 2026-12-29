@@ -58,17 +58,27 @@ awk -F '\t' -v count="$Count" -v values="$Values" -v small="$Small" -v sizes="$S
         printf "| Library | Mixed, 1 KB | Mixed, 100 KB | Mixed, 10 MB |%s Long texts | %s | %s | Find | Memory, long texts | Memory, %s |%s\n", huge == 1 ? " Mixed, 1 GB |" : "", values, small, tolower(values), sizes == "" ? "" : " Extra size |"
         printf "|---|%s---:|---:|---:|---:|---:|---:|---:|---:|---:|%s\n", huge == 1 ? "---:|" : "", sizes == "" ? "" : "---:|"
         for (l = 0; l < count; l++) {
+            getline memories[l] < memory
+            if (sizes != "")
+                getline code[l] < sizes
+        }
+        # The fastest one with the mixed content of 100 KB first
+        for (n = 0; n < count; n++) {
+            l = -1
+            for (i = 0; i < count; i++)
+                if (!(i in done) && (l < 0 || best[i, 4] > best[l, 4]))
+                    l = i
+            done[l] = 1
             printf "| %s |", name[l]
             for (i = 3; i <= 9; i++) {
                 printf " %d |", best[l, i]
                 if (i == 5 && huge == 1)
                     printf " %d |", best[l, "huge"]
             }
-            getline line < memory
-            split(line, used, "\t")
+            split(memories[l], used, "\t")
             printf " %s | %s |", times(used[1] + 0), times(used[2] + 0)
-            if (sizes != "" && (getline size < sizes) > 0)
-                printf " %.1f KB |", size / 1000
+            if (sizes != "")
+                printf " %.1f KB |", code[l] / 1000
             print ""
         }
         print ""

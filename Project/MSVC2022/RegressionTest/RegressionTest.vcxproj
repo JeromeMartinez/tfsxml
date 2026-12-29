@@ -221,6 +221,8 @@
   <ItemGroup>
     <ClCompile Include="..\..\..\Source\RegressionTest\RegressionTest.c" />
     <ClCompile Include="..\..\..\Source\RegressionTest\RegressionTest_Api.c" />
+    <ClCompile Include="..\..\..\Source\RegressionTest\RegressionTest_Json_Api.c" />
+    <ClCompile Include="..\..\..\Source\RegressionTest\RegressionTest_Json_Trace.c" />
     <ClCompile Include="..\..\..\Source\RegressionTest\RegressionTest_Speed.c" />
     <ClCompile Include="..\..\..\Source\RegressionTest\RegressionTest_Time.c" />
     <ClCompile Include="..\..\..\Source\RegressionTest\RegressionTest_Trace.c" />
@@ -231,6 +233,9 @@
   <ItemGroup>
     <ProjectReference Include="..\Library\tfsxml.vcxproj">
       <Project>{4e1b8c6a-2f3d-4b7e-9a51-0c6d2e8f7a13}</Project>
+    </ProjectReference>
+    <ProjectReference Include="..\Library\tfsjson.vcxproj">
+      <Project>{e8d6fe77-6313-572a-8615-61a4fb4028ef}</Project>
     </ProjectReference>
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />

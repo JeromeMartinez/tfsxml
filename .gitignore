@@ -31,6 +31,7 @@
 /Project/GNU/Library/test/RegressionTest
 /Project/GNU/Library/test/HowToUse
 /Project/GNU/Library/test/HowToUse_Stream
+/Project/GNU/Library/test/HowToUse_Json
 /Project/GNU/Library/test/RegressionTest_TinyXml2
 /Project/GNU/Library/test/*.log
 /Project/GNU/Library/test/*.trs
@@ -49,6 +50,7 @@
 /Project/GNU/Library/depcomp
 /Project/GNU/Library/install-sh
 /Project/GNU/Library/libtfsxml.pc
+/Project/GNU/Library/libtfsjson.pc
 /Project/GNU/Library/libtool
 /Project/GNU/Library/ltmain.sh
 /Project/GNU/Library/m4/

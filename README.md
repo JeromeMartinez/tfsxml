@@ -15,6 +15,8 @@ XMP and other XML based metadata.
 A [compatibility layer with the tinyxml2 API](Source/Doc/TinyXml2.md)
 (C++, read-only DOM, same results as tinyxml2 6.2.0) is also provided.
 
+A [JSON parser](#json) with the same principles, tfsjson, is also provided.
+
 ## Usage
 
 ```c
@@ -70,6 +72,44 @@ buffer.
 
 See [HowToUse_Stream.c](Source/Example/HowToUse_Stream.c) for a complete example.
 
+## JSON
+
+`tfsjson` (`Source/tfsjson/tfsjson.c` and `Source/tfsjson/tfsjson.h`, no
+dependency) has the same usage as tfsxml, with the same return values and the
+same way to provide the content in several chunks:
+
+```c
+#include "tfsjson/tfsjson.h"
+
+/* {"books":[{"id":1,"title":"Notes on Clocks"}]} */
+tfsjson_string p, n, v;
+if (tfsjson_init(&p, buf, len, 0))
+    return; /* Not JSON */
+if (tfsjson_next(&p, &n) || tfsjson_enter(&p))            /* Root value */
+    return;
+while (!tfsjson_next(&p, &n)) {                           /* Members of the root object */
+    if (tfsjson_strcmp_charp(n, "books") || tfsjson_enter(&p))
+        continue;                                         /* Content is skipped */
+    while (!tfsjson_next(&p, &n)) {                       /* Items of the array, without name */
+        if (tfsjson_enter(&p))
+            continue;
+        while (!tfsjson_next(&p, &n)) {                   /* Members of the item */
+            if (!tfsjson_strcmp_charp(n, "title") && !tfsjson_value(&p, &v))
+                tfsjson_decode(out, &v, append);          /* Escape sequences decoded */
+        }
+    }
+}
+```
+
+`tfsjson_type()` gives the type of an element (object, array, string, number,
+boolean, null) from its name or its value. An object or an array has no value,
+it is entered or skipped. Numbers are provided as text.
+
+It is not a validator: malformed content is parsed as much as possible, without
+crash or hang. Nesting depth is limited to 16383 levels.
+
+See [HowToUse_Json.c](Source/Example/HowToUse_Json.c) for a complete example.
+
 ## Limitations
 
 tfsxml is not a validating parser:
@@ -104,7 +144,7 @@ Visual Studio: `Project/MSVC2026/tfsxml.slnx` (Visual Studio 2026) or
 `Project/MSVC2022/tfsxml.sln` (Visual Studio 2022)
 
 The library can also be used by adding `Source/tfsxml/tfsxml.c` and
-`Source/tfsxml/tfsxml.h` to a project.
+`Source/tfsxml/tfsxml.h` (or the same files of `Source/tfsjson`) to a project.
 
 The tinyxml2 compatibility layer (`tfsxml_tinyxml2` library, C++11) is built
 by default, `-DTFSXML_BUILD_TINYXML2=OFF` (CMake) or `--disable-tinyxml2`

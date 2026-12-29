@@ -6,6 +6,8 @@ x Correction
 
 Next version
 --------------
++ tfsjson: JSON parser with the same principles as tfsxml (tfsjson.h, tfsjson.c, tfsjson library),
+  with regression tests, fuzz target and example
 + tinyxml2 compatibility layer: values are decoded with tfsxml_decode if it has the same behavior as tinyxml2,
   so tfsxml_decode is also compared with tinyxml2 by the regression tests and the fuzzer
 + Regression test: check that the time is linear with the size of the content

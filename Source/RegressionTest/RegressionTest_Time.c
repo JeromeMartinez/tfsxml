@@ -35,6 +35,7 @@ SOFTWARE.
     #define _CRT_SECURE_NO_WARNINGS
 #endif
 #include "RegressionTest.h"
+#include "tfsjson/tfsjson.h"
 #include "tfsxml/tfsxml.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -132,6 +133,43 @@ static const time_pattern time_patterns[] = {
     { "spaces before the content",   "", " ", "", "", "<r/>", 0 }
 };
 #define TIME_PATTERN_COUNT (sizeof(time_patterns) / sizeof(time_patterns[0]))
+
+static const time_pattern time_json_patterns[] = {
+    /* Structure */
+    { "items",                       "[", "1,", "", "", "1]", 1 },
+    { "members",                     "{", "\"a\":1,", "", "", "\"a\":1}", 1 },
+    { "objects",                     "[", "{\"a\":[]},", "", "", "1]", 1 },
+    { "nested arrays",               "", "[", "", "]", "", 1 },
+    { "nested objects",              "", "{\"a\":", "1", "}", "", 1 },
+    { "nested arrays in skipped",    "[[", "[", "", "]", "]]", 1 },
+    { "start of arrays only",        "", "[", "", "", "", 1 },
+    { "end of arrays only",          "[]", "]", "", "", "", 1 },
+    { "commas only",                 "[", ",", "", "", "", 1 },
+    { "commas after an item",        "[1", ",", "", "", "", 1 },
+    { "colons only",                 "[", ":", "", "", "", 1 },
+    { "strings without comma",       "[", "\"a\"", "", "", "]", 1 },
+
+    /* Whitespaces */
+    { "spaces before the content",   "", " ", "", "", "1", 0 },
+    { "spaces in array",             "[", " ", "", "", "]", 1 },
+    { "spaces after an item",        "[1", " ", "", "", "]", 1 },
+    { "spaces after a comma",        "[1,", " ", "", "", "1]", 1 },
+    { "spaces before a colon",       "{\"a\"", " ", "", "", ":1}", 0 },
+    { "spaces after a colon",        "{\"a\":", " ", "", "", "1}", 0 },
+
+    /* Strings, numbers */
+    { "strings",                     "[", "\"a\",", "", "", "1]", 1 },
+    { "long string",                 "[\"", "a", "", "", "\"]", 0 },
+    { "long string without end",     "[\"", "a", "", "", "", 0 },
+    { "long name",                   "{\"", "a", "", "", "\":1}", 0 },
+    { "long number",                 "[", "1", "", "", "]", 0 },
+    { "long skipped string",         "[[\"", "a", "", "", "\"]]", 0 },
+    { "escape sequences",            "[\"", "\\n", "", "", "\"]", 0 },
+    { "invalid escape sequences",    "[\"", "\\u", "", "", "\"]", 0 },
+    { "surrogates",                  "[\"", "\\uD83D", "", "", "\"]", 0 },
+    { "backslashes without end",     "[\"", "\\", "", "", "", 0 }
+};
+#define TIME_JSON_PATTERN_COUNT (sizeof(time_json_patterns) / sizeof(time_json_patterns[0]))
 
 static void time_content(trace* t, const time_pattern* pattern, size_t size) {
     const size_t count = size / (strlen(pattern->repeated) + strlen(pattern->repeated_after));
@@ -260,10 +298,55 @@ static void time_walk(time_walker* w, int mode) {
     }
 }
 
+/* Same with the tfsjson API */
+static void time_json_walk(tfsjson_string* p, time_walker* w, int mode) {
+    unsigned long depth = 0;
+    int result;
+    #define TIME_JSON_CALL(RESULT, CALL) \
+        do { \
+            w->p.len = 0; \
+            RESULT = CALL; \
+        } while (RESULT == 1 && time_refill(w) && (p->len += w->p.len, 1))
+    for (;;) {
+        tfsjson_string n, v;
+        TIME_JSON_CALL(result, tfsjson_next(p, &n));
+        if (result > 0) {
+            return;
+        }
+        w->count++;
+        if (result) {
+            if (!depth) {
+                return; /* Only one root value */
+            }
+            depth--;
+            continue;
+        }
+        tfsjson_decode(&w->count, &n, time_append);
+        if (mode == time_tree || mode == time_value) {
+            TIME_JSON_CALL(result, tfsjson_value(p, &v));
+            if (!result) {
+                tfsjson_decode(&w->count, &v, time_append);
+            }
+        }
+        else if (mode == time_leave && depth >= 2) {
+            TIME_JSON_CALL(result, tfsjson_leave(p));
+            if (!result) {
+                depth--;
+            }
+        }
+        if (result > 0) {
+            return;
+        }
+        if ((mode == time_tree || (mode == time_leave && depth < 2) || !depth) && !tfsjson_enter(p)) {
+            depth++;
+        }
+    }
+}
+
 static unsigned long time_sink;
 
 /* CPU time, so other programs running at the same time have a limited impact */
-static double time_measure(const trace* content, int mode, size_t chunk) {
+static double time_measure(const trace* content, int is_json, int mode, size_t chunk) {
     time_walker w;
     const clock_t start = clock();
     memset(&w, 0, sizeof(w));
@@ -271,7 +354,17 @@ static double time_measure(const trace* content, int mode, size_t chunk) {
     w.size = content->len;
     w.exposed = w.size;
     w.chunk = chunk;
-    if (!tfsxml_init(&w.p, w.data, (unsigned)w.size, 0)) {
+    if (is_json) {
+        tfsjson_string p;
+        if (!tfsjson_init(&p, w.data, (unsigned)w.size, 0)) {
+            if (chunk && p.len > chunk) {
+                w.exposed -= p.len - chunk;
+                p.len = (unsigned)chunk;
+            }
+            time_json_walk(&p, &w, mode);
+        }
+    }
+    else if (!tfsxml_init(&w.p, w.data, (unsigned)w.size, 0)) {
         if (chunk && w.p.len > chunk) {
             w.exposed -= w.p.len - chunk;
             w.p.len = (unsigned)chunk;
@@ -290,22 +383,22 @@ static double time_max(double a, double b) {
     return a > b ? a : b;
 }
 
-static int time_check(const time_pattern* pattern, trace* contents, int mode, size_t chunk) {
-    double previous = time_measure(&contents[0], mode, chunk);
+static int time_check(const time_pattern* pattern, trace* contents, int is_json, int mode, size_t chunk) {
+    double previous = time_measure(&contents[0], is_json, mode, chunk);
     int i;
     for (i = 1; contents[i].len; i++) {
-        double current = time_measure(&contents[i], mode, chunk);
+        double current = time_measure(&contents[i], is_json, mode, chunk);
         int j;
         for (j = 1; j < TIME_MEASURES && current > TIME_RATIO_MAX * time_max(previous, TIME_FLOOR); j++) {
             /* The machine may be busy, trying again */
-            const double again = time_measure(&contents[i], mode, chunk);
+            const double again = time_measure(&contents[i], is_json, mode, chunk);
             if (again < current) {
                 current = again;
             }
         }
         if (current > TIME_RATIO_MAX * time_max(previous, TIME_FLOOR)) {
-            printf("FAILED: time is not linear, %s, %s%s: %.1f ms for %lu bytes, %.1f ms for %lu bytes\n",
-                   pattern->name, time_mode_names[mode], chunk ? ", data in chunks" : "",
+            printf("FAILED: time is not linear, %s%s, %s%s: %.1f ms for %lu bytes, %.1f ms for %lu bytes\n",
+                   is_json ? "JSON " : "", pattern->name, time_mode_names[mode], chunk ? ", data in chunks" : "",
                    previous * 1000, (unsigned long)contents[i - 1].len, current * 1000, (unsigned long)contents[i].len);
             fflush(stdout);
             return 1;
@@ -315,12 +408,12 @@ static int time_check(const time_pattern* pattern, trace* contents, int mode, si
     return 0;
 }
 
-int test_time(void) {
+static int time_test_patterns(const time_pattern* patterns, size_t pattern_count, int is_json) {
     trace contents[16];
     size_t p, size;
     int failures = 0, count, i, mode;
-    for (p = 0; p < TIME_PATTERN_COUNT; p++) {
-        const time_pattern* pattern = &time_patterns[p];
+    for (p = 0; p < pattern_count; p++) {
+        const time_pattern* pattern = &patterns[p];
         count = 0;
         for (size = TIME_SIZE_MIN; size <= TIME_SIZE_MAX; size *= TIME_SIZE_FACTOR) {
             trace_init(&contents[count]);
@@ -328,9 +421,9 @@ int test_time(void) {
         }
         trace_init(&contents[count]); /* End of the list */
         for (mode = 0; mode < time_mode_max; mode++) {
-            failures += time_check(pattern, contents, mode, 0);
+            failures += time_check(pattern, contents, is_json, mode, 0);
             if (pattern->chunks) {
-                failures += time_check(pattern, contents, mode, 256);
+                failures += time_check(pattern, contents, is_json, mode, 256);
             }
         }
         for (i = 0; i < count; i++) {
@@ -338,4 +431,9 @@ int test_time(void) {
         }
     }
     return failures;
+}
+
+int test_time(void) {
+    return time_test_patterns(time_patterns, TIME_PATTERN_COUNT, 0)
+         + time_test_patterns(time_json_patterns, TIME_JSON_PATTERN_COUNT, 1);
 }

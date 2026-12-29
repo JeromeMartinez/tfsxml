@@ -84,6 +84,7 @@ dnl ### Output
 dnl #########################################################################
 
 AC_CONFIG_FILES(libtfsxml.pc)
+AC_CONFIG_FILES(libtfsjson.pc)
 AC_CONFIG_FILES([Makefile])
 
 AC_OUTPUT

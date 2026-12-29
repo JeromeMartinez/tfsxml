@@ -12,4 +12,7 @@
   <Project Path="Library/tfsxml_tinyxml2.vcxproj" Id="e3a5c7b9-1d2f-4e6a-8b0c-6d7e8f9a0b1c" />
   <Project Path="RegressionTest/RegressionTest_TinyXml2.vcxproj" Id="f4b6d8c0-2e3a-4f7b-9c1d-7e8f9a0b1c2d" />
   <Project Path="Fuzz/Fuzz_TinyXml2.vcxproj" Id="a5c7e9d1-3f4b-4a8c-8d2e-8f9a0b1c2d3e" />
+  <Project Path="Library/tfsjson.vcxproj" Id="e8d6fe77-6313-572a-8615-61a4fb4028ef" />
+  <Project Path="Example/HowToUse_Json.vcxproj" Id="c9fedb41-8a13-5a49-bb6d-a5d5edf63a4a" />
+  <Project Path="Fuzz/Fuzz_Json.vcxproj" Id="04fced24-3993-5811-a9fa-f5b3bcace401" />
 </Solution>

@@ -127,11 +127,15 @@ jobs:
         run: |
           for cc in gcc clang; do
             $cc -std=c89 -pedantic -Wall -Wextra -Wconversion -Werror -c Source/tfsxml/tfsxml.c -o c89.o
+            $cc -std=c89 -pedantic -Wall -Wextra -Wconversion -Werror -c Source/tfsjson/tfsjson.c -o c89_json.o
             $cc -std=c89 -pedantic -Wall -Wextra -Wconversion -Werror -DTFSXML_NO_LIBC -c Source/tfsxml/tfsxml.c -o c89_no_libc.o
           done
           g++ -x c++ -std=c++98 -pedantic -Wall -Wextra -Werror -c Source/tfsxml/tfsxml.c -o cpp.o
+          g++ -x c++ -std=c++98 -pedantic -Wall -Wextra -Werror -c Source/tfsjson/tfsjson.c -o cpp_json.o
           printf '#include "tfsxml/tfsxml.h"\nint main() { tfsxml_string s = {}; return (int)tfsxml_decode(s).size(); }\n' > header.cpp
           g++ -std=c++11 -Wall -Wextra -Werror -ISource header.cpp Source/tfsxml/tfsxml.c -o header
+          printf '#include "tfsjson/tfsjson.h"\nint main() { tfsjson_string s = {}; return (int)tfsjson_decode(s).size(); }\n' > header_json.cpp
+          g++ -std=c++11 -Wall -Wextra -Werror -ISource header_json.cpp Source/tfsjson/tfsjson.c -o header_json
           for cxx in g++ clang++; do
             $cxx -std=c++11 -pedantic -Wall -Wextra -Wshadow -Wconversion -Werror -c Source/tfsxml/tfsxml_tinyxml2.cpp -o tinyxml2.o
           done
@@ -208,6 +212,7 @@ jobs:
           fi
           git -C "${dir}" log -1 --format="Test files: %H %s"
       - name: Compile
+        id: compile
         run: |
           cmake -S Project/CMake -B Build -DCMAKE_C_COMPILER=clang -DCMAKE_BUILD_TYPE=RelWithDebInfo -DTFSXML_BUILD_FUZZER=ON -DTFSXML_BUILD_TESTS=OFF -DTFSXML_BUILD_EXAMPLES=OFF
           cmake --build Build -j4
@@ -215,6 +220,13 @@ jobs:
         run: |
           mkdir -p Corpus
           Build/tfsxml_Fuzz -fork=4 -max_total_time=300 -max_len=4096 -timeout=20 -dict=Source/Fuzz/Fuzz.dict -artifact_prefix=./ Corpus ../tfsxml-RegressionTestingFiles/Files
+      - name: Fuzz (JSON)
+        if: ${{ !cancelled() && steps.compile.outcome == 'success' }}
+        run: |
+          mkdir -p Corpus_Json
+          files=../tfsxml-RegressionTestingFiles/Json
+          if [ ! -d "${files}" ]; then files=; fi
+          Build/tfsxml_Fuzz_Json -fork=4 -max_total_time=300 -max_len=4096 -timeout=20 -dict=Source/Fuzz/Fuzz_Json.dict -artifact_prefix=./ Corpus_Json ${files}
       - name: Reference version
         id: reference
         if: ${{ !cancelled() }}

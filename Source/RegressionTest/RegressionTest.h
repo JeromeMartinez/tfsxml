@@ -111,6 +111,21 @@ int walk(const unsigned char* data, size_t size, const walk_config* config, trac
  */
 int walk_chaos(const unsigned char* data, size_t size, unsigned seed, trace* out);
 
+/** -------------------------------------------------------------------------
+        Walk of a JSON content with the tfsjson API
+------------------------------------------------------------------------- **/
+
+/** Same as walk() with a JSON content (RegressionTest_Json_Trace.c)
+ *
+ * The line of a result also contains the type of the element or value.
+ * walk_enter and walk_mixed are the same as walk_tree (no attribute, no mixed
+ * content).
+ */
+int json_walk(const unsigned char* data, size_t size, const walk_config* config, trace* out);
+
+/** Same as walk_chaos() with a JSON content */
+int json_walk_chaos(const unsigned char* data, size_t size, unsigned seed, trace* out);
+
 #ifdef __cplusplus
 }
 #endif /* __cplusplus */

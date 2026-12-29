@@ -17,6 +17,12 @@
     <ClCompile Include="..\..\..\Source\RegressionTest\RegressionTest_Api.c">
       <Filter>Source Files</Filter>
     </ClCompile>
+    <ClCompile Include="..\..\..\Source\RegressionTest\RegressionTest_Json_Api.c">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="..\..\..\Source\RegressionTest\RegressionTest_Json_Trace.c">
+      <Filter>Source Files</Filter>
+    </ClCompile>
     <ClCompile Include="..\..\..\Source\RegressionTest\RegressionTest_Speed.c">
       <Filter>Source Files</Filter>
     </ClCompile>

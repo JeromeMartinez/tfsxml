@@ -15,6 +15,7 @@ merging a change and before a release.
 | Behavior changes | `Fuzz` built with a reference version | trace different from the trace of the reference version |
 | Portability | CI | warning or failure with GCC, Clang, MSVC, C89, C++, signed and unsigned `char`, without C library |
 | Time complexity | `RegressionTest` | time not linear with the size of the content (e.g. quadratic) |
+| tfsjson | `RegressionTest`, `Fuzz_Json` | same checks as above with the JSON parser (except speed and comparison with a reference version) |
 | Speed | `RegressionTest --speed` | slower than the reference version |
 | tinyxml2 compatibility layer | `RegressionTest_TinyXml2` | dump of a test file different from its `.xml.txt` file |
 | Same results as tinyxml2 | `RegressionTest_TinyXml2_Reference`, `Fuzz_TinyXml2` built with tinyxml2 | dump different from the dump of tinyxml2 |
@@ -56,6 +57,15 @@ Walk modes (each expected trace has all of them, see `RegressionTest_Trace.c`):
 | `random N` | pseudo-random valid sequence with seed N (1 to 3): some attributes, `text`, `value`, `enter`, `leave` at random places, calls after the end of attributes or after value |
 
 The walk enters at most 32 levels, deeper content is skipped by the parser.
+
+JSON files (`.json`, `RegressionTest_Json_Trace.c`) have the same traces, with
+the type of the element after the returned value (`-` if there is no name) and
+without the `enter` and `mixed` modes:
+
+```
+next 0 string "a" @6
+value 0 string "x\\ny" -> "x\ny" @12
+```
 
 ### Streaming checks
 
@@ -107,6 +117,10 @@ have a non linear time, add it in `time_patterns`.
   the same as the ones of the reference implementation (position after a "need
   more data" at the end of the content is not compared)
 
+`Source/Fuzz/Fuzz_Json.c` (`tfsxml_Fuzz_Json`, dictionary
+`Source/Fuzz/Fuzz_Json.dict`, seed corpus in `Json`) does the same with tfsjson,
+without reference implementation.
+
 The seed corpus is the test files, with the dictionary `Source/Fuzz/Fuzz.dict`.
 The first directory given to the fuzzer receives the new inputs (libFuzzer
 behavior): always give a corpus directory first, never the test files.
@@ -119,6 +133,7 @@ behavior): always give a corpus directory first, never the test files.
 | Test tool or test files | CI, `RegressionTest` with sanitizers |
 | `tfsxml.c` or `tfsxml.h` | all above, fuzzing (1 hour per core, at least 4 cores), differential fuzzing with the previous version (30 minutes per core), speed test, comparison of the tinyxml2 compatibility layer with tinyxml2 |
 | `tfsxml_tinyxml2.cpp` or `tfsxml_tinyxml2.h` | CI, comparison with tinyxml2 on all test files, differential fuzzing with tinyxml2 (30 minutes per core) |
+| `tfsjson.c` or `tfsjson.h` | CI, `RegressionTest` with sanitizers, fuzzing with `Fuzz_Json` (1 hour per core, at least 4 cores) |
 | Release | all above, fuzzing for 8 hours per core, MSVC build and tests, MediaInfoLib integration |
 
 A change of the behavior must be intended: new or updated test files show it,
@@ -131,8 +146,8 @@ History.txt lists it.
 
 ### Test files
 
-The test files are in the `Files` directory (tfsxml) and in the `TinyXml2`
-directory (tinyxml2 compatibility layer) of
+The test files are in the `Files` directory (tfsxml), in the `TinyXml2`
+directory (tinyxml2 compatibility layer) and in the `Json` directory (tfsjson) of
 [tfsxml-RegressionTestingFiles](https://github.com/MediaArea/tfsxml-RegressionTestingFiles).
 The CMake and GNU autotools builds look for this repository next to the tfsxml
 directory, another location can be set with `-DTFSXML_TESTING_FILES=DIR`

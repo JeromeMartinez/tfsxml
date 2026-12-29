@@ -27,7 +27,7 @@ SOFTWARE.
  *
  * - unit tests of the API
  * - check that the time is linear with the size of the content
- * - comparison of the traces of the XML files with the expected traces
+ * - comparison of the traces of the XML and JSON files with the expected traces
  * - check that the traces do not depend on how the data is split in chunks
  * - speed test
  */
@@ -49,6 +49,7 @@ SOFTWARE.
 #endif
 
 int test_api(void);
+int test_json_api(void);
 int test_time(void);
 int test_speed(const char* file_name, double seconds, int value_depth, const char* write_dir, int whole_only);
 
@@ -105,12 +106,16 @@ static int ends_with(const char* s, const char* end) {
     return s_len >= end_len && !strcmp(s + s_len - end_len, end);
 }
 
-/* .xml files, or any file except expected traces and documentation with --check-only */
+static int is_json(const char* name) {
+    return ends_with(name, ".json");
+}
+
+/* .xml and .json files, or any file except expected traces and documentation with --check-only */
 static int is_input(const char* name) {
     if (option_check_only) {
-        return !ends_with(name, ".xml.txt") && strcmp(name, "ReadMe.txt");
+        return !ends_with(name, ".xml.txt") && !ends_with(name, ".json.txt") && strcmp(name, "ReadMe.txt");
     }
-    return ends_with(name, ".xml");
+    return ends_with(name, ".xml") || is_json(name);
 }
 
 static int compare_names(const void* a, const void* b) {
@@ -150,7 +155,7 @@ static char* path_join(const char* dir, const char* name) {
     return path;
 }
 
-/* All .xml files in a directory and its sub-directories */
+/* All .xml and .json files in a directory and its sub-directories */
 static void list_dir(file_list* list, const char* dir) {
 #ifdef _WIN32
     WIN32_FIND_DATAA find;
@@ -235,6 +240,16 @@ static void config_get(walk_config* config, int index) {
     }
 }
 
+/* Modes not useful for JSON files (same as walk_tree) */
+static int config_is_used(const walk_config* config, const char* name) {
+    return !is_json(name) || (config->mode != walk_enter && config->mode != walk_mixed);
+}
+
+/* Walk of a XML or JSON file */
+static int walk_file(const char* name, const unsigned char* data, size_t size, const walk_config* config, trace* out) {
+    return is_json(name) ? json_walk(data, size, config, out) : walk(data, size, config, out);
+}
+
 static void config_name(char* out, size_t size, const walk_config* config) {
     if (config->mode == walk_random) {
         snprintf(out, size, "%s %u", walk_mode_names[config->mode], config->seed);
@@ -306,7 +321,7 @@ static int check_chunks(const char* name, const unsigned char* data, size_t size
             config.chunk_seed = seed;
         }
         got.len = 0;
-        if (walk(data, size, &config, &got) || !same(reference, &got)) {
+        if (walk_file(name, data, size, &config, &got) || !same(reference, &got)) {
             char mode[32];
             config_name(mode, sizeof(mode), &config);
             printf("FAILED: %s, %s, chunks of %lu then %lu%s\n", name, mode, (unsigned long)config.first, (unsigned long)config.chunk, config.chunk_seed ? " max" : "");
@@ -335,9 +350,12 @@ static int check_file(const char* name) {
         walk_config config;
         char mode[32];
         config_get(&config, i);
+        if (!config_is_used(&config, name)) {
+            continue;
+        }
         config_name(mode, sizeof(mode), &config);
         one.len = 0;
-        if (walk(data, size, &config, &one)) {
+        if (walk_file(name, data, size, &config, &one)) {
             printf("FAILED: %s, %s\n%s", name, mode, one.buf);
             failed = 1;
         }
@@ -420,12 +438,15 @@ static int dump_file(const char* name, const walk_config* only, int with_name) {
         }
         else {
             config_get(&config, i);
+            if (!config_is_used(&config, name)) {
+                continue;
+            }
         }
         config_name(mode, sizeof(mode), &config);
         trace_puts(&out, "== ");
         trace_puts(&out, mode);
         trace_puts(&out, "\n");
-        failed |= walk(data, size, &config, &out);
+        failed |= walk_file(name, data, size, &config, &out);
     }
     fwrite(out.buf, 1, out.len, stdout);
     trace_free(&out);
@@ -440,7 +461,8 @@ static int dump_file(const char* name, const walk_config* only, int with_name) {
 static void usage(void) {
     puts("Usage: RegressionTest [options] [directories or files]\n"
          "\n"
-         "Without option, run the unit tests and check the traces of the .xml files\n"
+         "Without option, run the unit tests and check the traces of the .xml and\n"
+         ".json files\n"
          "(each expected trace is in a file with the same name plus .txt)\n"
          "\n"
          "Options:\n"
@@ -575,7 +597,7 @@ int main(int argc, char* argv[]) {
     else {
         size_t failed_count = 0;
         if (!option_update) {
-            int api = test_api();
+            int api = test_api() + test_json_api();
             printf("API unit tests: %s\n", api ? "FAILED" : "OK");
             failed |= api != 0;
             if (option_time) {

@@ -117,6 +117,26 @@ install(TARGETS tfsxml EXPORT tfsxml-export
   LIBRARY DESTINATION ${LIB_INSTALL_DIR})
 
 #############################################################################
+# JSON parser
+
+add_library(tfsjson ${tfsxml_SOURCES_PATH}/tfsjson/tfsjson.c ${tfsxml_SOURCES_PATH}/tfsjson/tfsjson.h)
+target_compile_options(tfsjson PRIVATE ${tfsxml_WARNINGS})
+target_include_directories(tfsjson PUBLIC
+  $<BUILD_INTERFACE:${tfsxml_SOURCES_PATH}>
+  $<INSTALL_INTERFACE:${INCLUDE_INSTALL_DIR}>)
+set_target_properties(tfsjson PROPERTIES
+  C_STANDARD 90
+  VERSION ${tfsxml_VERSION}
+  SOVERSION ${tfsxml_MAJOR_VERSION}
+  PUBLIC_HEADER "${tfsxml_SOURCES_PATH}/tfsjson/tfsjson.h"
+  )
+install(TARGETS tfsjson EXPORT tfsxml-export
+  PUBLIC_HEADER DESTINATION ${INCLUDE_INSTALL_DIR}/tfsjson
+  RUNTIME DESTINATION ${BIN_INSTALL_DIR}
+  ARCHIVE DESTINATION ${LIB_INSTALL_DIR}
+  LIBRARY DESTINATION ${LIB_INSTALL_DIR})
+
+#############################################################################
 # tinyxml2 compatibility layer
 
 if(TFSXML_BUILD_TINYXML2)
@@ -149,39 +169,41 @@ configure_file(
 # pkg-config
 find_package(PkgConfig QUIET)
 if(PKG_CONFIG_FOUND)
-  set(tfsxml_PKGCONFIG_LIBRARY "tfsxml")
-  configure_file(${CMAKE_CURRENT_SOURCE_DIR}/libtfsxml.pc.in
-                 ${CMAKE_CURRENT_BINARY_DIR}/libtfsxml.pc
-                 @ONLY)
-
-  if(CMAKE_DEBUG_POSTFIX)
-    set(tfsxml_PKGCONFIG_LIBRARY "tfsxml${CMAKE_DEBUG_POSTFIX}")
-    configure_file(${CMAKE_CURRENT_SOURCE_DIR}/libtfsxml.pc.in
-                   ${CMAKE_CURRENT_BINARY_DIR}/libtfsxml-debug.pc
+  foreach(name tfsxml tfsjson)
+    set(tfsxml_PKGCONFIG_LIBRARY "${name}")
+    configure_file(${CMAKE_CURRENT_SOURCE_DIR}/lib${name}.pc.in
+                   ${CMAKE_CURRENT_BINARY_DIR}/lib${name}.pc
                    @ONLY)
-  endif()
 
-  if(CMAKE_CONFIGURATION_TYPES)
     if(CMAKE_DEBUG_POSTFIX)
-      install(FILES ${CMAKE_CURRENT_BINARY_DIR}/libtfsxml.pc
+      set(tfsxml_PKGCONFIG_LIBRARY "${name}${CMAKE_DEBUG_POSTFIX}")
+      configure_file(${CMAKE_CURRENT_SOURCE_DIR}/lib${name}.pc.in
+                     ${CMAKE_CURRENT_BINARY_DIR}/lib${name}-debug.pc
+                     @ONLY)
+    endif()
+
+    if(CMAKE_CONFIGURATION_TYPES)
+      if(CMAKE_DEBUG_POSTFIX)
+        install(FILES ${CMAKE_CURRENT_BINARY_DIR}/lib${name}.pc
+                DESTINATION ${LIB_INSTALL_DIR}/pkgconfig
+                CONFIGURATIONS Release RelWithDebInfo MinSizeRel)
+        install(FILES ${CMAKE_CURRENT_BINARY_DIR}/lib${name}-debug.pc
+                DESTINATION ${LIB_INSTALL_DIR}/pkgconfig
+                RENAME lib${name}.pc
+                CONFIGURATIONS Debug)
+      else()
+        install(FILES ${CMAKE_CURRENT_BINARY_DIR}/lib${name}.pc
+                DESTINATION ${LIB_INSTALL_DIR}/pkgconfig)
+      endif()
+    elseif(CMAKE_BUILD_TYPE STREQUAL "Debug" AND CMAKE_DEBUG_POSTFIX)
+      install(FILES ${CMAKE_CURRENT_BINARY_DIR}/lib${name}-debug.pc
               DESTINATION ${LIB_INSTALL_DIR}/pkgconfig
-              CONFIGURATIONS Release RelWithDebInfo MinSizeRel)
-      install(FILES ${CMAKE_CURRENT_BINARY_DIR}/libtfsxml-debug.pc
-              DESTINATION ${LIB_INSTALL_DIR}/pkgconfig
-              RENAME libtfsxml.pc
-              CONFIGURATIONS Debug)
+              RENAME lib${name}.pc)
     else()
-      install(FILES ${CMAKE_CURRENT_BINARY_DIR}/libtfsxml.pc
+      install(FILES ${CMAKE_CURRENT_BINARY_DIR}/lib${name}.pc
               DESTINATION ${LIB_INSTALL_DIR}/pkgconfig)
     endif()
-  elseif(CMAKE_BUILD_TYPE STREQUAL "Debug" AND CMAKE_DEBUG_POSTFIX)
-    install(FILES ${CMAKE_CURRENT_BINARY_DIR}/libtfsxml-debug.pc
-            DESTINATION ${LIB_INSTALL_DIR}/pkgconfig
-            RENAME libtfsxml.pc)
-  else()
-    install(FILES ${CMAKE_CURRENT_BINARY_DIR}/libtfsxml.pc
-            DESTINATION ${LIB_INSTALL_DIR}/pkgconfig)
-  endif()
+  endforeach()
 endif()
 
 # cmake-modules
@@ -214,6 +236,9 @@ if(TFSXML_BUILD_EXAMPLES)
   add_executable(tfsxml_HowToUse_Stream ${tfsxml_SOURCES_PATH}/Example/HowToUse_Stream.c)
   target_link_libraries(tfsxml_HowToUse_Stream PRIVATE tfsxml)
   target_compile_options(tfsxml_HowToUse_Stream PRIVATE ${tfsxml_WARNINGS})
+  add_executable(tfsxml_HowToUse_Json ${tfsxml_SOURCES_PATH}/Example/HowToUse_Json.c)
+  target_link_libraries(tfsxml_HowToUse_Json PRIVATE tfsjson)
+  target_compile_options(tfsxml_HowToUse_Json PRIVATE ${tfsxml_WARNINGS})
 endif()
 
 #############################################################################
@@ -222,6 +247,8 @@ endif()
 set(tfsxml_TEST_SRCS
   ${tfsxml_SOURCES_PATH}/RegressionTest/RegressionTest.c
   ${tfsxml_SOURCES_PATH}/RegressionTest/RegressionTest_Api.c
+  ${tfsxml_SOURCES_PATH}/RegressionTest/RegressionTest_Json_Api.c
+  ${tfsxml_SOURCES_PATH}/RegressionTest/RegressionTest_Json_Trace.c
   ${tfsxml_SOURCES_PATH}/RegressionTest/RegressionTest_Speed.c
   ${tfsxml_SOURCES_PATH}/RegressionTest/RegressionTest_Time.c
   ${tfsxml_SOURCES_PATH}/RegressionTest/RegressionTest_Trace.c
@@ -230,7 +257,7 @@ set(tfsxml_TEST_SRCS
 if(TFSXML_BUILD_TESTS)
   enable_testing()
   add_executable(tfsxml_RegressionTest ${tfsxml_TEST_SRCS})
-  target_link_libraries(tfsxml_RegressionTest PRIVATE tfsxml)
+  target_link_libraries(tfsxml_RegressionTest PRIVATE tfsxml tfsjson)
   target_compile_options(tfsxml_RegressionTest PRIVATE ${tfsxml_WARNINGS})
   if(EXISTS "${TFSXML_TESTING_FILES}/Files")
     add_test(NAME tfsxml_RegressionTest
@@ -247,6 +274,16 @@ if(TFSXML_BUILD_TESTS)
                     "Clone https://github.com/MediaArea/tfsxml-RegressionTestingFiles next to the tfsxml directory or set TFSXML_TESTING_FILES.")
     add_test(NAME tfsxml_RegressionTest
              COMMAND tfsxml_RegressionTest)
+  endif()
+  if(EXISTS "${TFSXML_TESTING_FILES}/Json")
+    add_test(NAME tfsxml_RegressionTest_Json
+             COMMAND tfsxml_RegressionTest --no-time ${TFSXML_TESTING_FILES}/Json)
+    if(TFSXML_BUILD_EXAMPLES)
+      add_test(NAME tfsxml_HowToUse_Json
+               COMMAND tfsxml_HowToUse_Json ${TFSXML_TESTING_FILES}/Json/Formats/Report.json)
+    endif()
+  else()
+    message(WARNING "JSON test files not found in ${TFSXML_TESTING_FILES}/Json, only the API unit tests of tfsjson are run.")
   endif()
 
   if(TFSXML_BUILD_TINYXML2)
@@ -336,6 +373,29 @@ if(TFSXML_BUILD_FUZZER)
   endif()
   if(TFSXML_FUZZ_REFERENCE)
     target_compile_definitions(tfsxml_Fuzz PRIVATE "TFSXML_FUZZ_REFERENCE=\"${TFSXML_FUZZ_REFERENCE}\"")
+  endif()
+
+  # JSON parser (Fuzz_Library.c: RegressionTest_Trace.c also has the XML walk)
+  set(tfsxml_FUZZ_JSON_SRCS
+    ${tfsxml_SOURCES_PATH}/Fuzz/Fuzz_Json.c
+    ${tfsxml_SOURCES_PATH}/Fuzz/Fuzz_Library.c
+    ${tfsxml_SOURCES_PATH}/Fuzz/Fuzz_Library_Json.c
+    ${tfsxml_SOURCES_PATH}/RegressionTest/RegressionTest_Json_Trace.c
+    ${tfsxml_SOURCES_PATH}/RegressionTest/RegressionTest_Trace.c
+    )
+  if(NOT tfsxml_FUZZ_LIBFUZZER)
+    list(APPEND tfsxml_FUZZ_JSON_SRCS ${tfsxml_SOURCES_PATH}/Fuzz/Fuzz_Main.c)
+    if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang" AND NOT WIN32)
+      set_source_files_properties(${tfsxml_SOURCES_PATH}/Fuzz/Fuzz_Library_Json.c PROPERTIES COMPILE_FLAGS -fsanitize-coverage=trace-pc)
+    endif()
+  endif()
+  add_executable(tfsxml_Fuzz_Json ${tfsxml_FUZZ_JSON_SRCS})
+  target_include_directories(tfsxml_Fuzz_Json PRIVATE ${tfsxml_SOURCES_PATH})
+  target_compile_options(tfsxml_Fuzz_Json PRIVATE ${tfsxml_FUZZ_FLAGS})
+  if(NOT "${CMAKE_VERSION}" VERSION_LESS "3.13")
+    target_link_options(tfsxml_Fuzz_Json PRIVATE ${tfsxml_FUZZ_LINK_FLAGS})
+  else()
+    set_target_properties(tfsxml_Fuzz_Json PROPERTIES LINK_FLAGS "${tfsxml_FUZZ_LINK_FLAGS_STRING}")
   endif()
 
   # tinyxml2 compatibility layer, compared with tinyxml2 if available

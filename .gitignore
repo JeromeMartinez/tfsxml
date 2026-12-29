@@ -20,6 +20,7 @@
 /Build*/
 /Corpus*/
 /Reference/
+/Source/Bench/build/
 /Project/MSVC*/Fuzz/Corpus/
 
 # GNU autotools

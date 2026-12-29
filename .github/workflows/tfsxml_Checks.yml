@@ -203,6 +203,8 @@ jobs:
               ./cpp_layers
             done
           done
+      - name: Benchmark, only for checking that it builds and has right results
+        run: make -C Source/Bench bench
 
   # tinyxml2 compatibility layer compared with tinyxml2 6.2.0: all test files, differential fuzzing
   TinyXml2:

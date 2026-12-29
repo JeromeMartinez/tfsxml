@@ -1,0 +1,66 @@
+# Benchmark of tfsxml and tfsjson, and comparison with other libraries (see README.md)
+# The library does not need this file
+
+CC       ?= cc
+CXX      ?= c++
+CFLAGS   ?= -O2
+CXXFLAGS ?= -O2
+B         = build
+O         = $(B)/others
+SECTIONS  = -ffunction-sections -fdata-sections
+XML       = -DFORMAT='"xml.h"' -I.. $(B)/tfsxml.o
+JSON      = -DFORMAT='"json.h"' -I.. $(B)/tfsjson.o
+# Objects are linked only if they are used, this is needed for the measure of the size
+XML_OTHERS  = -DBENCH_OTHERS -DXML_STATIC -DLIBXML_STATIC -I$(O) -I$(O)/libxml2/include -I$(O)/libxml2-build \
+              $(B)/xml.a $(O)/expat-build/libexpat.a $(O)/libxml2-build/libxml2.a -lm
+JSON_OTHERS = -DBENCH_OTHERS -DNDEBUG -I$(O) $(B)/json.a
+
+export CC CXX CFLAGS CXXFLAGS
+
+.PHONY: bench bench-others bench-xml bench-json clean
+
+bench: $(B)/tfsxml.o $(B)/tfsjson.o
+	$(CXX) -std=c++17 $(CXXFLAGS) bench.cpp $(XML) -o $(B)/bench-xml
+	$(CXX) -std=c++17 $(CXXFLAGS) bench.cpp $(JSON) -o $(B)/bench-json
+	$(B)/bench-xml
+	$(B)/bench-json
+
+# Download, build and compare other libraries
+bench-others: bench-xml bench-json
+
+bench-xml: $(O)/ready $(B)/tfsxml.o
+	$(CXX) $(CXXFLAGS) $(SECTIONS) -Dtinyxml2=tfsxml_tinyxml2 -I.. -c ../tfsxml/tfsxml_tinyxml2.cpp -o $(B)/tfsxml_tinyxml2.o
+	rm -f $(B)/xml.a
+	ar rcs $(B)/xml.a $(B)/tfsxml.o $(B)/tfsxml_tinyxml2.o $(O)/tinyxml2.o $(O)/pugixml.o
+	$(CXX) -std=c++17 $(CXXFLAGS) bench.cpp $(filter-out %.o,$(XML)) $(XML_OTHERS) -o $(B)/bench-xml-others
+	$(CXX) -std=c++17 $(CXXFLAGS) behavior.cpp $(filter-out %.o,$(XML)) $(XML_OTHERS) -o $(B)/behavior-xml
+	mkdir -p $(B)/xml
+	sh size.sh $(B)/xml 7 $(filter-out %.o,$(XML)) $(XML_OTHERS) > $(B)/sizes-xml.txt
+	$(B)/bench-xml-others $(B)/sizes-xml.txt
+	$(B)/behavior-xml > $(B)/behavior-xml.txt
+
+bench-json: $(O)/ready $(B)/tfsjson.o
+	rm -f $(B)/json.a
+	ar rcs $(B)/json.a $(B)/tfsjson.o $(O)/cjson.o $(O)/yyjson.o $(O)/simdjson.o
+	$(CXX) -std=c++17 $(CXXFLAGS) bench.cpp $(filter-out %.o,$(JSON)) $(JSON_OTHERS) -o $(B)/bench-json-others
+	$(CXX) -std=c++17 $(CXXFLAGS) behavior.cpp $(filter-out %.o,$(JSON)) $(JSON_OTHERS) -o $(B)/behavior-json
+	mkdir -p $(B)/json
+	sh size.sh $(B)/json 9 $(filter-out %.o,$(JSON)) $(JSON_OTHERS) > $(B)/sizes-json.txt
+	$(B)/bench-json-others $(B)/sizes-json.txt
+	$(B)/behavior-json > $(B)/behavior-json.txt
+
+$(B)/tfsxml.o: ../tfsxml/tfsxml.c ../tfsxml/tfsxml.h | $(B)
+	$(CC) $(CFLAGS) $(SECTIONS) -c $< -o $@
+
+$(B)/tfsjson.o: ../tfsjson/tfsjson.c ../tfsjson/tfsjson.h | $(B)
+	$(CC) $(CFLAGS) $(SECTIONS) -c $< -o $@
+
+$(O)/ready: get-others.sh | $(B)
+	sh get-others.sh $(O)
+	touch $@
+
+$(B):
+	mkdir -p $(B)
+
+clean:
+	rm -rf $(B)

@@ -1024,8 +1024,8 @@ int tfsjson_to_int64(const tfsjson_string* v, int64_t* result) {
     #define TFSJSON_EXACT_DOUBLE 1
 #endif
 
-/* Enough digits for a correct rounding, the next ones are replaced by a single one if they are not all 0 */
-#define TFSJSON_DIGITS 780
+/* Enough digits for a correct rounding: the middle of 2 consecutive values has at most 768 digits, and some strtod ignore the next ones */
+#define TFSJSON_DIGITS 768
 
 /* digits is not empty and does not start with 0 */
 static double make_double(char* digits, unsigned count, long exponent) {
@@ -1072,10 +1072,13 @@ static double make_double(char* digits, unsigned count, long exponent) {
 }
 
 int tfsjson_to_double(const tfsjson_string* v, double* result) {
+#if TFSJSON_EXACT_DOUBLE
     static const double powers[] = {
         1e0, 1e1, 1e2, 1e3, 1e4, 1e5, 1e6, 1e7, 1e8, 1e9, 1e10, 1e11,
         1e12, 1e13, 1e14, 1e15, 1e16, 1e17, 1e18, 1e19, 1e20, 1e21, 1e22
     };
+    uint64_t mantissa = 0;
+#endif
     char small[64];
     const char* end;
     const char* p = number_text(v, small, sizeof(small), &end);
@@ -1083,7 +1086,6 @@ int tfsjson_to_double(const tfsjson_string* v, double* result) {
     const char* first = NULL; /* First digit which is not 0 */
     const char* last;
     const char* dot = NULL;
-    uint64_t mantissa = 0;
     unsigned count = 0; /* Digits from the first one which is not 0 */
     long exponent = 0;
     double value;
@@ -1104,9 +1106,11 @@ int tfsjson_to_double(const tfsjson_string* v, double* result) {
                 if (!first) {
                     first = p;
                 }
+#if TFSJSON_EXACT_DOUBLE
                 if (count < 19) {
                     mantissa = mantissa * 10 + digit;
                 }
+#endif
                 count++;
             }
         }
@@ -1159,10 +1163,12 @@ int tfsjson_to_double(const tfsjson_string* v, double* result) {
     if (!first) {
         value = 0;
     }
-    else if (TFSJSON_EXACT_DOUBLE && count <= 19 && !(mantissa >> 53) && exponent >= -22 && exponent <= 22) {
+#if TFSJSON_EXACT_DOUBLE
+    else if (count <= 19 && !(mantissa >> 53) && exponent >= -22 && exponent <= 22) {
         value = (double)mantissa;
         value = exponent < 0 ? value / powers[-exponent] : value * powers[exponent];
     }
+#endif
     else if (exponent + (long)count > 400) {
         return -1; /* Too big */
     }
@@ -1170,18 +1176,21 @@ int tfsjson_to_double(const tfsjson_string* v, double* result) {
         value = 0;
     }
     else {
-        char digits[TFSJSON_DIGITS + 12];
+        char digits[TFSJSON_DIGITS + 10];
         unsigned i = 0;
         exponent += (long)count;
         for (p = first; p < last; p++) {
             if (*p == '.') {
                 continue;
             }
-            if (i < TFSJSON_DIGITS - 1) {
+            if (i < TFSJSON_DIGITS) {
                 digits[i++] = *p;
             }
             else if (*p != '0') {
-                digits[i++] = '1';
+                /* A bit higher than the kept digits, which must not be seen as the exact middle of 2 values */
+                if (digits[i - 1] == '0' || digits[i - 1] == '5') {
+                    digits[i - 1]++;
+                }
                 break;
             }
         }

@@ -17,6 +17,7 @@ merging a change and before a release.
 | Time complexity | `RegressionTest` | time not linear with the size of the content (e.g. quadratic) |
 | Speed | `RegressionTest --speed` | slower than the reference version |
 | tinyxml2 compatibility layer | `RegressionTest_TinyXml2` | dump of a test file different from its `.xml.txt` file |
+| Same content as tinyxml2 | `RegressionTest_TinyXml2_Reference --trace` | trace of tfsxml (without the compatibility layer) different from the trace made from tinyxml2, except known differences |
 | Same results as tinyxml2 | `RegressionTest_TinyXml2_Reference`, `Fuzz_TinyXml2` built with tinyxml2 | dump different from the dump of tinyxml2 |
 | Integration | MediaInfoLib | different MediaInfo output on its regression files |
 
@@ -277,6 +278,20 @@ Build_TinyXml2/tfsxml_RegressionTest_TinyXml2_Reference --reference Dir
 mkdir -p Corpus_TinyXml2
 Build_TinyXml2/tfsxml_Fuzz_TinyXml2 -max_total_time=1800 -dict=Source/Fuzz/Fuzz.dict \
   Corpus_TinyXml2 ../tfsxml-RegressionTestingFiles/TinyXml2 ../tfsxml-RegressionTestingFiles/Files
+```
+
+The compatibility layer decodes the values itself and parses malformed tags
+itself, so its results do not test all of tfsxml. `--trace` compares tfsxml
+without the layer: the trace of the `mixed` walk is compared with a trace in the
+same format made from the nodes of tinyxml2 (`RegressionTest_TinyXml2_Trace.h`).
+Positions, encoded strings, whitespace only texts and the kind of line ending are
+not compared, content rejected by tinyxml2 is ignored. If the traces are
+different by design (malformed content, invalid references), the trace of
+tinyxml2 is in `NAME.xml.tinyxml2.txt`:
+```sh
+Build_TinyXml2/tfsxml_RegressionTest_TinyXml2_Reference --trace Dir           # Comparison (also in CTest)
+Build_TinyXml2/tfsxml_RegressionTest_TinyXml2_Reference --trace --dump F.xml  # Both traces
+Build_TinyXml2/tfsxml_RegressionTest_TinyXml2_Reference --trace --update Dir  # Write the known differences
 ```
 
 Decimal character references with values above 2^32 give different results

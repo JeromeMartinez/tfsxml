@@ -32,13 +32,21 @@ SOFTWARE.
  * --update     FILE.txt is written
  * --reference  the dump is compared with the one from tinyxml2 instead of
  *              FILE.txt (build with TFSXML_TINYXML2_REFERENCE)
- * --dump       the dump is printed
+ * --trace      the trace of tfsxml (without the compatibility layer) is compared
+ *              with the one from tinyxml2, see RegressionTest_TinyXml2_Trace.h
+ *              (build with TFSXML_TINYXML2_REFERENCE). If they are different,
+ *              the one from tinyxml2 must be the content of FILE.tinyxml2.txt
+ *              (--update writes it)
+ * --dump       the dump is printed (with --trace, both traces)
  */
 
 #ifdef _MSC_VER
     #define _CRT_SECURE_NO_WARNINGS
 #endif
 #include "RegressionTest/RegressionTest_TinyXml2.h"
+#ifdef TFSXML_TINYXML2_REFERENCE
+    #include "RegressionTest/RegressionTest_TinyXml2_Trace.h"
+#endif
 #include <algorithm>
 #include <vector>
 #ifdef _WIN32
@@ -180,11 +188,62 @@ void print_difference(const std::string& expected, const std::string& result)
            result.substr(line_start, end2 == std::string::npos ? std::string::npos : end2 - line_start).c_str());
 }
 
+#ifdef TFSXML_TINYXML2_REFERENCE
+int check_traces(const std::vector<std::string>& files, bool update, bool dump)
+{
+    unsigned checked = 0, rejected = 0, known = 0, failed = 0;
+    for (size_t i = 0; i < files.size(); i++) {
+        const std::string& name = files[i];
+        std::string data, expected;
+        if (ends_with(name, ".txt") || ends_with(name, ".md")) {
+            continue;
+        }
+        if (!read_file(name, data)) {
+            printf("%s: can not be read\n", name.c_str());
+            failed++;
+            continue;
+        }
+        checked++;
+        const std::string result = trace_from_tfsxml(data);
+        const bool is_accepted = trace_from_tinyxml2(data, expected);
+        if (dump) {
+            printf("######## %s\n== tfsxml\n%s== tinyxml2%s\n%s", name.c_str(), result.c_str(), is_accepted ? "" : " (error)", expected.c_str());
+        }
+        if (!is_accepted) {
+            rejected++; /* Malformed content, tfsxml is not a validating parser */
+        }
+        /* Known difference: the trace of tinyxml2 is in a file */
+        const std::string known_name = name + ".tinyxml2.txt";
+        const bool is_different = is_accepted && result != expected;
+        std::string known_trace;
+        const bool is_known = read_file(known_name, known_trace);
+        if (is_different && update) {
+            if (!write_file(known_name, expected)) {
+                printf("%s: can not be written\n", known_name.c_str());
+                failed++;
+            }
+        }
+        else if (is_different && (!is_known || known_trace != expected)) {
+            printf("%s: trace different from tinyxml2\n", name.c_str());
+            print_difference(expected, result);
+            failed++;
+        }
+        else if (!is_different && is_known) {
+            printf("%s: must be removed, there is no difference with tinyxml2\n", known_name.c_str());
+            failed++;
+        }
+        known += is_different;
+    }
+    printf("Traces: %u checked, %u rejected by tinyxml2, %u with a known difference, %u failed%s\n", checked, rejected, known, failed, update ? " (updated)" : "");
+    return failed ? 1 : 0;
+}
+#endif
+
 } /* namespace */
 
 int main(int argc, char* argv[])
 {
-    bool update = false, reference = false, dump = false;
+    bool update = false, reference = false, traces = false, dump = false;
     std::vector<std::string> files;
     for (int i = 1; i < argc; i++) {
         const std::string arg = argv[i];
@@ -198,16 +257,29 @@ int main(int argc, char* argv[])
 #endif
             reference = true;
         }
+        else if (arg == "--trace") {
+#ifndef TFSXML_TINYXML2_REFERENCE
+            fprintf(stderr, "--trace: tinyxml2 is not available in this build\n");
+            return 1;
+#endif
+            traces = true;
+        }
         else if (arg == "--dump") {
             dump = true;
         }
         else if (!arg.empty() && arg[0] == '-') {
-            fprintf(stderr, "Usage: %s [--update] [--reference] [--dump] files or directories\n", argv[0]);
+            fprintf(stderr, "Usage: %s [--update] [--reference] [--trace] [--dump] files or directories\n", argv[0]);
             return 1;
         }
         else {
             list_files(arg, files);
         }
+    }
+
+    if (traces) {
+#ifdef TFSXML_TINYXML2_REFERENCE
+        return check_traces(files, update, dump);
+#endif
     }
 
     unsigned checked = 0, failed = 0;

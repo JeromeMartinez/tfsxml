@@ -52,8 +52,10 @@ SOFTWARE.
 /*
  * attribute / value flags:
  * bit 0: must be decoded
+ * bit 1: it is an attribute value, it has no CDATA section
  */
 #define TFSXML_DECODE 1u
+#define TFSXML_NO_CDATA 2u
 
 #define tfsxml_is_space(c) ((c) == ' ' || (c) == '\n' || (c) == '\t' || (c) == '\r')
 
@@ -259,7 +261,7 @@ static int tfsxml_header_next(const char** pp, const char* end, unsigned* flags,
             v->len = (unsigned)(p - v->buf);
         }
         if (decode && tfsxml_find(v->buf, v->buf + v->len, '&')) {
-            v->flags = TFSXML_DECODE;
+            v->flags = TFSXML_DECODE | TFSXML_NO_CDATA;
         }
         *pp = p;
         *flags = f;
@@ -723,7 +725,7 @@ void tfsxml_decode(void* s, const tfsxml_string* v, void (*func)(void*, const ch
     const char* p = v->buf;
     const char* end;
     const char* begin;
-    int has_cdata_end = 1;
+    int has_cdata_end = !(v->flags & TFSXML_NO_CDATA);
 
     if (!(v->flags & TFSXML_DECODE)) {
         func(s, v->buf, v->len);

@@ -511,6 +511,14 @@ static void test_sequences(void) {
     CHECK(tfsxml_next(&seq_p, &seq_n) == -1);
     CHECK(tfsxml_next(&seq_p, &seq_n) == 1);
 
+    /* No CDATA section in attributes, with or without entity */
+    CHECK(!tfsxml_init(&seq_p, "<r a=\"<![CDATA[b]]>\" c=\"&amp;<![CDATA[&lt;]]>\"/>", 48, 0));
+    CHECK(next_is("r"));
+    CHECK(!tfsxml_attr(&seq_p, &seq_n, &seq_v));
+    check_decode(seq_v.buf, seq_v.len, seq_v.flags, "<![CDATA[b]]>", 13, __LINE__);
+    CHECK(!tfsxml_attr(&seq_p, &seq_n, &seq_v));
+    check_decode(seq_v.buf, seq_v.len, seq_v.flags, "&<![CDATA[<]]>", 14, __LINE__);
+
     /* Value is available before the end of the element, the rest of the element is skipped by the next call */
     {
         static const char xml[] = "<r><a>1<b><c/></b></a><d/></r><z/>";

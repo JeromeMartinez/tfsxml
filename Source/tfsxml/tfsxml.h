@@ -177,7 +177,7 @@ int tfsxml_leave(tfsxml_string* priv);
  * @param func_len  length of the decoded content
  *
  * @note predefined entities, character references and CDATA sections are decoded,
- *       other content (including invalid references) is kept as is
+ *       other content (including invalid references, and CDATA sections in attribute values) is kept as is
  * @note see tfsxml_decode_string C++ function for an example of usage
  */
 void tfsxml_decode(void* s, const tfsxml_string* v, void (*func)(void* func_s, const char* func_buf, unsigned func_len));

@@ -130,6 +130,28 @@ enum tfsxml_state {
     #define TFSXML_INLINE
 #endif
 
+/* Words of 8 bytes: several characters are searched in 8 bytes at once, without branch on each byte
+ * Used only if it is fast: 64-bit little endian processors, and a compiler known for replacing memcpy() by a single load */
+#if !defined(TFSXML_NO_WORD) && !defined(TFSXML_NO_LIBC) && ((defined(__GNUC__) && defined(__LP64__) && defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__) \
+    || (defined(__GNUC__) && defined(_WIN64)) || (defined(_MSC_VER) && (defined(_M_X64) || defined(_M_ARM64))))
+    #define TFSXML_WORD
+    #if defined(__GNUC__)
+        #define tfsxml_first(mask) ((unsigned)__builtin_ctzll(mask) >> 3)
+    #else
+        #include <intrin.h>
+        static __forceinline unsigned tfsxml_first(uint64_t mask) {
+            unsigned long i;
+            _BitScanForward64(&i, mask);
+            return (unsigned)i >> 3;
+        }
+    #endif
+    /* The highest bit of a byte is set if the byte is c (or is less than c, c <= 0x80). Bytes after the first one found may be wrong */
+    #define TFSXML_ALL(c)      (~(uint64_t)0 / 0xFF * (unsigned char)(c))
+    #define TFSXML_ZERO(x)     (((x) - TFSXML_ALL(1)) & ~(x) & TFSXML_ALL(0x80))
+    #define TFSXML_EQUAL(x, c) TFSXML_ZERO((x) ^ TFSXML_ALL(c))
+    #define TFSXML_LESS(x, c)  (((x) - TFSXML_ALL(c)) & ~(x) & TFSXML_ALL(0x80))
+#endif
+
 /* First c in [p, end), NULL if not found
  * Searched characters are often near, the first bytes are tested before calling memchr() (faster for long content only) */
 #ifndef TFSXML_NEAR
@@ -137,12 +159,30 @@ enum tfsxml_state {
 #endif
 static const char* tfsxml_find(const char* p, const char* end, char c) {
 #ifndef TFSXML_NO_LIBC
+#ifdef TFSXML_WORD
+    int i;
+    if (p < end && *p == c) {
+        return p;
+    }
+    for (i = 0; i < 4 && end - p >= 8; i++, p += 8) {
+        uint64_t x;
+        memcpy(&x, p, 8);
+        x = TFSXML_EQUAL(x, c);
+        if (x) {
+            return p + tfsxml_first(x);
+        }
+    }
+    {
+#endif
     const char* near_end = end - p > TFSXML_NEAR ? p + TFSXML_NEAR : end;
     for (; p < near_end; p++) {
         if (*p == c) {
             return p;
         }
     }
+#ifdef TFSXML_WORD
+    }
+#endif
     return p < end ? (const char*)memchr(p, c, (size_t)(end - p)) : NULL;
 #else
     for (; p < end; p++) {
@@ -152,6 +192,35 @@ static const char* tfsxml_find(const char* p, const char* end, char c) {
     }
     return NULL;
 #endif
+}
+
+/* Same, has_reference is set to flag if there is a "&" before c */
+static const char* tfsxml_find_content(const char* p, const char* end, char c, unsigned* has_reference, unsigned flag) {
+    const char* q;
+#ifdef TFSXML_WORD
+    int i;
+    for (i = 0; i < 8 && end - p >= 8; i++, p += 8) {
+        uint64_t x, reference;
+        memcpy(&x, p, 8);
+        reference = TFSXML_EQUAL(x, '&');
+        x = TFSXML_EQUAL(x, c);
+        if (x | reference) {
+            if (!x) {
+                *has_reference = flag;
+                continue;
+            }
+            if (reference & (x ^ (x - 1))) {
+                *has_reference = flag;
+            }
+            return p + tfsxml_first(x);
+        }
+    }
+#endif
+    q = tfsxml_find(p, end, c);
+    if (q && *has_reference != flag && tfsxml_find(p, q, '&')) {
+        *has_reference = flag;
+    }
+    return q;
 }
 
 /* First ">" preceded by count c ("]]>", "-->" or "?>") in [p, end), NULL if not found */
@@ -176,6 +245,22 @@ static TFSXML_NOINLINE const char* tfsxml_find_end_cold(const char* p, const cha
 
 /* End of an element name */
 static const char* tfsxml_find_name_end(const char* p, const char* end) {
+#ifdef TFSXML_WORD
+    while (end - p >= 8) {
+        uint64_t x;
+        memcpy(&x, p, 8);
+        x = TFSXML_LESS(x, ' ' + 1) | TFSXML_EQUAL(x, '/') | TFSXML_EQUAL(x, '>');
+        if (x) {
+            p += tfsxml_first(x);
+            if (tfsxml_is_name_end(*p)) {
+                return p;
+            }
+            p++; /* Other control character */
+            continue;
+        }
+        p += 8;
+    }
+#endif
     while (p < end && !tfsxml_is_name_end(*p)) {
         p++;
     }
@@ -193,18 +278,10 @@ enum tfsxml_markup {
     tfsxml_element      /* other < */
 };
 
-static int tfsxml_markup_type(const char* p, const char* end) {
+/* Same, for "<!" */
+static int tfsxml_markup_type_other(const char* p, const char* end) {
     static const char cdata[] = "<![CDATA[";
     int i;
-    if (end - p < 2) {
-        return tfsxml_incomplete;
-    }
-    switch (p[1]) {
-        case '/': return tfsxml_end_tag;
-        case '?': return tfsxml_pi;
-        case '!': break;
-        default: return tfsxml_element;
-    }
     if (end - p < 3) {
         return tfsxml_incomplete;
     }
@@ -226,6 +303,19 @@ static int tfsxml_markup_type(const char* p, const char* end) {
         return tfsxml_cdata;
     }
     return tfsxml_declaration;
+}
+
+static TFSXML_INLINE int tfsxml_markup_type(const char* p, const char* end) {
+    if (end - p < 2) {
+        return tfsxml_incomplete;
+    }
+    if (p[1] == '/') {
+        return tfsxml_end_tag;
+    }
+    if (p[1] == '!') {
+        return tfsxml_markup_type_other(p, end);
+    }
+    return p[1] == '?' ? tfsxml_pi : tfsxml_element;
 }
 
 /* Position for resuming the search of the end of an item when more data is available */
@@ -510,12 +600,14 @@ static int tfsxml_header_next(const char** pp, const char* end, unsigned* flags,
             break;
         }
         if (*p == '"' || *p == '\'') {
-            const char* q = tfsxml_find(p + 1, end, *p);
+            unsigned value_flags = 0;
+            const char* q = decode ? tfsxml_find_content(p + 1, end, *p, &value_flags, TFSXML_DECODE | TFSXML_NO_CDATA) : tfsxml_find(p + 1, end, *p);
             v->buf = p + 1;
             if (!q) {
                 return 1;
             }
             v->len = (unsigned)(q - v->buf);
+            v->flags = value_flags;
             p = q + 1;
         }
         else {
@@ -528,9 +620,9 @@ static int tfsxml_header_next(const char** pp, const char* end, unsigned* flags,
                 break;
             }
             v->len = (unsigned)(p - v->buf);
-        }
-        if (decode && tfsxml_find(v->buf, v->buf + v->len, '&')) {
-            v->flags = TFSXML_DECODE | TFSXML_NO_CDATA;
+            if (decode && tfsxml_find(v->buf, p, '&')) {
+                v->flags = TFSXML_DECODE | TFSXML_NO_CDATA;
+            }
         }
         *pp = p;
         *flags = f;
@@ -615,6 +707,12 @@ static int tfsxml_leave_header(tfsxml_parser* priv) {
     int result;
     if (flags & TFSXML_STATE_MAX) {
         return tfsxml_leave_header_resume(priv);
+    }
+    if (priv->len && *p == '>') {
+        /* No attribute, or all of them are read */
+        tfsxml_move(priv, p + 1);
+        priv->flags = flags & ~TFSXML_HEADER;
+        return 0;
     }
     do {
         result = tfsxml_header_next(&p, priv->buf + priv->len, &flags, &n, &v, 0);
@@ -720,6 +818,11 @@ static int tfsxml_skip(tfsxml_parser* priv, unsigned level) {
             unsigned flags = TFSXML_OPEN;
             int result;
             q = tfsxml_find_name_end(p + 1, end);
+            if (q < end && *q == '>') {
+                level++; /* No attribute */
+                p = q + 1;
+                continue;
+            }
             do {
                 result = tfsxml_header_next(&q, end, &flags, &n, &v, 0);
             } while (!result);
@@ -811,13 +914,10 @@ static TFSXML_INLINE int tfsxml_text_end(tfsxml_parser* priv, const char** pp, u
     unsigned flags = 0;
     tfsxml_mark mark;
     for (;;) {
-        const char* q = tfsxml_find(p, end, '<');
+        const char* q = tfsxml_find_content(p, end, '<', &flags, TFSXML_DECODE);
         int type;
         if (!q) {
             break; /* Text may continue after the end of the buffer */
-        }
-        if (!flags && tfsxml_find(p, q, '&')) {
-            flags = TFSXML_DECODE;
         }
         p = q;
         type = tfsxml_markup_type(p, end);
@@ -1000,14 +1100,14 @@ int tfsxml_next(tfsxml_parser* priv, tfsxml_string* n) {
             return result;
         }
     }
-    if (tfsxml_skip_previous(priv)) {
+    if (priv->flags && tfsxml_skip_previous(priv)) {
         return 1;
     }
 
     p = priv->buf;
     end = p + priv->len;
     for (;;) {
-        const char* q = tfsxml_find(p, end, '<');
+        const char* q = p < end && *p == '<' ? p : tfsxml_find(p, end, '<');
         int type;
         if (!q) {
             p = end;
@@ -1033,6 +1133,17 @@ int tfsxml_next(tfsxml_parser* priv, tfsxml_string* n) {
         }
         if (type == tfsxml_incomplete) {
             break;
+        }
+        if (type == tfsxml_end_tag) {
+            q = tfsxml_find_name_end(p + 2, end);
+            if (q < end && *q == '>') {
+                n->buf = p + 2;
+                n->len = (unsigned)(q - n->buf);
+                n->flags = 0;
+                tfsxml_move(priv, q + 1);
+                tfsxml_depth_decrease(priv);
+                return -1;
+            }
         }
         q = tfsxml_markup_end(p, end, type);
         if (!q) {
@@ -1106,7 +1217,7 @@ int tfsxml_text(tfsxml_parser* priv, tfsxml_string* v) {
         }
     }
     if (result < 0) {
-        if (tfsxml_skip_previous(priv)) {
+        if (priv->flags && tfsxml_skip_previous(priv)) {
             return 1;
         }
         result = tfsxml_text_end(priv, &p, &flags);
@@ -1452,6 +1563,21 @@ void tfsxml_decode(void* s, const tfsxml_string* v, void (*func)(void*, const ch
     begin = p;
     while (p < end) {
         const char* q;
+#ifdef TFSXML_WORD
+        while (end - p >= 8) {
+            uint64_t x;
+            memcpy(&x, p, 8);
+            x = TFSXML_EQUAL(x, '&') | TFSXML_EQUAL(x, '<');
+            if (x) {
+                p += tfsxml_first(x);
+                break;
+            }
+            p += 8;
+        }
+        if (p == end) {
+            break;
+        }
+#endif
         while (*p != '&' && *p != '<') {
             if (++p == end) {
                 func(s, begin, (unsigned)(end - begin));
@@ -1602,6 +1728,35 @@ int tfsxml_strcmp_prefix_charp(tfsxml_string a, const char* b) {
     return tfsxml_strcmp_charp(tfsxml_prefix(a), b);
 }
 
+static void tfsxml_copy(char* out, const char* in, unsigned len) {
+#ifdef TFSXML_WORD
+    /* Most of contents are short, memcpy() with a constant size is not a call */
+    if (len >= 8 && len <= 64) {
+        const char* last = in + len - 8;
+        char* out_last = out + len - 8;
+        do {
+            memcpy(out, in, 8);
+            out += 8;
+            in += 8;
+        } while (in < last);
+        memcpy(out_last, last, 8);
+        return;
+    }
+    if (len > 64) {
+        memcpy(out, in, len);
+        return;
+    }
+    if (len >= 4) {
+        memcpy(out, in, 4);
+        memcpy(out + len - 4, in + len - 4, 4);
+        return;
+    }
+#endif
+    for (; len; len--) {
+        *out++ = *in++;
+    }
+}
+
 struct tfsxml_buffer {
     char*    buf;
     unsigned size;
@@ -1610,9 +1765,8 @@ struct tfsxml_buffer {
 
 static void tfsxml_buffer_append(void* s, const char* buf, unsigned len) {
     struct tfsxml_buffer* b = (struct tfsxml_buffer*)s;
-    unsigned i;
-    for (i = 0; i < len && b->len + i < b->size; i++) {
-        b->buf[b->len + i] = buf[i];
+    if (b->len < b->size) {
+        tfsxml_copy(b->buf + b->len, buf, len < b->size - b->len ? len : b->size - b->len);
     }
     b->len += len;
 }
@@ -1622,7 +1776,10 @@ unsigned tfsxml_decode_buffer(char* buf, unsigned size, const tfsxml_string* v) 
     b.buf = buf;
     b.size = size;
     b.len = 0;
-    if (v->len) {
+    if (!(v->flags & TFSXML_DECODE)) {
+        tfsxml_buffer_append(&b, v->buf, v->len);
+    }
+    else if (v->len) {
         tfsxml_decode(&b, v, tfsxml_buffer_append);
     }
     if (size) {

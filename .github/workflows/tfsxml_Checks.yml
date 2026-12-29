@@ -188,6 +188,8 @@ jobs:
             $cc -std=c89 -pedantic -Wall -Wextra -Wconversion -Werror -c Source/tfsjson/tfsjson.c -o c89_json.o
             $cc -std=c89 -pedantic -Wall -Wextra -Wconversion -Werror -DTFSXML_NO_LIBC -c Source/tfsxml/tfsxml.c -o c89_no_libc.o
             $cc -std=c89 -pedantic -Wall -Wextra -Wconversion -Werror -DTFSJSON_NO_LIBC -c Source/tfsjson/tfsjson.c -o c89_json_no_libc.o
+            $cc -std=c89 -pedantic -Wall -Wextra -Wconversion -Werror -DTFSXML_NO_WORD -c Source/tfsxml/tfsxml.c -o c89_no_word.o
+            $cc -std=c89 -pedantic -Wall -Wextra -Wconversion -Werror -DTFSJSON_NO_WORD -c Source/tfsjson/tfsjson.c -o c89_json_no_word.o
           done
           g++ -x c++ -std=c++98 -pedantic -Wall -Wextra -Werror -c Source/tfsxml/tfsxml.c -o cpp.o
           g++ -x c++ -std=c++98 -pedantic -Wall -Wextra -Werror -c Source/tfsjson/tfsjson.c -o cpp_json.o

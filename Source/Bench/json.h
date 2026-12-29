@@ -446,7 +446,7 @@ namespace lib4
         Sink.add('S', std::string_view(Value.GetString(), Value.GetStringLength()));
         return true;
     }
-    static const library Library = { "RapidJSON, tree", read, find };
+    static const library Library = { "RapidJSON, DOM (tree)", read, find };
 }
 #endif
 #if WITH(5)
@@ -509,7 +509,7 @@ namespace lib5
     }
     static bool read(const content& Content, sink& Sink) { handler Handler { Sink }; return parse(Content, Handler); }
     static bool find(const content& Content, sink& Sink) { find_handler Handler(Sink); parse(Content, Handler); return Handler.Found; }
-    static const library Library = { "RapidJSON, events", read, find };
+    static const library Library = { "RapidJSON, SAX (events)", read, find };
 }
 #endif
 

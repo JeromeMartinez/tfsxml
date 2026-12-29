@@ -280,31 +280,31 @@ XML:
 
 | Library | Mixed, 1 KB | Mixed, 100 KB | Mixed, 10 MB | Mixed, 1 GB | Long texts | Attributes | Small elements | Find | Memory, long texts | Memory, attributes | Extra size |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| **tfsxml, C** | 737 | 790 | 695 | 708 | 5621 | 568 | 246 | 1446 | 0 | 0 | 17.4 KB |
-| **tfsxml, C++** | 731 | 804 | 715 | 742 | 5558 | 510 | 271 | 1449 | 0 | 0 | 17.8 KB |
-| **tfsxml, tinyxml2 layer** | 239 | 286 | 224 | 170 | 1045 | 172 | 97 | 366 | 2.3 x | 8.4 x | 36.8 KB |
-| tinyxml2 | 155 | 165 | 110 | 103 | 565 | 138 | 57 | 141 | 1.3 x | 8.5 x | 41.3 KB |
-| pugixml | 583 | 604 | 430 | 295 | 2293 | 414 | 214 | 756 | 1.1 x | 4.8 x | 29.3 KB |
-| pugixml, in place | 601 | 612 | 469 | 337 | 2416 | 418 | 216 | 871 | 0.1 x | 3.8 x | 29.3 KB |
-| expat | 84 | 137 | 131 | 134 | 303 | 86 | 79 | 138 | 0 | 0 | 158.3 KB |
-| libxml2 | 61 | 76 | 50 | 49 | 228 | 37 | 34 | 53 | 1.9 x | 20.9 x | 215.9 KB |
+| **tfsxml, C** | 929 | 999 | 872 | 868 | 5926 | 910 | 337 | 1484 | 0 | 0 | 18.4 KB |
+| **tfsxml, C++** | 996 | 1110 | 951 | 921 | 5982 | 820 | 380 | 1483 | 0 | 0 | 18.8 KB |
+| **tfsxml, tinyxml2 layer** | 269 | 326 | 264 | 172 | 1050 | 197 | 117 | 471 | 2.3 x | 8.4 x | 37.8 KB |
+| tinyxml2 | 154 | 165 | 124 | 103 | 565 | 135 | 57 | 156 | 1.3 x | 8.5 x | 41.3 KB |
+| pugixml | 593 | 618 | 457 | 295 | 2294 | 399 | 222 | 816 | 1.1 x | 4.8 x | 29.3 KB |
+| pugixml, in place | 606 | 619 | 496 | 337 | 2419 | 402 | 223 | 920 | 0.1 x | 3.8 x | 29.3 KB |
+| expat | 85 | 138 | 134 | 134 | 304 | 85 | 78 | 142 | 0 | 0 | 158.3 KB |
+| libxml2 | 62 | 77 | 54 | 49 | 227 | 38 | 35 | 58 | 1.9 x | 20.9 x | 215.9 KB |
 
 JSON:
 
 | Library | Mixed, 1 KB | Mixed, 100 KB | Mixed, 10 MB | Mixed, 1 GB | Long texts | Numbers | Small objects | Find | Memory, long texts | Memory, numbers | Extra size |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| **tfsjson, C** | 867 | 883 | 747 | 721 | 4949 | 239 | 338 | 2726 | 0 | 0 | 14.6 KB |
-| **tfsjson, C++** | 724 | 778 | 692 | 702 | 3930 | 221 | 288 | 2737 | 0 | 0 | 15.4 KB |
-| jsmn | 201 | 197 | 176 | 168 | 235 | 74 | 135 | 217 | < 0.1 x | 2.0 x | 7.0 KB |
-| cJSON | 263 | 250 | 137 | 150 | 812 | 64 | 88 | 153 | 1.1 x | 7.4 x | 6.6 KB |
-| RapidJSON, DOM (tree) | 601 | 664 | 491 | 420 | 4568 | 306 | 279 | 570 | 1.0 x | 3.4 x | 21.2 KB |
-| RapidJSON, DOM (tree), in place | 948 | 1107 | 702 | 620 | 10674 | 306 | 379 | 894 | < 0.1 x | 3.4 x | 18.0 KB |
-| RapidJSON, SAX (events) | 794 | 810 | 649 | 653 | 5226 | 355 | 365 | 693 | 0 | 0 | 16.0 KB |
-| RapidJSON, SAX (events), in place | 1312 | 1312 | 869 | 884 | 11488 | 352 | 460 | 982 | 0 | 0 | 13.2 KB |
-| nlohmann/json | 81 | 76 | 57 | 58 | 182 | 54 | 53 | 57 | 1.1 x | 3.3 x | 83.1 KB |
-| yyjson | 1190 | 1341 | 675 | 559 | 2571 | 353 | 555 | 868 | 3.7 x | 3.7 x | 105.4 KB |
-| yyjson, in place | 1251 | 1383 | 776 | 707 | 2736 | 358 | 550 | 1054 | 2.7 x | 2.7 x | 105.4 KB |
-| simdjson, On-Demand | 1526 | 1473 | 1059 | 1080 | 7395 | 322 | 544 | 2630 | 5.7 x | 5.7 x | 543.6 KB |
+| **tfsjson, C** | 1183 | 1188 | 987 | 928 | 4423 | 352 | 506 | 2766 | 0 | 0 | 16.2 KB |
+| **tfsjson, C++** | 941 | 1021 | 882 | 844 | 4739 | 250 | 396 | 2846 | 0 | 0 | 17.0 KB |
+| jsmn | 199 | 196 | 174 | 168 | 359 | 74 | 138 | 212 | < 0.1 x | 2.0 x | 7.0 KB |
+| cJSON | 269 | 256 | 133 | 150 | 851 | 64 | 89 | 151 | 1.1 x | 7.4 x | 6.6 KB |
+| RapidJSON, DOM (tree) | 601 | 659 | 498 | 420 | 4561 | 298 | 286 | 592 | 1.0 x | 3.4 x | 21.2 KB |
+| RapidJSON, DOM (tree), in place | 937 | 1120 | 689 | 620 | 10773 | 309 | 371 | 883 | < 0.1 x | 3.4 x | 18.0 KB |
+| RapidJSON, SAX (events) | 801 | 808 | 649 | 653 | 5218 | 363 | 367 | 701 | 0 | 0 | 16.0 KB |
+| RapidJSON, SAX (events), in place | 1321 | 1275 | 873 | 884 | 11425 | 356 | 465 | 994 | 0 | 0 | 13.2 KB |
+| nlohmann/json | 82 | 77 | 57 | 58 | 176 | 53 | 53 | 59 | 1.1 x | 3.3 x | 83.1 KB |
+| yyjson | 1182 | 1357 | 661 | 559 | 2575 | 355 | 533 | 871 | 3.7 x | 3.7 x | 105.4 KB |
+| yyjson, in place | 1258 | 1412 | 772 | 707 | 2734 | 359 | 542 | 1055 | 2.7 x | 2.7 x | 105.4 KB |
+| simdjson, On-Demand | 1525 | 1471 | 1080 | 1080 | 7363 | 309 | 537 | 2845 | 5.7 x | 5.7 x | 543.6 KB |
 
 - All the columns with a speed except "Find": all the names, attributes and values are read, decoded, numbers
   converted to `double` with JSON.
@@ -320,7 +320,7 @@ JSON:
   library, compared to the same program without it. Unused functions are removed by
   the linker, the standard libraries are not counted.
 - tfsxml and tfsjson provide the values without copy if there is nothing to decode, else they are decoded
-  in a buffer of the caller (`view()` in C++). A `std::string` for each value (`str()`) is 15 to 25% slower.
+  in a buffer of the caller (`view()` in C++). A `std::string` for each value (`str()`) is 15 to 35% slower with most of contents.
 - tfsxml in C++: the program has the list of the elements with sub-elements. The other programs do not need it.
 - In place: the library decodes the texts directly in the content, which is modified and must be kept.
 - Each library has its own program, with the same content copied again before each measure. The best of 2 ways to
@@ -343,22 +343,22 @@ XML:
 | Library | Pros | Cons |
 |---|---|---|
 | **tfsxml** | No allocation<br>Fastest, for reading everything or only a part<br>Smallest (18 KB), C89, 1 file and 1 header<br>Content in several chunks<br>What is before an error is provided | Few errors are reported<br>Content is read only once and in order, no tree (except with the tinyxml2 layer)<br>No custom entities, no writing |
-| [pugixml](https://github.com/zeux/pugixml) | Fast (295 to 604 MB/s with mixed content)<br>Tree which can be modified, XPath, writing<br>UTF-16 and UTF-32 | Whole content in memory, plus 1.1 to 4.8 times its size<br>Some errors are not reported (attribute twice, 2 roots) |
+| [pugixml](https://github.com/zeux/pugixml) | Fast (295 to 618 MB/s with mixed content)<br>Tree which can be modified, XPath, writing<br>UTF-16 and UTF-32 | Whole content in memory, plus 1.1 to 4.8 times its size<br>Some errors are not reported (attribute twice, 2 roots) |
 | [tinyxml2](https://github.com/leethomason/tinyxml2) | Simple interface, tree which can be modified, writing<br>1 file and 1 header | Slow (103 to 165 MB/s with mixed content)<br>Whole content in memory, plus 1.3 to 8.5 times its size<br>Text after a CDATA section must be read separately |
-| [expat](https://github.com/libexpat/libexpat) | Reports all the tested errors<br>Low memory, content in several chunks<br>Custom entities, several encodings | Slow (84 to 137 MB/s with mixed content)<br>Callbacks: the caller must keep the context<br>Big (158 KB) |
-| [libxml2](https://github.com/GNOME/libxml2) | Reports all the tested errors, most complete: validation, XPath, HTML<br>Tree, events or reader, content in several chunks | Slowest (49 to 76 MB/s with mixed content)<br>Most memory with a tree (1.9 to 20.9 times the size of the content)<br>Biggest (216 KB, with only the parser) |
+| [expat](https://github.com/libexpat/libexpat) | Reports all the tested errors<br>Low memory, content in several chunks<br>Custom entities, several encodings | Slow (85 to 138 MB/s with mixed content)<br>Callbacks: the caller must keep the context<br>Big (158 KB) |
+| [libxml2](https://github.com/GNOME/libxml2) | Reports all the tested errors, most complete: validation, XPath, HTML<br>Tree, events or reader, content in several chunks | Slowest (49 to 77 MB/s with mixed content)<br>Most memory with a tree (1.9 to 20.9 times the size of the content)<br>Biggest (216 KB, with only the parser) |
 
 JSON:
 
 | Library | Pros | Cons |
 |---|---|---|
-| **tfsjson** | No allocation<br>Fast (721 to 883 MB/s with mixed content), mainly with long texts or when only a part of the content is needed<br>Small (14 KB), C89, 1 file and 1 header<br>Content in several chunks<br>What is before an error is provided | Slower than the fastest ones with a lot of numbers or small objects<br>Few errors are reported<br>Content is read only once and in order, no tree<br>No writing |
+| **tfsjson** | No allocation<br>Fast (928 to 1188 MB/s with mixed content), mainly with long texts or when only a part of the content is needed<br>Small (16 KB), C89, 1 file and 1 header<br>Content in several chunks<br>What is before an error is provided | Slower than simdjson with mixed content<br>Few errors are reported<br>Content is read only once and in order, no tree<br>No writing |
 | [simdjson](https://github.com/simdjson/simdjson) | Fastest with mixed content<br>Reports errors, in the part which is read | Biggest (544 KB), C++ only<br>Whole content in memory, plus 5.7 times its size, and it must be followed by 64 bytes |
-| [yyjson](https://github.com/ibireme/yyjson) | Fast (559 to 1341 MB/s with mixed content), without SIMD code, among the fastest with a lot of numbers<br>C89, 1 file and 1 header<br>Reports errors, tree, writing | Big (105 KB)<br>Whole content in memory, plus 3.7 times its size |
+| [yyjson](https://github.com/ibireme/yyjson) | Fast (559 to 1357 MB/s with mixed content), without SIMD code, among the fastest with a lot of numbers<br>C89, 1 file and 1 header<br>Reports errors, tree, writing | Big (105 KB)<br>Whole content in memory, plus 3.7 times its size |
 | [RapidJSON](https://github.com/Tencent/rapidjson) | Tree (DOM) or events (SAX), events are without allocation of the content<br>Fastest with long texts if they are decoded in place<br>Reports errors, writing | C++ only<br>Crashes with a very deep content, except with an option<br>No release since 2016 |
-| [cJSON](https://github.com/DaveGamble/cJSON) | Smallest (6.6 KB), C89, 1 file and 1 header<br>Simple interface, tree which can be modified, writing | Slower (137 to 263 MB/s with mixed content)<br>Whole content in memory, plus 1.1 to 7.4 times its size<br>Text after the end is not reported |
+| [cJSON](https://github.com/DaveGamble/cJSON) | Smallest (6.6 KB), C89, 1 file and 1 header<br>Simple interface, tree which can be modified, writing | Slower (133 to 269 MB/s with mixed content)<br>Whole content in memory, plus 1.1 to 7.4 times its size<br>Text after the end is not reported |
 | [jsmn](https://github.com/zserge/jsmn) | Small, 1 header, C<br>No allocation by the library itself | Strings and numbers are not decoded<br>An array of all the values must be provided<br>Very slow with a very deep content<br>No commit since 2021 |
-| [nlohmann/json](https://github.com/nlohmann/json) | Most convenient interface in C++<br>Reports errors, tree which can be modified, writing, binary formats | Slowest (57 to 81 MB/s with mixed content)<br>Whole content in memory, plus 1.1 to 3.3 times its size<br>C++ only |
+| [nlohmann/json](https://github.com/nlohmann/json) | Most convenient interface in C++<br>Reports errors, tree which can be modified, writing, binary formats | Slowest (57 to 82 MB/s with mixed content)<br>Whole content in memory, plus 1.1 to 3.3 times its size<br>C++ only |
 
 Handling of unusual XML content, with the options used for the benchmark ("nothing": error, and
 no content is provided; "stops": error, but what is before is provided):

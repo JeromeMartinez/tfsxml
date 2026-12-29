@@ -18,6 +18,9 @@ JSON_OTHERS = -DBENCH_OTHERS -DNDEBUG -I$(O) $(B)/json.a
 XML_CONTENTS  = Attributes "Small elements"
 JSON_CONTENTS = Numbers "Small objects"
 
+# 1 GB is too much for some machines: use "make bench-others HUGE=" if there is less than 16 GB of memory
+bench-xml bench-json: export HUGE ?= 1
+
 export CC CXX CFLAGS CXXFLAGS
 
 .PHONY: bench bench-others bench-xml bench-json clean

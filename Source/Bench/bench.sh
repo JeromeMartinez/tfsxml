@@ -1,6 +1,7 @@
 #!/bin/sh
 # Speed and memory of each library, as a table in Markdown format
 # Usage: bench.sh <directory of the programs> <count of libraries> <name of the content with values> <name of the content with small items> <file with the sizes of the code or empty> <options, objects and libraries...>
+#        HUGE=1 in the environment: also with 1 GB (12 GB of memory needed by some libraries)
 set -e
 Directory="$1"; Count="$2"; Values="$3"; Small="$4"; Sizes="$5"; shift 5
 
@@ -33,16 +34,36 @@ while [ $Index -lt "$Count" ]; do
     Index=$((Index + 1))
 done
 
-awk -F '\t' -v count="$Count" -v values="$Values" -v small="$Small" -v sizes="$Sizes" -v memory="$Directory/memory.txt" '
+: > "$Directory/huge.txt"
+if [ "$HUGE" = 1 ]; then
+    for Round in 1 2; do
+        Index=0
+        while [ $Index -lt "$Count" ]; do
+            Result=$("$Directory/bench$Index" huge)
+            printf '%s\t%s\n' "$Index" "$Result" >> "$Directory/huge.txt"
+            Index=$((Index + 1))
+        done
+    done
+fi
+
+awk -F '\t' -v count="$Count" -v values="$Values" -v small="$Small" -v sizes="$Sizes" -v memory="$Directory/memory.txt" -v huge="$HUGE" -v huge_file="$Directory/huge.txt" '
     function times(value) { return value < 0.01 ? "0" : value < 0.05 ? "< 0.1 x" : sprintf("%.1f x", value) }
     { name[$1] = $2; for (i = 3; i <= NF; i++) if ($i + 0 > best[$1, i]) best[$1, i] = $i + 0 }
     END {
-        printf "| Library | Mixed, 100 KB | Mixed, 10 MB | Long texts | %s | %s | Find | Memory, long texts | Memory, %s |%s\n", values, small, tolower(values), sizes == "" ? "" : " Extra size |"
-        printf "|---|---:|---:|---:|---:|---:|---:|---:|---:|%s\n", sizes == "" ? "" : "---:|"
+        while (huge == 1 && (getline line < huge_file) > 0) {
+            split(line, used, "\t")
+            if (used[2] + 0 > best[used[1], "huge"])
+                best[used[1], "huge"] = used[2] + 0
+        }
+        printf "| Library | Mixed, 1 KB | Mixed, 100 KB | Mixed, 10 MB |%s Long texts | %s | %s | Find | Memory, long texts | Memory, %s |%s\n", huge == 1 ? " Mixed, 1 GB |" : "", values, small, tolower(values), sizes == "" ? "" : " Extra size |"
+        printf "|---|%s---:|---:|---:|---:|---:|---:|---:|---:|---:|%s\n", huge == 1 ? "---:|" : "", sizes == "" ? "" : "---:|"
         for (l = 0; l < count; l++) {
             printf "| %s |", name[l]
-            for (i = 3; i <= 8; i++)
+            for (i = 3; i <= 9; i++) {
                 printf " %d |", best[l, i]
+                if (i == 5 && huge == 1)
+                    printf " %d |", best[l, "huge"]
+            }
             getline line < memory
             split(line, used, "\t")
             printf " %s | %s |", times(used[1] + 0), times(used[2] + 0)

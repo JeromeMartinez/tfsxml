@@ -6,6 +6,7 @@
 static std::string generate(size_t Size, sink& Read, sink& Find)
 {
     std::string Out = "{\n  \"books\": [";
+    Out.reserve(Size + 2000); /* Not twice the size in memory */
     generator Generator;
     const auto random = [&](unsigned Max) { return Generator.random(Max); };
     const auto text = [&](unsigned Count) { return Generator.words(Count, 30, " \"", "\n"); };

@@ -6,6 +6,7 @@
 static std::string generate(size_t Size, sink& Read, sink& Find)
 {
     std::string Out = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<library>\n  <books>\n";
+    Out.reserve(Size + 2000); /* Not twice the size in memory */
     generator Generator;
     const auto random = [&](unsigned Max) { return Generator.random(Max); };
     const auto text = [&](unsigned Count) { return Generator.words(Count, 30, " & ", " < "); };
@@ -508,7 +509,7 @@ namespace lib7
     static const int Options = XML_PARSE_NOENT | XML_PARSE_NONET | XML_PARSE_NOERROR | XML_PARSE_NOWARNING;
     static bool read(const content& Content, sink& Sink)
     {
-        const xmlDocPtr Document = xmlReadMemory(Content.Data, (int)Content.Size, NULL, NULL, Options);
+        const xmlDocPtr Document = xmlReadMemory(Content.Data, (int)Content.Size, NULL, NULL, Content.Size < 100000000 ? Options : Options | XML_PARSE_HUGE);
         if (!Document)
             return false;
         if (const xmlNode* const Root = xmlDocGetRootElement(Document))
@@ -525,7 +526,7 @@ namespace lib7
     }
     static bool find(const content& Content, sink& Sink)
     {
-        const xmlDocPtr Document = xmlReadMemory(Content.Data, (int)Content.Size, NULL, NULL, Options);
+        const xmlDocPtr Document = xmlReadMemory(Content.Data, (int)Content.Size, NULL, NULL, Content.Size < 100000000 ? Options : Options | XML_PARSE_HUGE);
         if (!Document)
             return false;
         const xmlNode* const Node = child(child(xmlDocGetRootElement(Document), "info"), "title");

@@ -42,8 +42,10 @@ extern "C"
 }
 #endif
 
+static const size_t Size_Small = 1000;
 static const size_t Size_Medium = 100000;
 static const size_t Size_Big = 10000000;
+static const size_t Size_Huge = 1000000000;
 static const library& Library = *Libraries[0];
 static volatile uint64_t Sink_Sum;
 static bool Ok = true;
@@ -81,10 +83,10 @@ static void check(function Function, copies& Copies, const sink& Expected)
     }
 }
 
-static void measure(function Function, copies& Copies, double& Speed)
+static void measure(function Function, copies& Copies, double& Speed, int Runs = 3)
 {
     double Total = 0;
-    for (int Run = 0; Run < 3 || Total < 0.05; Run++) /* The first one has to get the memory from the system */
+    for (int Run = 0; Run < Runs || Total < 0.05; Run++) /* The first one has to get the memory from the system */
     {
         sink Sink;
         Copies.reset();
@@ -111,10 +113,29 @@ static void print_memory(int Kind)
     printf("%.4f\n", (double)(Memory_Peak - Before) / (double)Data.size());
 }
 
+/* Speed with 1 GB. Fewer runs, the slowest libraries need 20 seconds for each one */
+static void print_huge()
+{
+    sink Expected[2];
+    Expected[0].Check = Expected[1].Check = true;
+    const std::string Data = generate(Size_Huge, Expected[0], Expected[1]);
+    copies Copies(Data);
+    check(Library.Read, Copies, Expected[0]);
+    double Speed = 0;
+    measure(Library.Read, Copies, Speed, 2);
+    printf("%.0f\n", Speed);
+}
+
 /* Usage: bench [1 for keeping the freed memory in the program]: speeds
+ *        bench huge: speed with 1 GB
  *        bench memory <kind of content>: memory, 1 kind per run because some libraries keep the memory between the contents */
 int main(int argc, char* argv[])
 {
+    if (argc > 1 && !strcmp(argv[1], "huge"))
+    {
+        print_huge();
+        return !Ok;
+    }
     if (argc > 2 && !strcmp(argv[1], "memory"))
     {
         print_memory(atoi(argv[2]));
@@ -130,8 +151,8 @@ int main(int argc, char* argv[])
     }
     #endif
     static const int Rounds = 2;
-    double Big = 0, Medium = 0, Find = 0, Others[contents_count] = {};
-    for (const size_t Size : { Size_Big, Size_Medium }) /* The biggest one first, for the memory kept by the library between the calls */
+    double Big = 0, Medium = 0, Small = 0, Find = 0, Others[contents_count] = {};
+    for (const size_t Size : { Size_Big, Size_Medium, Size_Small }) /* The biggest one first, for the memory kept by the library between the calls */
     {
         sink Expected[2];
         Expected[0].Check = Expected[1].Check = true;
@@ -141,7 +162,7 @@ int main(int argc, char* argv[])
         check(Library.Find, Copies, Expected[1]);
         for (int Round = 0; Round < Rounds; Round++)
         {
-            measure(Library.Read, Copies, Size == Size_Big ? Big : Medium);
+            measure(Library.Read, Copies, Size == Size_Big ? Big : Size == Size_Medium ? Medium : Small);
             if (Size == Size_Big)
                 measure(Library.Find, Copies, Find);
         }
@@ -156,7 +177,7 @@ int main(int argc, char* argv[])
         for (int Round = 0; Round < Rounds; Round++)
             measure(Library.Read, Copies, Others[Kind]);
     }
-    printf("%s\t%.0f\t%.0f", Library.Name, Medium, Big);
+    printf("%s\t%.0f\t%.0f\t%.0f", Library.Name, Small, Medium, Big);
     for (double Speed : Others)
         printf("\t%.0f", Speed);
     printf("\t%.0f\n", Find);

@@ -220,7 +220,8 @@ The parser has its own type: `tfsxml_string p` used with `tfsxml_init()` must be
 replaced by `tfsxml_parser p`. It is an error with a C++ compiler and with recent C
 compilers, but only a warning with older C compilers: it must be fixed, as
 `tfsxml_parser` is bigger. `tfsxml_init()` returns `1` instead of `-1` if the
-buffer has only a BOM and whitespaces. Other functions are the same.
+buffer has only a BOM and whitespaces. `tfsxml_enter()` returns `-1` after 1023
+entered levels. Other functions are the same.
 
 The tinyxml2 compatibility layer (`tfsxml_tinyxml2` library, C++11) is built
 by default, `-DTFSXML_BUILD_TINYXML2=OFF` (CMake) or `--disable-tinyxml2`

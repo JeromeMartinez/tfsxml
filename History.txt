@@ -8,6 +8,7 @@ Next version
 --------------
 x API change: the parser has its own type, tfsxml_parser (was tfsxml_string, which is now only for names and values)
 x API change: tfsxml_init returns 1 (need of more data) instead of -1 if there is only a BOM and whitespaces
+x tfsxml_enter: at most 1023 levels can be entered, -1 is returned for a deeper element, which is then skipped (was not limited)
 + tfsxml_feed, tfsxml_finish: more data, end of the data (difference between complete and truncated content)
 + tfsxml_equal, tfsxml_type, tfsxml_decode_buffer, tfsxml_to_int64, tfsxml_to_uint64, tfsxml_to_double, tfsxml_to_bool
 + TFSXML_OK, TFSXML_END, TFSXML_MORE: names of the returned values

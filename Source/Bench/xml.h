@@ -81,6 +81,8 @@ namespace lib0
         char* const Data = Buffer.reserve(Value.len + 1);
         Sink.add(Type, std::string_view(Data, tfsxml_decode_buffer(Data, Value.len + 1, &Value)));
     }
+#ifdef BEHAVIOR
+    /* Any content: each element is entered, its text is used if it has no sub-element */
     static int level(tfsxml_parser& P, sink& Sink, int Depth)
     {
         tfsxml_string Name, Value, Text = { NULL, 0, 0 };
@@ -110,6 +112,45 @@ namespace lib0
             add(Sink, 'T', Text);
         return Result;
     }
+#else
+    /* Either the value or the sub-elements are read, so the names of the elements with sub-elements must be known (same in C++) */
+    static bool is_container(const tfsxml_string& Name)
+    {
+        return tfsxml_equal(Name, "book") || tfsxml_equal(Name, "tags") || tfsxml_equal(Name, "books") || tfsxml_equal(Name, "library") || tfsxml_equal(Name, "info");
+    }
+    static int level(tfsxml_parser& P, sink& Sink, int Depth)
+    {
+        tfsxml_string Element, Name, Value;
+        int Result;
+        while ((Result = tfsxml_next(&P, &Element)) == TFSXML_OK)
+        {
+            if (tfsxml_type(&Element) != TFSXML_ELEMENT)
+                continue;
+            Sink.add('<', std::string_view(Element.buf, Element.len));
+            while ((Result = tfsxml_attr(&P, &Name, &Value)) == TFSXML_OK)
+            {
+                Sink.add('A', std::string_view(Name.buf, Name.len));
+                add(Sink, 'V', Value);
+            }
+            if (Result == TFSXML_MORE)
+                return Result;
+            if (is_container(Element))
+            {
+                if (Depth < Depth_Max && ((Result = tfsxml_enter(&P)) == TFSXML_MORE || (Result == TFSXML_OK && level(P, Sink, Depth + 1) == TFSXML_MORE)))
+                    return TFSXML_MORE;
+            }
+            else if ((Result = tfsxml_value(&P, &Value)) == TFSXML_OK)
+            {
+                if (Value.len)
+                    add(Sink, 'T', Value);
+            }
+            else if (Result == TFSXML_MORE)
+                return Result;
+            Sink.add('>');
+        }
+        return Result;
+    }
+#endif
     static bool read(const content& Content, sink& Sink)
     {
         tfsxml_parser P;
@@ -151,7 +192,7 @@ namespace lib0
 #include "tfsxml/tfsxml.hpp"
 namespace lib1
 {
-    /* The interface provides either the value or the sub-elements, so the names of the elements with sub-elements must be known */
+    /* Same as in C */
     static bool is_container(const tfsxml::string& Name) { return Name == "book" || Name == "tags" || Name == "books" || Name == "library" || Name == "info"; }
     static void level(const tfsxml::element& Element, sink& Sink, std::string& Decoded, int Depth)
     {

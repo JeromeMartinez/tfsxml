@@ -1,4 +1,5 @@
 /* Handling of unusual content by each library: what is read from it and if there is an error */
+#define BEHAVIOR /* The names of the elements are not the ones of the benchmark */
 #include FORMAT
 #include <csignal>
 #include <sys/wait.h>

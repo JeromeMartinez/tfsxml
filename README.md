@@ -281,13 +281,13 @@ XML:
 
 | Library | Read, 1 KB | Read, 100 KB | Read, 10 MB | Find, 10 MB | Memory | Extra size |
 |---|---:|---:|---:|---:|---:|---:|
-| **tfsxml, C** | 693 | 714 | 647 | 1523 | 0 | 17.8 KB |
-| **tfsxml, C++** | 689 | 755 | 687 | 1527 | 0 | 18.0 KB |
-| **tfsxml, tinyxml2 layer** | 233 | 273 | 229 | 363 | 5.8 x | 37.2 KB |
-| tinyxml2 | 148 | 155 | 125 | 154 | 5.7 x | 41.3 KB |
-| pugixml | 576 | 617 | 481 | 830 | 3.5 x | 29.3 KB |
-| expat | 83 | 133 | 132 | 140 | 0 | 158.3 KB |
-| libxml2 | 61 | 78 | 70 | 76 | 9.6 x | 215.9 KB |
+| **tfsxml, C** | 663 | 683 | 623 | 1521 | 0 | 18.0 KB |
+| **tfsxml, C++** | 681 | 734 | 671 | 1532 | 0 | 18.0 KB |
+| **tfsxml, tinyxml2 layer** | 228 | 269 | 222 | 345 | 5.8 x | 37.2 KB |
+| tinyxml2 | 154 | 163 | 122 | 156 | 5.7 x | 41.3 KB |
+| pugixml | 573 | 612 | 459 | 810 | 3.5 x | 29.3 KB |
+| expat | 84 | 136 | 132 | 143 | 0 | 158.3 KB |
+| libxml2 | 62 | 78 | 66 | 75 | 9.6 x | 215.9 KB |
 
 JSON:
 
@@ -313,6 +313,8 @@ JSON:
   the linker, the standard libraries are not counted.
 - tfsxml and tfsjson provide the values without copy if there is nothing to decode, else they are decoded
   in a buffer of the caller (`view()` in C++). A `std::string` for each value (`str()`) is 15 to 25% slower.
+- tfsxml in C and C++: the program has the list of the elements with sub-elements, and reads the value of the other ones.
+  The other XML libraries do not need this list.
 - tinyxml2 layer: same program as the one for tinyxml2, built with `tfsxml_tinyxml2.h`.
 - RapidJSON, DOM: a tree with all the values is created, then read. SAX: no tree, a function of the caller is
   called for each value ("events").
@@ -328,10 +330,10 @@ XML:
 | Library | Pros | Cons |
 |---|---|---|
 | **tfsxml** | No allocation<br>Fastest, for reading everything or only a part<br>Smallest (18 KB), C89, 1 file and 1 header<br>Content in several chunks<br>What is before an error is provided | Few errors are reported<br>Content is read only once and in order, no tree (except with the tinyxml2 layer)<br>No custom entities, no writing |
-| [pugixml](https://github.com/zeux/pugixml) | Fast (481 to 617 MB/s)<br>Tree which can be modified, XPath, writing<br>UTF-16 and UTF-32 | Whole content in memory, plus 3.5 times its size<br>Some errors are not reported (attribute twice, 2 roots) |
-| [tinyxml2](https://github.com/leethomason/tinyxml2) | Simple interface, tree which can be modified, writing<br>1 file and 1 header | Slow (125 to 155 MB/s)<br>Whole content in memory, plus 5.7 times its size<br>Text after a CDATA section must be read separately |
-| [expat](https://github.com/libexpat/libexpat) | Reports all the tested errors<br>Low memory, content in several chunks<br>Custom entities, several encodings | Slow (83 to 133 MB/s)<br>Callbacks: the caller must keep the context<br>Big (158 KB) |
-| [libxml2](https://github.com/GNOME/libxml2) | Reports all the tested errors, most complete: validation, XPath, HTML<br>Tree, events or reader, content in several chunks | Slowest (61 to 78 MB/s)<br>Most memory with a tree (9.6 times the size of the content)<br>Biggest (216 KB, with only the parser) |
+| [pugixml](https://github.com/zeux/pugixml) | Fast (459 to 612 MB/s)<br>Tree which can be modified, XPath, writing<br>UTF-16 and UTF-32 | Whole content in memory, plus 3.5 times its size<br>Some errors are not reported (attribute twice, 2 roots) |
+| [tinyxml2](https://github.com/leethomason/tinyxml2) | Simple interface, tree which can be modified, writing<br>1 file and 1 header | Slow (122 to 163 MB/s)<br>Whole content in memory, plus 5.7 times its size<br>Text after a CDATA section must be read separately |
+| [expat](https://github.com/libexpat/libexpat) | Reports all the tested errors<br>Low memory, content in several chunks<br>Custom entities, several encodings | Slow (84 to 136 MB/s)<br>Callbacks: the caller must keep the context<br>Big (158 KB) |
+| [libxml2](https://github.com/GNOME/libxml2) | Reports all the tested errors, most complete: validation, XPath, HTML<br>Tree, events or reader, content in several chunks | Slowest (62 to 78 MB/s)<br>Most memory with a tree (9.6 times the size of the content)<br>Biggest (216 KB, with only the parser) |
 
 JSON:
 

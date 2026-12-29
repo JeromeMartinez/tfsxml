@@ -352,7 +352,7 @@ JSON:
 
 | Library | Pros | Cons |
 |---|---|---|
-| **tfsjson** | No allocation<br>Fast (928 to 1188 MB/s with mixed content), mainly with long texts or when only a part of the content is needed<br>Small (16 KB), C89, 1 file and 1 header<br>Content in several chunks<br>What is before an error is provided | Slower than simdjson with mixed content<br>Few errors are reported<br>Content is read only once and in order, no tree<br>No writing |
+| **tfsjson** | No allocation<br>Fast (928 to 1188 MB/s with mixed content), mainly with long texts or when only a part of the content is needed<br>Small (16 KB), C89, 1 file and 1 header<br>Content in several chunks<br>What is before an error is provided | Slower than simdjson with mixed content, and than yyjson and RapidJSON (in place) if it is small (less than 10 MB)<br>Few errors are reported<br>Content is read only once and in order, no tree<br>No writing |
 | [simdjson](https://github.com/simdjson/simdjson) | Fastest with mixed content<br>Reports errors, in the part which is read | Biggest (544 KB), C++ only<br>Whole content in memory, plus 5.7 times its size, and it must be followed by 64 bytes |
 | [yyjson](https://github.com/ibireme/yyjson) | Fast (559 to 1357 MB/s with mixed content), without SIMD code, among the fastest with a lot of numbers<br>C89, 1 file and 1 header<br>Reports errors, tree, writing | Big (105 KB)<br>Whole content in memory, plus 3.7 times its size |
 | [RapidJSON](https://github.com/Tencent/rapidjson) | Tree (DOM) or events (SAX), events are without allocation of the content<br>Fastest with long texts if they are decoded in place<br>Reports errors, writing | C++ only<br>Crashes with a very deep content, except with an option<br>No release since 2016 |

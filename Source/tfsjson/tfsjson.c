@@ -1190,6 +1190,43 @@ static unsigned tfsjson_encode_utf8(char* utf8, long value) {
     return 4;
 }
 
+/* Decode the escape sequence at buf (len is at least 2) in utf8, return its decoded length, 0 if it is invalid (kept as is) */
+static unsigned tfsjson_decode_escape(const char* buf, unsigned len, char* utf8, unsigned* escape_len) {
+    unsigned utf8_len = 1;
+    *escape_len = 2;
+    switch (buf[1]) {
+        case '"':
+        case '\\':
+        case '/': utf8[0] = buf[1]; break;
+        case 'b': utf8[0] = '\b'; break;
+        case 'f': utf8[0] = '\f'; break;
+        case 'n': utf8[0] = '\n'; break;
+        case 'r': utf8[0] = '\r'; break;
+        case 't': utf8[0] = '\t'; break;
+        default: {
+            long value = tfsjson_decode_u(buf, len);
+            if (value < 0) {
+                utf8_len = 0; /* Invalid, kept as is */
+                break;
+            }
+            *escape_len = 6;
+            if (value >= 0xD800 && value < 0xE000) {
+                /* Surrogates */
+                long low = value < 0xDC00 ? tfsjson_decode_u(buf + 6, len - 6) : -1;
+                if (low >= 0xDC00 && low < 0xE000) {
+                    value = 0x10000 + ((value - 0xD800) << 10) + (low - 0xDC00);
+                    *escape_len = 12;
+                }
+                else {
+                    value = 0xFFFD;
+                }
+            }
+            utf8_len = tfsjson_encode_utf8(utf8, value);
+        }
+    }
+    return utf8_len;
+}
+
 void tfsjson_decode(void* s, const tfsjson_string* v, void (*func)(void*, const char*, unsigned)) {
     const char* buf = v->buf;
     const char* buf_begin = buf;
@@ -1206,8 +1243,7 @@ void tfsjson_decode(void* s, const tfsjson_string* v, void (*func)(void*, const 
 
     while (len) {
         char utf8[4];
-        unsigned utf8_len = 1;
-        unsigned escape_len = 2;
+        unsigned utf8_len, escape_len;
 
 #ifdef TFSJSON_WORD
         if (*buf != '\\' && len >= TFSJSON_BLOCK_SIZE) {
@@ -1227,37 +1263,7 @@ void tfsjson_decode(void* s, const tfsjson_string* v, void (*func)(void*, const 
             continue;
         }
 
-        switch (buf[1]) {
-            case '"':
-            case '\\':
-            case '/': utf8[0] = buf[1]; break;
-            case 'b': utf8[0] = '\b'; break;
-            case 'f': utf8[0] = '\f'; break;
-            case 'n': utf8[0] = '\n'; break;
-            case 'r': utf8[0] = '\r'; break;
-            case 't': utf8[0] = '\t'; break;
-            default: {
-                long value = tfsjson_decode_u(buf, len);
-                if (value < 0) {
-                    utf8_len = 0; /* Invalid, kept as is */
-                    break;
-                }
-                escape_len = 6;
-                if (value >= 0xD800 && value < 0xE000) {
-                    /* Surrogates */
-                    long low = value < 0xDC00 ? tfsjson_decode_u(buf + 6, len - 6) : -1;
-                    if (low >= 0xDC00 && low < 0xE000) {
-                        value = 0x10000 + ((value - 0xD800) << 10) + (low - 0xDC00);
-                        escape_len = 12;
-                    }
-                    else {
-                        value = 0xFFFD;
-                    }
-                }
-                utf8_len = tfsjson_encode_utf8(utf8, value);
-            }
-        }
-
+        utf8_len = tfsjson_decode_escape(buf, len, utf8, &escape_len);
         if (utf8_len) {
             if (buf != buf_begin) {
                 func(s, buf_begin, (unsigned)(buf - buf_begin));
@@ -1316,11 +1322,60 @@ static void tfsjson_buffer_append(void* s, const char* buf, unsigned len) {
     b->len += len;
 }
 
+#ifdef TFSJSON_WORD
+/* Decode in a buffer having at least len + 1 bytes (the decoded content is never longer), copy and search are done at the same time */
+static unsigned tfsjson_decode_direct(char* out, const char* p, unsigned len) {
+    char* out_begin = out;
+    const char* end = p + len;
+    while (p < end) {
+        unsigned utf8_len, escape_len;
+        while (end - p >= TFSJSON_BLOCK_SIZE) {
+            tfsjson_block x;
+            tfsjson_mask found;
+            TFSJSON_LOAD(x, p);
+            memcpy(out, &x, sizeof(x));
+            found = TFSJSON_FIND(x, '\\');
+            if (found) {
+                p += TFSJSON_FIRST(found);
+                out += TFSJSON_FIRST(found);
+                break;
+            }
+            p += TFSJSON_BLOCK_SIZE;
+            out += TFSJSON_BLOCK_SIZE;
+        }
+        while (p < end && *p != '\\') {
+            *out++ = *p++;
+        }
+        if (end - p < 2) {
+            if (p < end) {
+                *out++ = *p;
+            }
+            break;
+        }
+        utf8_len = tfsjson_decode_escape(p, (unsigned)(end - p), out, &escape_len);
+        if (!utf8_len) {
+            out[0] = p[0]; /* Invalid, kept as is */
+            out[1] = p[1];
+            utf8_len = 2;
+        }
+        out += utf8_len;
+        p += escape_len;
+    }
+    *out = '\0';
+    return (unsigned)(out - out_begin);
+}
+#endif
+
 unsigned tfsjson_decode_buffer(char* buf, unsigned size, const tfsjson_string* v) {
     struct tfsjson_buffer b;
     b.buf = buf;
     b.size = size;
     b.len = 0;
+#ifdef TFSJSON_WORD
+    if ((v->flags & TFSJSON_FLAG_MUST_BE_DECODED) && size > v->len) {
+        return tfsjson_decode_direct(buf, v->buf, v->len);
+    }
+#endif
     if (!(v->flags & TFSJSON_FLAG_MUST_BE_DECODED)) {
         tfsjson_buffer_append(&b, v->buf, v->len);
     }

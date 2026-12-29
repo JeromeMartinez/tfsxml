@@ -136,8 +136,8 @@ public:
         if (!is_encoded()) {
             return View(buf, len);
         }
-        decoded.clear();
-        tfsjson_decode(decoded, *this);
+        decoded.resize(static_cast<std::size_t>(len) + 1);
+        decoded.resize(tfsjson_decode_buffer(&decoded[0], len + 1, this));
         return View(decoded.data(), decoded.size());
     }
     template<typename View = string_view>

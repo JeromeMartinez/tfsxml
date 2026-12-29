@@ -1967,11 +1967,79 @@ static void tfsxml_buffer_append(void* s, const char* buf, unsigned len) {
     b->len += len;
 }
 
+#ifdef TFSXML_WORD
+/* Decode in a buffer having at least v->len + 1 bytes (the decoded content is never longer), copy and search are done at the same time */
+static unsigned tfsxml_decode_direct(char* out, const tfsxml_string* v) {
+    char* out_begin = out;
+    const char* p = v->buf;
+    const char* end = p + v->len;
+    int has_cdata_end = !(v->flags & TFSXML_NO_CDATA);
+    while (p < end) {
+        const char* q;
+        while (end - p >= TFSXML_BLOCK_SIZE) {
+            tfsxml_block x;
+            tfsxml_mask found;
+            TFSXML_LOAD(x, p);
+            memcpy(out, &x, sizeof(x));
+            found = TFSXML_FIND(x, '&') | TFSXML_FIND(x, '<');
+            if (found) {
+                p += TFSXML_FIRST(found);
+                out += TFSXML_FIRST(found);
+                break;
+            }
+            p += TFSXML_BLOCK_SIZE;
+            out += TFSXML_BLOCK_SIZE;
+        }
+        while (p < end && *p != '&' && *p != '<') {
+            *out++ = *p++;
+        }
+        if (p == end) {
+            break;
+        }
+        if (*p == '&') {
+            q = p + 1;
+            while (q < end && *q != ';' && *q != '&' && *q != '<') {
+                q++;
+            }
+            if (q < end && *q == ';') {
+                const unsigned len = tfsxml_decode_reference(p + 1, q, out);
+                if (len) {
+                    out += len;
+                    p = q + 1;
+                    continue;
+                }
+            }
+        }
+        else if (has_cdata_end && tfsxml_markup_type(p, end) == tfsxml_cdata) {
+            q = tfsxml_find_end(p + 9, end, ']', 2);
+            if (q) {
+                if (q - 2 > p + 9) {
+                    const unsigned len = (unsigned)(q - 2 - (p + 9));
+                    tfsxml_copy(out, p + 9, len);
+                    out += len;
+                }
+                p = q + 1;
+                continue;
+            }
+            has_cdata_end = 0; /* Not searched again for next sections, there is none after them too */
+        }
+        *out++ = *p++;
+    }
+    *out = '\0';
+    return (unsigned)(out - out_begin);
+}
+#endif
+
 unsigned tfsxml_decode_buffer(char* buf, unsigned size, const tfsxml_string* v) {
     struct tfsxml_buffer b;
     b.buf = buf;
     b.size = size;
     b.len = 0;
+#ifdef TFSXML_WORD
+    if ((v->flags & TFSXML_DECODE) && size > v->len) {
+        return tfsxml_decode_direct(buf, v);
+    }
+#endif
     if (!(v->flags & TFSXML_DECODE)) {
         tfsxml_buffer_append(&b, v->buf, v->len);
     }

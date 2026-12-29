@@ -405,7 +405,9 @@ inline void tfsxml_decode_string(void* d, const char* buf, unsigned len) { ((std
  */
 inline void tfsxml_decode(std::string& s, const tfsxml_string& b) {
     if (b.flags & TFSXML_ENCODED) {
-        tfsxml_decode(&s, &b, tfsxml_decode_string);
+        const std::string::size_type size = s.size();
+        s.resize(size + b.len + 1);
+        s.resize(size + tfsxml_decode_buffer(&s[size], b.len + 1, &b));
     }
     else if (b.len) {
         s.append(b.buf, b.len);

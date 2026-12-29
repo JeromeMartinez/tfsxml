@@ -343,7 +343,9 @@ inline void tfsjson_decode_string(void* d, const char* buf, unsigned len) { ((st
  */
 inline void tfsjson_decode(std::string& s, const tfsjson_string& b) {
     if (b.flags & TFSJSON_ENCODED) {
-        tfsjson_decode(&s, &b, tfsjson_decode_string);
+        const std::string::size_type size = s.size();
+        s.resize(size + b.len + 1);
+        s.resize(size + tfsjson_decode_buffer(&s[size], b.len + 1, &b));
     }
     else if (b.len) {
         s.append(b.buf, b.len);

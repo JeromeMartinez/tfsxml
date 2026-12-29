@@ -86,6 +86,10 @@ typedef struct tfsjson_string {
 /** Bit of tfsjson_string::flags, set if the content is not the same after decoding. If not set, buf and len are the decoded content */
 #define TFSJSON_ENCODED 1u
 
+/* Place of the type in tfsjson_string::flags, use tfsjson_type() */
+#define TFSJSON_TYPE_OFFSET 1
+#define TFSJSON_TYPE_MASK   7u
+
 /** Type of a value */
 typedef enum tfsjson_type_t {
     TFSJSON_NONE    = 0,

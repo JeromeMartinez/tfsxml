@@ -98,7 +98,6 @@ enum tfsjson_resume_kind {
  * 1-3: type
  */
 #define TFSJSON_FLAG_MUST_BE_DECODED TFSJSON_ENCODED
-#define TFSJSON_TYPE_OFFSET          1
 
 #define tfsjson_is_space(c) ((c) == ' ' || (c) == '\n' || (c) == '\r' || (c) == '\t')
 
@@ -1141,7 +1140,7 @@ int tfsjson_leave(tfsjson_parser* priv) {
 }
 
 tfsjson_type_t tfsjson_type(const tfsjson_string* v) {
-    return (tfsjson_type_t)((v->flags >> TFSJSON_TYPE_OFFSET) & 7);
+    return (tfsjson_type_t)((v->flags >> TFSJSON_TYPE_OFFSET) & TFSJSON_TYPE_MASK);
 }
 
 /* Decode "\uXXXX", return -1 if it is not such sequence */
@@ -1818,8 +1817,20 @@ int tfsjson_to_double(const tfsjson_string* v, double* result) {
 int tfsjson_to_bool(const tfsjson_string* v, int* result) {
     char small[64];
     const char* end;
-    const char* p = tfsjson_number_text(v, small, sizeof(small), &end);
+    const char* p;
     tfsjson_string text;
+#ifdef TFSJSON_WORD
+    /* Most usual cases: nothing around */
+    if (v->len == 4 && !memcmp(v->buf, "true", 4)) {
+        *result = 1;
+        return 0;
+    }
+    if (v->len == 5 && !memcmp(v->buf, "fals", 4) && v->buf[4] == 'e') {
+        *result = 0;
+        return 0;
+    }
+#endif
+    p = tfsjson_number_text(v, small, sizeof(small), &end);
     if (!p) {
         return -1;
     }

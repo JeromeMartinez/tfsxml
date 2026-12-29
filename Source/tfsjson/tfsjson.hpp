@@ -109,7 +109,11 @@ private:
 class string : public tfsjson_string {
 public:
     string() : tfsjson_string() {}
-    string(const tfsjson_string& s) : tfsjson_string(s) {}
+    /* Not the default copy: a trivial one is done in registers with a read of len and flags at once just after they are written
+     * one by one, which is slow */
+    string(const tfsjson_string& s) { set(s); }
+    string(const string& s) : tfsjson_string() { set(s); }
+    string& operator=(const string& s) { set(s); return *this; }
 
     /** true if there is a content, even if it is empty */
     explicit operator bool() const { return buf != nullptr; }
@@ -136,8 +140,14 @@ public:
         if (!is_encoded()) {
             return View(buf, len);
         }
-        decoded.resize(static_cast<std::size_t>(len) + 1);
-        decoded.resize(tfsjson_decode_buffer(&decoded[0], len + 1, this));
+        char small[256];
+        if (len < sizeof(small)) {
+            decoded.assign(small, tfsjson_decode_buffer(small, sizeof(small), this));
+        }
+        else {
+            decoded.resize(static_cast<std::size_t>(len) + 1);
+            decoded.resize(tfsjson_decode_buffer(&decoded[0], len + 1, this));
+        }
         return View(decoded.data(), decoded.size());
     }
     template<typename View = string_view>
@@ -162,6 +172,8 @@ public:
     T get(T default_value = T()) const { to(default_value); return default_value; }
 
 private:
+    void set(const tfsjson_string& s) { buf = s.buf; len = s.len; flags = s.flags; }
+
     bool is_same(const char* s, std::size_t size) const { return buf && len == size && (!size || !std::memcmp(buf, s, size)); }
 
     enum { is_bool, is_signed, is_unsigned, is_float };
@@ -198,6 +210,7 @@ private:
         value = static_cast<T>(result);
         return true;
     }
+    bool convert(double& value, std::integral_constant<int, is_float>) const { return !tfsjson_to_double(this, &value); }
     template<typename T>
     bool convert(T& value, std::integral_constant<int, is_float>) const {
         double result;
@@ -219,7 +232,7 @@ public:
 
     /** Name, without content (see string::operator bool) if it is not a member of an object */
     const string& name() const { return n; }
-    tfsjson_type_t type() const { return tfsjson_type(&n); }
+    tfsjson_type_t type() const { return static_cast<tfsjson_type_t>((n.flags >> TFSJSON_TYPE_OFFSET) & TFSJSON_TYPE_MASK); }
 
     /** Value, without content (see string::operator bool) if it is an object or an array or if already read */
     inline string value() const;
@@ -296,15 +309,22 @@ private:
     /* Next element at a level, the deeper ones are left */
     bool next(unsigned level, string& n) {
         id++;
+        const int result = depth == level ? tfsjson_next(&p, &n) : next_after_leave(level, n);
+        return !result || end_of_level(result, n);
+    }
+
+    /* The level is not the current one */
+    int next_after_leave(unsigned level, string& n) {
         for (; depth > level; depth--) {
             if (tfsjson_leave(&p)) {
-                return false;
+                return TFSJSON_MORE;
             }
         }
-        if (depth < level) {
-            return false;
-        }
-        const int result = tfsjson_next(&p, &n);
+        return depth < level ? TFSJSON_MORE : tfsjson_next(&p, &n);
+    }
+
+    /* No more element, always false */
+    bool end_of_level(int result, const string& n) {
         if (result == TFSJSON_END) {
             if (!n.buf) {
                 is_malformed = is_malformed || p.len; /* The level is not left */
@@ -316,7 +336,7 @@ private:
                 is_malformed = true;
             }
         }
-        return !result;
+        return false;
     }
 
     tfsjson_parser p;

@@ -66,6 +66,17 @@ static void test_view(const String& plain, const String& encoded, const std::str
     CHECK(encoded.raw().data() == encoded.buf && encoded.raw().size() == encoded.len && encoded != encoded.raw());
     CHECK(encoded.str() == decoded);
 
+    /* Long contents too */
+    for (unsigned size = 250; size < 260; size++) {
+        const std::string text = std::string(encoded.buf, encoded.len) + std::string(size - encoded.len, 'c');
+        String longer = encoded;
+        longer.buf = text.data();
+        longer.len = size;
+        v = longer.view(buffer);
+        CHECK(buffer == decoded + std::string(size - encoded.len, 'c') && v.data() == buffer.data() && v.size() == buffer.size());
+    }
+    v = encoded.view(buffer);
+
     /* No content is not the same as an empty content */
     v = none.view(buffer);
     CHECK(v.empty() && none.raw().empty() && std::string(v).empty() && none.str().empty() && buffer == decoded);

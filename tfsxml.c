@@ -163,7 +163,7 @@ int tfsxml_init(tfsxml_string* priv, const void* buf, unsigned len, unsigned ver
     }
 
     /* Init */
-    priv->buf = (const char*)buf;
+    priv->buf = buf_8;
     priv->len = len;
     priv->flags = 0;
 

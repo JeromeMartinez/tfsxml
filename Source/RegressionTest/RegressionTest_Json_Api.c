@@ -259,15 +259,21 @@ static void test_types(void) {
     CHECK(next_is("b", TFSJSON_NUMBER) && value_is("2", TFSJSON_NUMBER) && tfsjson_next(&p, &n) == -1 && !p.len);
     CHECK(!start("{\"a\":[1},\"b\":2}") && next_is(NULL, TFSJSON_OBJECT) && !tfsjson_enter(&p) && next_is("a", TFSJSON_ARRAY));
     CHECK(next_is("b", TFSJSON_NUMBER) && value_is("2", TFSJSON_NUMBER) && tfsjson_next(&p, &n) == -1 && !p.len); /* Same if skipped */
-    CHECK(!start("[1,]") && next_is(NULL, TFSJSON_ARRAY) && !tfsjson_enter(&p) && next_is(NULL, TFSJSON_NUMBER));
-    CHECK(end_is(NULL) && p.len == 1);
-    CHECK(end_is(NULL) && p.len == 1);
+    CHECK(!start("[1,]") && next_is(NULL, TFSJSON_ARRAY) && !tfsjson_enter(&p) && next_is(NULL, TFSJSON_NUMBER) && end_is("]") && !p.len);
+    CHECK(!start("{\"a\":1 , }") && next_is(NULL, TFSJSON_OBJECT) && !tfsjson_enter(&p) && next_is("a", TFSJSON_NUMBER) && end_is("}") && !p.len);
+    CHECK(!start("[1,,2]") && next_is(NULL, TFSJSON_ARRAY) && !tfsjson_enter(&p) && next_is(NULL, TFSJSON_NUMBER) && end_is(NULL) && end_is(NULL) && p.len == 3);
+    CHECK(!start("[,1]") && next_is(NULL, TFSJSON_ARRAY) && !tfsjson_enter(&p) && end_is(NULL) && p.len == 3);
     CHECK(!start("[\"a\":1]") && next_is(NULL, TFSJSON_ARRAY) && !tfsjson_enter(&p) && next_is(NULL, TFSJSON_STRING));
     CHECK(end_is(NULL));
-    CHECK(!start("{1}") && next_is(NULL, TFSJSON_OBJECT) && !tfsjson_enter(&p));
-    CHECK(end_is(NULL));
-    CHECK(!start("{\"a\"}") && next_is(NULL, TFSJSON_OBJECT) && !tfsjson_enter(&p));
-    CHECK(end_is(NULL));
+    /* Members without name or without value are values without name */
+    CHECK(!start("{1,\"a\",\"b\":2,\"c\" , [3],\"d\"}") && next_is(NULL, TFSJSON_OBJECT) && !tfsjson_enter(&p));
+    CHECK(next_is(NULL, TFSJSON_NUMBER) && value_is("1", TFSJSON_NUMBER));
+    CHECK(next_is(NULL, TFSJSON_STRING) && value_is("a", TFSJSON_STRING));
+    CHECK(next_is("b", TFSJSON_NUMBER) && value_is("2", TFSJSON_NUMBER));
+    CHECK(next_is(NULL, TFSJSON_STRING)); /* Skipped */
+    CHECK(next_is(NULL, TFSJSON_ARRAY) && !tfsjson_enter(&p) && next_is(NULL, TFSJSON_NUMBER) && end_is("]"));
+    CHECK(next_is(NULL, TFSJSON_STRING) && value_is("d", TFSJSON_STRING) && end_is("}") && !p.len);
+    CHECK(!start("{\"a\":}") && next_is(NULL, TFSJSON_OBJECT) && !tfsjson_enter(&p) && end_is(NULL) && p.len == 5);
 
     /* Types of all levels are not kept, valid content must be parsed at any depth: {"a":[{"a":[...1],"b":["c"]},"d"],"b":["c"]} */
     for (depth = 1; depth < 12; depth++) {
@@ -384,9 +390,10 @@ static void test_long_names(void) {
 /* After malformed content: functions still return -1 without advancing, tfsjson_leave skips the end of the element */
 static void test_after_malformed(void) {
     static const char* const contents[] = {
-        "{\"a\":[1,],\"b\":2}",
-        "{\"a\":{1},\"b\":2}",
-        "{\"a\":{\"c\"},\"b\":2}"
+        "{\"a\":[1,,2],\"b\":2}",
+        "{\"a\":[1 2],\"b\":2}",
+        "{\"a\":{\"c\":},\"b\":2}",
+        "{\"a\":[\"c\":1],\"b\":2}"
     };
     size_t i;
     for (i = 0; i < sizeof(contents) / sizeof(contents[0]); i++) {

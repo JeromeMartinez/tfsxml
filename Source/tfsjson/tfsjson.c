@@ -33,7 +33,7 @@ SOFTWARE.
  * 0: an element was announced by tfsjson_next, its value is not consumed
  * 1: an element was consumed at the current level, a comma is expected before the next one
  * 2: skipping is in progress and is inside a string
- * 3: a comma was consumed, an element is expected
+ * 3: not used
  * 4-14: skipping is in progress, count of brackets to close
  * 15-20: types of the last entered elements (1 for an array, 0 for an object), the last one is the lowest bit,
  *        the highest set bit is not a type but the end of the list (types of the other ones are forgotten)
@@ -45,7 +45,6 @@ SOFTWARE.
 #define FLAG_IS_PENDING     (1U << 0)
 #define FLAG_NEED_COMMA     (1U << 1)
 #define FLAG_IS_IN_STRING   (1U << 2)
-#define FLAG_IS_AFTER_COMMA (1U << 3)
 #define SKIP_ONE            (1U << 4)
 #define SKIP_MASK           (0x7FFU << 4)
 #define TYPES_ONE           (1U << 15)
@@ -383,7 +382,7 @@ static void leave_level(tfsjson_string* priv) {
     if (types < TYPES_ONE) {
         types = TYPES_ONE; /* Type of the upper level is forgotten, it is known again with its next element */
     }
-    priv->flags &= ~(TYPES_MASK | FLAG_IS_AFTER_COMMA);
+    priv->flags &= ~TYPES_MASK;
     priv->flags |= (types & TYPES_MASK) | FLAG_NEED_COMMA;
     priv->flags -= DEPTH_ONE;
 }
@@ -542,7 +541,6 @@ int tfsjson_next(tfsjson_string* priv, tfsjson_string* n) {
     if ((priv->flags & FLAG_NEED_COMMA) && *priv->buf == ',') {
         next_char(priv);
         priv->flags &= ~FLAG_NEED_COMMA;
-        priv->flags |= FLAG_IS_AFTER_COMMA;
         skip_spaces(priv);
         if (!priv->len) {
             return 1;
@@ -550,12 +548,9 @@ int tfsjson_next(tfsjson_string* priv, tfsjson_string* n) {
     }
     priv_bak = *priv;
 
-    /* End of the current level, whatever is the type of the bracket (same as when skipping) */
+    /* End of the current level, whatever is the type of the bracket and even after a comma (same as when skipping) */
     types = priv->flags & TYPES_MASK;
     if (*priv->buf == '}' || *priv->buf == ']') {
-        if (priv->flags & FLAG_IS_AFTER_COMMA) {
-            return -1; /* Malformed */
-        }
         n->buf = priv->buf;
         n->len = 1;
         next_char(priv);
@@ -569,7 +564,7 @@ int tfsjson_next(tfsjson_string* priv, tfsjson_string* n) {
         return -1; /* Malformed */
     }
 
-    /* Name, it is a string followed by a colon */
+    /* Name, it is a string followed by a colon. If it is missing in an object, the element has no name */
     if ((priv->flags & DEPTH_MASK) && (types == TYPES_ONE || !(types & TYPES_ONE))) {
         const int is_object = types != TYPES_ONE; /* Else not known */
         int result = -1;
@@ -603,9 +598,6 @@ int tfsjson_next(tfsjson_string* priv, tfsjson_string* n) {
             n->buf = NULL;
             n->len = 0;
             n->flags = 0;
-            if (is_object) {
-                return -1; /* Malformed */
-            }
         }
         if (!is_object) {
             /* The type of the current level is now known */
@@ -623,7 +615,7 @@ int tfsjson_next(tfsjson_string* priv, tfsjson_string* n) {
         return -1; /* Malformed */
     }
     n->flags |= (unsigned)type << TYPE_OFFSET;
-    priv->flags &= ~(TYPES_MASK | FLAG_IS_AFTER_COMMA);
+    priv->flags &= ~TYPES_MASK;
     priv->flags |= types | FLAG_IS_PENDING;
     return 0;
 }

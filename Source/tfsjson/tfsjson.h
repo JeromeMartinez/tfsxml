@@ -60,6 +60,7 @@ extern "C"
  *       is valid, the loops of the caller end, and priv->buf is at the malformed place (n->buf is NULL with tfsjson_next).
  *       tfsjson_leave skips the end of the malformed element, for continuing with the following ones.
  *       A closing bracket always closes the current level, even if it is not the expected one (e.g. "[1}")
+ *       or if it is after a comma (e.g. "[1,]")
  *
  * @note nesting depth is limited to 2047 entered levels, tfsjson_enter returns -1 for the next one (as if it was not possible to enter).
  *       It is then skipped by the next call, as any not entered element.
@@ -99,7 +100,8 @@ int tfsjson_init(tfsjson_string* priv, const void* buf, unsigned len, unsigned v
  *
  * @param priv  pointer to a tfsjson_string dedicated instance, private use by the parser
  * @param n  pointer to tfsjson_string instance receiving the element name,
- *           n->buf is NULL and n->len is 0 if the element has no name (item of an array, root value)
+ *           n->buf is NULL and n->len is 0 if the element has no name (item of an array, root value,
+ *           or malformed member of an object: "{1}" and "{\"a\"}" have a value without name)
  *
  * @return  0 if an element is available at the current level
  *          -1 if no element is available at the current level, the parser is then at the upper level

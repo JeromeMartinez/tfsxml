@@ -107,10 +107,12 @@ it is entered or skipped. Numbers are provided as text.
 
 It is not a validator: malformed content is parsed as much as possible, without
 crash or hang. A closing bracket always closes the current level, even if it is
-not the expected one: `b` is read in `{"a":[1},"b":2}`. In entered elements,
-commas without next element (`[1,]`) and missing or unexpected names are
-refused. Skipped content is not checked. `TFSJSON_NO_LIBC` removes the use of
-`memchr()`.
+not the expected one (`b` is read in `{"a":[1},"b":2}`) or if it is after a
+comma (`[1,]`). A member of an object without name or without value (`{1}`,
+`{"a"}`) is provided as a value without name, as an item of an array. In entered
+elements, other errors are refused: missing comma (`[1 2]`), missing value
+(`{"a":}`, `[1,,2]`), name in an array (`["a":1]`), incorrect literal. Skipped
+content is not checked. `TFSJSON_NO_LIBC` removes the use of `memchr()`.
 
 When content is refused, functions return -1 and the parser no longer advances:
 what was already provided is valid, the loops of the caller end as at the end of

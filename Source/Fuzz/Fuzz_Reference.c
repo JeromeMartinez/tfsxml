@@ -48,6 +48,11 @@ SOFTWARE.
 #define tfsxml_strcmp_charp ref_tfsxml_strcmp_charp
 #define tfsxml_strncmp_charp ref_tfsxml_strncmp_charp
 #define tfsxml_strstr_charp ref_tfsxml_strstr_charp
+#define tfsxml_text ref_tfsxml_text
+#define tfsxml_local_name ref_tfsxml_local_name
+#define tfsxml_prefix ref_tfsxml_prefix
+#define tfsxml_strcmp_local_charp ref_tfsxml_strcmp_local_charp
+#define tfsxml_strcmp_prefix_charp ref_tfsxml_strcmp_prefix_charp
 
 /* Walker renamed */
 #define REGRESSIONTEST_PREFIX ref_

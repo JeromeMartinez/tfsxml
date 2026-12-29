@@ -432,6 +432,9 @@ static int handle_random(walker* w) {
             }
             break;
         case 4: /* Leave the current level */
+            if (!w->depth) {
+                break; /* No entered element, see the unit tests */
+            }
             do_simple(w, call_leave);
             return 1;
         case 5: /* Enter after value */

@@ -161,12 +161,14 @@ jobs:
       - name: tinyxml2
         run: git clone --depth 1 --branch 6.2.0 https://github.com/leethomason/tinyxml2.git Reference_tinyxml2
       - name: Compile
+        id: compile
         run: |
           cmake -S Project/CMake -B Build -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_BUILD_TYPE=RelWithDebInfo -DTFSXML_BUILD_FUZZER=ON -DTFSXML_BUILD_EXAMPLES=OFF -DTFSXML_TINYXML2_REFERENCE="${PWD}/Reference_tinyxml2"
           cmake --build Build -j4
       - name: Check
         run: ctest --test-dir Build --output-on-failure --no-tests=error -R TinyXml2
       - name: Fuzz
+        if: ${{ !cancelled() && steps.compile.outcome == 'success' }}
         run: |
           mkdir -p Corpus
           Build/tfsxml_Fuzz_TinyXml2 -fork=4 -max_total_time=300 -max_len=4096 -timeout=20 -dict=Source/Fuzz/Fuzz.dict -artifact_prefix=./ Corpus ../tfsxml-RegressionTestingFiles/TinyXml2 ../tfsxml-RegressionTestingFiles/Files
@@ -182,7 +184,8 @@ jobs:
             oom-*
           if-no-files-found: ignore
 
-  # libFuzzer, and comparison with the previous version (informative: intended changes are reported too)
+  # libFuzzer, and comparison with the previous version
+  # A failed step does not prevent the next ones from running, so all the issues are reported, but the job is failed
   Fuzz:
     runs-on: ubuntu-26.04
     steps:
@@ -214,6 +217,7 @@ jobs:
           Build/tfsxml_Fuzz -fork=4 -max_total_time=300 -max_len=4096 -timeout=20 -dict=Source/Fuzz/Fuzz.dict -artifact_prefix=./ Corpus ../tfsxml-RegressionTestingFiles/Files
       - name: Reference version
         id: reference
+        if: ${{ !cancelled() }}
         run: |
           base="${{ github.event.pull_request.base.sha || github.event.before }}"
           if [ -n "${base}" ] && git cat-file -e "${base}:Source/tfsxml/tfsxml.c" 2>/dev/null && git cat-file -e "${base}:Source/tfsxml/tfsxml.h" 2>/dev/null; then
@@ -223,8 +227,7 @@ jobs:
             echo "path=${PWD}/Reference/tfsxml.c" >> "${GITHUB_OUTPUT}"
           fi
       - name: Fuzz compared to the reference version
-        if: steps.reference.outputs.path
-        continue-on-error: true
+        if: ${{ !cancelled() && steps.reference.outputs.path }}
         run: |
           cmake -S Project/CMake -B Build_Reference -DCMAKE_C_COMPILER=clang -DCMAKE_BUILD_TYPE=RelWithDebInfo -DTFSXML_BUILD_FUZZER=ON -DTFSXML_BUILD_TESTS=OFF -DTFSXML_BUILD_EXAMPLES=OFF -DTFSXML_FUZZ_REFERENCE="${{ steps.reference.outputs.path }}"
           cmake --build Build_Reference -j4

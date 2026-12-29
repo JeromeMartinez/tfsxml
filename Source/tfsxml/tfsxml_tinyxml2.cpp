@@ -31,6 +31,7 @@ SOFTWARE.
 
 #include "tfsxml_tinyxml2.h"
 #include "tfsxml.h"
+#include <cctype>
 #include <cstdarg>
 #include <cstdlib>
 #include <new>
@@ -50,7 +51,9 @@ enum {
     TFSXML_NEWLINES = 0x02,     /* CR LF, LF CR and CR become LF */
     TFSXML_COLLAPSE = 0x04,     /* Whitespaces are collapsed (COLLAPSE_WHITESPACE) */
     TFSXML_RAW      = 0x100,    /* Value not yet decoded */
-    TFSXML_RAW_NAME = 0x200     /* Attribute name not yet copied */
+    TFSXML_RAW_NAME = 0x200,    /* Attribute name not yet copied */
+    TFSXML_PARSED   = 0x400,    /* Value from tfsxml, its flags are after TFSXML_PARSED_SHIFT */
+    TFSXML_PARSED_SHIFT = 16
 };
 
 static const struct {
@@ -161,6 +164,52 @@ static const char* tfsxml_character_reference(const char* p, const char* end, ch
     return semicolon + 1;
 }
 
+/* Return true if tfsxml and tinyxml2 decode the content the same way: all "&" are the start of
+ * a predefined entity or of a reference to a valid character */
+static bool tfsxml_is_standard(const char* p, const char* end)
+{
+    while (p < end && (p = (const char*)memchr(p, '&', (size_t)(end - p)))) {
+        p++;
+        const char* semicolon = (const char*)memchr(p, ';', (size_t)(end - p < 9 ? end - p : 9));
+        if (!semicolon) {
+            return false;
+        }
+        const size_t length = (size_t)(semicolon - p);
+        if (*p == '#') {
+            const bool isHexa = p[1] == 'x';
+            unsigned long value = 0;
+            for (const char* q = p + (isHexa ? 2 : 1); q < semicolon; q++) {
+                if (isHexa ? !isxdigit((unsigned char)*q) : (*q < '0' || *q > '9')) {
+                    return false;
+                }
+                value = value * (isHexa ? 16 : 10) + (unsigned long)(*q <= '9' ? *q - '0' : (*q | 0x20) - 'a' + 10);
+            }
+            if (!value || (value >= 0xD800 && value < 0xE000) || value > 0x10FFFF) {
+                return false;
+            }
+        }
+        else {
+            size_t i = 0;
+            while (i < 5 && (tfsxml_entities[i].length != length || memcmp(p, tfsxml_entities[i].pattern, length))) {
+                i++;
+            }
+            if (i == 5) {
+                return false;
+            }
+        }
+        p = semicolon + 1;
+    }
+    return true;
+}
+
+/* tfsxml_decode output, it may be in the same memory as the input (never longer) */
+static void tfsxml_decode_append(void* s, const char* buf, unsigned len)
+{
+    char** out = (char**)s;
+    memmove(*out, buf, len);
+    *out += len;
+}
+
 /* Whitespace collapsing of a string ended by NUL (COLLAPSE_WHITESPACE) */
 static char* tfsxml_collapse(char* s)
 {
@@ -212,6 +261,7 @@ private:
         char*   nameEnd;
         char*   value;
         char*   valueEnd;
+        unsigned flags;             /* TFSXML_PARSED and flags of tfsxml, 0 if not from tfsxml */
     };
     struct Tag {
         XMLElement::ElementClosingType closingType;
@@ -225,7 +275,7 @@ private:
     char* SkipWhiteSpace(char* p) const;
     bool Restart(char* p);
     bool Tail(char* p);
-    bool SplitText(char* p, char* e);
+    bool SplitText(char* p, char* e, unsigned flags);
     bool Markup(const tfsxml_string& n);
     bool StartTag(const tfsxml_string& n);
     bool EndTag(const tfsxml_string& n);
@@ -235,7 +285,7 @@ private:
     bool AddAttr(const Attr& attr);
     bool LevelEnd();
     void AddNode(XMLNode* node, char* start, char* e, char* pos, unsigned flags);
-    void AddText(char* start, char* e, char* pos, bool cdata);
+    void AddText(char* start, char* e, char* pos, bool cdata, unsigned flags = 0);
     bool AddDeclaration(char* start, char* e, char* pos);
     void Error(XMLError error, const char* pos, const char* format = 0, const char* arg = 0);
     void ErrorName(XMLError error, const char* pos, const Tag& tag);
@@ -322,7 +372,7 @@ void TfsxmlParser::Run()
         tfsxml_string t, n;
         int result = Call(tfsxml_text, &t);
         if (!result && t.buf == cur) {
-            if (!SplitText(cur, (char*)t.buf + t.len)) {
+            if (!SplitText(cur, (char*)t.buf + t.len, TFSXML_PARSED | (t.flags << TFSXML_PARSED_SHIFT))) {
                 return;
             }
             cur = (char*)t.buf + t.len;
@@ -446,7 +496,7 @@ bool TfsxmlParser::Tail(char* p)
 }
 
 /* Text from tfsxml: CDATA sections are separate nodes, whitespace only texts are ignored */
-bool TfsxmlParser::SplitText(char* p, char* e)
+bool TfsxmlParser::SplitText(char* p, char* e, unsigned flags)
 {
     for (;;) {
         char* lt = (char*)memchr(p, '<', (size_t)(e - p));
@@ -456,7 +506,7 @@ bool TfsxmlParser::SplitText(char* p, char* e)
             q++;
         }
         if (q < textEnd) {
-            AddText(p, textEnd, q, false);
+            AddText(p, textEnd, q, false, flags);
         }
         if (!lt) {
             return true;
@@ -572,6 +622,7 @@ bool TfsxmlParser::FastStartTag(const tfsxml_string& n, Tag& tag)
         attr.nameEnd = (char*)an.buf + an.len;
         attr.value = (char*)av.buf;
         attr.valueEnd = (char*)av.buf + av.len;
+        attr.flags = TFSXML_PARSED | (av.flags << TFSXML_PARSED_SHIFT);
         if (!AddAttr(attr)) {
             return false;
         }
@@ -624,6 +675,7 @@ bool TfsxmlParser::ParseTag(char* lt, Tag& tag)
         }
         if (XMLUtil::IsNameStartChar((unsigned char)*p)) {
             Attr attr;
+            attr.flags = 0;
             attr.name = p;
             while (p < end && XMLUtil::IsNameChar((unsigned char)*p)) {
                 p++;
@@ -715,7 +767,7 @@ bool TfsxmlParser::HandleTag(char* lt, const Tag& tag)
         attribute->_value = attrs[i].value;
         attribute->_valueEnd = attrs[i].valueEnd;
         attribute->_parsePos = attrs[i].name;
-        attribute->_flags = attrFlags | TFSXML_RAW | TFSXML_RAW_NAME;
+        attribute->_flags = attrFlags | attrs[i].flags | TFSXML_RAW | TFSXML_RAW_NAME;
         *next = attribute;
         next = &attribute->_next;
     }
@@ -771,11 +823,11 @@ void TfsxmlParser::AddNode(XMLNode* node, char* start, char* e, char* pos, unsig
     }
 }
 
-void TfsxmlParser::AddText(char* start, char* e, char* pos, bool cdata)
+void TfsxmlParser::AddText(char* start, char* e, char* pos, bool cdata, unsigned flags)
 {
     XMLText* text = new (doc->Alloc(sizeof(XMLText))) XMLText(doc);
     text->_isCData = cdata;
-    AddNode(text, start, e, pos, cdata ? (unsigned)TFSXML_NEWLINES : textFlags);
+    AddNode(text, start, e, pos, cdata ? (unsigned)TFSXML_NEWLINES : (textFlags | flags));
 }
 
 /* Declarations are accepted only at the document level before any other node */
@@ -1027,7 +1079,7 @@ const char* XMLAttribute::Name() const
 const char* XMLAttribute::Value() const
 {
     if (_flags & TFSXML_RAW) {
-        _value = _document->Decode(_value, _valueEnd, _flags & (TFSXML_ENTITIES | TFSXML_NEWLINES));
+        _value = _document->Decode(_value, _valueEnd, _flags & ~(unsigned)(TFSXML_RAW | TFSXML_RAW_NAME));
         _flags &= ~(unsigned)(TFSXML_RAW | TFSXML_ENTITIES | TFSXML_NEWLINES);
     }
     return _value;
@@ -1445,6 +1497,20 @@ void XMLDocument::FreeAll()
 /* Copy of raw content, decoded as tinyxml2 does */
 const char* XMLDocument::Decode(const char* start, const char* end, unsigned flags) const
 {
+    if ((flags & TFSXML_ENTITIES) && (flags & TFSXML_PARSED) && tfsxml_is_standard(start, end)) {
+        /* Line endings first, "&#13;" is not a line ending */
+        const bool hasNewLines = end != start && memchr(start, '\r', (size_t)(end - start));
+        char* s = (char*)Decode(start, end, hasNewLines ? flags & TFSXML_NEWLINES : 0);
+        char* sEnd = s;
+        tfsxml_string v;
+        v.buf = s;
+        v.len = (unsigned)strlen(s);
+        v.flags = flags >> TFSXML_PARSED_SHIFT;
+        tfsxml_decode(&sEnd, &v, tfsxml_decode_append);
+        *sEnd = '\0';
+        return (flags & TFSXML_COLLAPSE) ? tfsxml_collapse(s) : s;
+    }
+
     char* out = (char*)Alloc((size_t)(end - start) + 1);
     size_t q = 0;
     if (!(flags & (TFSXML_ENTITIES | TFSXML_NEWLINES))) {

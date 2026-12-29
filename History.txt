@@ -6,7 +6,8 @@ x Correction
 
 Next version
 --------------
-+ Regression test: comparison of the traces of tfsxml (without the compatibility layer) with tinyxml2
++ tinyxml2 compatibility layer: values are decoded with tfsxml_decode if it has the same behavior as tinyxml2,
+  so tfsxml_decode is also compared with tinyxml2 by the regression tests and the fuzzer
 + Regression test: check that the time is linear with the size of the content
 x tfsxml_value: the value is returned as soon as its end is known, the rest of the element is skipped by the next call
   (was waiting for the end of the element, with quadratic time when data is provided in chunks)

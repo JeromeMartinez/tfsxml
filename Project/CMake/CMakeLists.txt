@@ -266,7 +266,6 @@ if(TFSXML_BUILD_TESTS)
     if(TFSXML_TINYXML2_REFERENCE)
       add_executable(tfsxml_RegressionTest_TinyXml2_Reference
         ${tfsxml_SOURCES_PATH}/RegressionTest/RegressionTest_TinyXml2.cpp
-        ${tfsxml_SOURCES_PATH}/RegressionTest/RegressionTest_Trace.c
         ${tfsxml_SOURCES_PATH}/tfsxml/tfsxml_tinyxml2.cpp
         ${TFSXML_TINYXML2_REFERENCE}/tinyxml2.cpp)
       target_link_libraries(tfsxml_RegressionTest_TinyXml2_Reference PRIVATE tfsxml)
@@ -276,8 +275,6 @@ if(TFSXML_BUILD_TESTS)
       if(EXISTS "${TFSXML_TESTING_FILES}/TinyXml2" AND EXISTS "${TFSXML_TESTING_FILES}/Files")
         add_test(NAME tfsxml_RegressionTest_TinyXml2_Reference
                  COMMAND tfsxml_RegressionTest_TinyXml2_Reference --reference ${TFSXML_TESTING_FILES}/TinyXml2 ${TFSXML_TESTING_FILES}/Files)
-        add_test(NAME tfsxml_RegressionTest_TinyXml2_Trace
-                 COMMAND tfsxml_RegressionTest_TinyXml2_Reference --trace ${TFSXML_TESTING_FILES}/TinyXml2 ${TFSXML_TESTING_FILES}/Files)
       endif()
     endif()
   endif()

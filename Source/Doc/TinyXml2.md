@@ -124,7 +124,9 @@ decoded when they are read for the first time).
 
 tfsxml provides the text (`tfsxml_text()`, CDATA sections are then split in
 separate nodes), the markup (`tfsxml_next()`), the end tag names and the
-attributes (`tfsxml_attr()`). Each start and end tag is checked with the
+attributes (`tfsxml_attr()`). Values with only valid references are decoded with
+`tfsxml_decode()`, other ones (invalid references) are decoded here with the
+quirks of tinyxml2. Each start and end tag is checked with the
 tinyxml2 grammar. When tfsxml and tinyxml2 would not split a tag the same way
 (malformed tags, e.g. whitespace after `<` or a vertical tab in a tag), the tag
 is parsed with the tinyxml2 grammar and tfsxml is restarted after it

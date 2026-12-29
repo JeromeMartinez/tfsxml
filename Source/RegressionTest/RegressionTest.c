@@ -108,7 +108,7 @@ static int ends_with(const char* s, const char* end) {
 /* .xml files, or any file except expected traces and documentation with --check-only */
 static int is_input(const char* name) {
     if (option_check_only) {
-        return !ends_with(name, ".xml.txt") && !ends_with(name, ".tinyxml2.txt") && strcmp(name, "ReadMe.txt");
+        return !ends_with(name, ".xml.txt") && strcmp(name, "ReadMe.txt");
     }
     return ends_with(name, ".xml");
 }

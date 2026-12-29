@@ -58,7 +58,7 @@ dnl -------------------------------------------------------------------------
 dnl No C library
 dnl
 if test "$enable_no_libc" = "yes"; then
-	CFLAGS="$CFLAGS -DTFSXML_NO_LIBC"
+	CFLAGS="$CFLAGS -DTFSXML_NO_LIBC -DTFSJSON_NO_LIBC"
 fi
 
 dnl -------------------------------------------------------------------------

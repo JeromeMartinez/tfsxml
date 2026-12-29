@@ -13,7 +13,8 @@ merging a change and before a release.
 | Memory and undefined behavior | `RegressionTest` and `Fuzz` built with sanitizers | any sanitizer report |
 | Robustness | `Fuzz` (coverage-guided) | crash, hang, sanitizer report, any check of the fuzz target |
 | Behavior changes | `Fuzz` built with a reference version | trace different from the trace of the reference version |
-| Portability | CI | warning or failure with GCC, Clang, MSVC, C89, C++, signed and unsigned `char`, without C library |
+| Generated documents | `Generate.py` with `RegressionTest_TinyXml2_Reference` and `RegressionTest` | result different from tinyxml2 or from the Python `json` module |
+| Portability | CI | warning or failure with GCC, Clang, MSVC (CMake, and the solutions of Visual Studio 2022 and 2026), C89, C++, signed and unsigned `char`, without C library |
 | Time complexity | `RegressionTest` | time not linear with the size of the content (e.g. quadratic) |
 | tfsjson | `RegressionTest`, `Fuzz_Json` | same checks as above with the JSON parser (except speed and comparison with a reference version) |
 | Speed | `RegressionTest --speed` | slower than the reference version |
@@ -93,10 +94,13 @@ in chunks for the contents without long item). The CPU time must increase as
 the size does: it fails if the time is multiplied by more than 10 when the size
 is multiplied by 4 (4 is expected, 16 if quadratic). Times lower than 5 ms are
 considered as 5 ms, and the lowest of up to 5 measures is used, so the result
-does not depend on the speed or the load of the machine. Long items (text,
-name, attributes, comment...) are not tested with data in chunks: an item is
-returned in a single buffer, so it is parsed again from its start after each new
-chunk by design.
+does not depend on the speed or the load of the machine. A long item (text,
+attribute value, comment...) is returned in a single buffer, but the search of
+its end is resumed near the end of the previous buffer (4 KiB blocks with
+tfsxml, less than 1% of the length checked again with tfsjson). Only long names,
+long numbers and long whitespaces in markup are parsed again from their start
+after each new chunk, they are not tested with data in chunks.
+`RegressionTest_TinyXml2` does the same check with the compatibility layer.
 
 It is run with the unit tests, `--no-time` disables it. When a pattern could
 have a non linear time, add it in `time_patterns`.
@@ -121,9 +125,30 @@ have a non linear time, add it in `time_patterns`.
 `Source/Fuzz/Fuzz_Json.dict`, seed corpus in `Json`) does the same with tfsjson,
 without reference implementation.
 
+The fuzzers are built with blocks of 4 bytes instead of 4 KiB (`TFSXML_BLOCK`),
+so the resume of long items is also tested with small contents.
+
 The seed corpus is the test files, with the dictionary `Source/Fuzz/Fuzz.dict`.
 The first directory given to the fuzzer receives the new inputs (libFuzzer
 behavior): always give a corpus directory first, never the test files.
+The CI keeps the corpus between 2 runs (cache, after a merge keeping only the
+useful inputs).
+
+### Generated documents
+
+`Generate.py` writes random documents, always the same ones for a seed:
+well-formed XML, malformed XML and JSON. The XML documents are compared with
+tinyxml2 through the compatibility layer, the JSON ones with the `json` module
+of Python, and all of them are tested with data in chunks. The CI does it with
+the seed of the run (displayed in the log).
+```sh
+python3 Source/RegressionTest/Generate.py xml Generated/Xml 2000 1
+python3 Source/RegressionTest/Generate.py malformed Generated/Malformed 2000 1
+python3 Source/RegressionTest/Generate.py json Generated/Json 2000 1
+RegressionTest_TinyXml2_Reference --no-time --reference Generated/Xml Generated/Malformed
+python3 Source/RegressionTest/Generate.py check-json RegressionTest Generated/Json
+RegressionTest --no-time --check-only Generated
+```
 
 ## When to run what
 
@@ -327,9 +352,8 @@ Results are in MB/s for the walks `tree` (all elements entered), `value`
 (elements entered until a depth, value of the elements at this depth), `skip`
 (content of the root element skipped by the parser), `decode` (same as value,
 with decoding), with all data at once and with chunks of 4 KiB.
-A value is parsed again from its start after each new chunk until it is
-complete, so a long value is slow with small chunks (by design, it is returned
-in a single buffer). The sub-elements after the value have no impact.
+The contents `json` (objects), `jsonlist` (strings) and `jsontext` (a long
+string) are parsed with tfsjson, with all data at once.
 
 Build the tool with the same compiler and
 options with the current and the reference `tfsxml.c`, run both on an idle

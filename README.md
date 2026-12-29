@@ -106,7 +106,11 @@ boolean, null) from its name or its value. An object or an array has no value,
 it is entered or skipped. Numbers are provided as text.
 
 It is not a validator: malformed content is parsed as much as possible, without
-crash or hang. Nesting depth is limited to 16383 levels.
+crash or hang. In entered elements, mismatched brackets (`[1}`), commas without
+next element (`[1,]`) and missing or unexpected names are refused; mismatched
+brackets may not be detected when leaving more than 5 levels. Skipped content is
+not checked. Nesting depth is limited to 2047 levels. `TFSJSON_NO_LIBC` removes
+the use of `memchr()`.
 
 See [HowToUse_Json.c](Source/Example/HowToUse_Json.c) for a complete example.
 
@@ -114,13 +118,13 @@ See [HowToUse_Json.c](Source/Example/HowToUse_Json.c) for a complete example.
 
 tfsxml is not a validating parser:
 - UTF-8 (or ASCII compatible) content only, a UTF-16 content is rejected
-- no DTD processing (a DOCTYPE internal subset with `>` is not supported), no custom entities
+- no DTD processing (a DOCTYPE with its internal subset is provided as a whole), no custom entities
 - names are not decoded, namespaces are not processed (prefixes are not
   resolved to namespace URIs, they can only be compared)
 - end tags are counted, not matched with start tags (the name in the end tag
   is provided for checking it)
 - malformed content is parsed as much as possible, without crash or hang
-- nesting depth is limited to 2^24 levels when data is provided in several chunks
+- nesting depth is limited to 2^20 levels when data is provided in several chunks
 
 ## Build
 

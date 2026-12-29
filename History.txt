@@ -8,16 +8,21 @@ Next version
 --------------
 + tfsjson: JSON parser with the same principles as tfsxml (tfsjson.h, tfsjson.c, tfsjson library),
   with regression tests, fuzz target and example
++ DOCTYPE is provided as a whole, with its internal subset (was cut at the first ">", even in the internal subset or in a quoted string)
++ Data in chunks: time is linear with long texts, attribute values, comments... (their end was searched again from their start after each new chunk)
 + tinyxml2 compatibility layer: values are decoded with tfsxml_decode if it has the same behavior as tinyxml2,
   so tfsxml_decode is also compared with tinyxml2 by the regression tests and the fuzzer
 + Regression test: check that the time is linear with the size of the content
++ Regression test: generated documents compared with tinyxml2 (XML) and Python (JSON), speed of tfsjson
++ CI: Visual Studio solutions, corpus of the fuzzers kept between 2 runs
+x tinyxml2 compatibility layer: quadratic time with a lot of attributes in an element, or with a lot of "&#" without valid reference
 x tfsxml_value: the value is returned as soon as its end is known, the rest of the element is skipped by the next call
   (was waiting for the end of the element, with quadratic time when data is provided in chunks)
 x tfsxml_decode: "<![CDATA[...]]>" in an attribute value having an entity was decoded as a CDATA section, now kept as is
 x tfsxml_leave: the current element was not left if the skip of its last sub-element was interrupted (need of more data)
 x tfsxml_leave: -1 is returned if no element is entered (was skipping the content until the end of the buffer)
 x tfsxml_decode: quadratic time with many "<![CDATA[" without "]]>" in an attribute value having an entity
-x Streaming: depth of a skipped content is limited to 2^24 levels (was 2^30)
+x Streaming: depth of a skipped content is limited to 2^20 levels (was 2^30)
 x Differential fuzzing: build with a reference version having tfsxml_text and the namespace functions
 + Differential fuzzing: intended changes are declared by rules, other differences are still failures
 x CI: differences with the reference version were reported as a success

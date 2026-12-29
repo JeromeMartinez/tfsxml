@@ -294,18 +294,18 @@ JSON:
 
 | Library | Mixed, 1 KB | Mixed, 100 KB | Mixed, 10 MB | Mixed, 1 GB | Long texts | Numbers | Small objects | Find | Memory, long texts | Memory, numbers | Extra size |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| **tfsjson, C** | 1220 | 1271 | 1080 | 1052 | 7593 | 332 | 502 | 2816 | 0 | 0 | 16.5 KB |
-| **tfsjson, C++** | 990 | 1056 | 907 | 910 | 7276 | 249 | 383 | 2785 | 0 | 0 | 17.2 KB |
-| simdjson, On-Demand | 1522 | 1474 | 1092 | 1080 | 7355 | 312 | 538 | 2767 | 5.7 x | 5.7 x | 543.6 KB |
-| yyjson, in place | 1258 | 1405 | 784 | 707 | 2734 | 359 | 542 | 1062 | 2.7 x | 2.7 x | 105.4 KB |
-| yyjson | 1182 | 1331 | 700 | 559 | 2575 | 347 | 532 | 917 | 3.7 x | 3.7 x | 105.4 KB |
-| RapidJSON, SAX (events), in place | 1319 | 1280 | 879 | 884 | 11408 | 360 | 465 | 1002 | 0 | 0 | 13.2 KB |
-| RapidJSON, DOM (tree), in place | 939 | 1115 | 714 | 620 | 10764 | 309 | 372 | 901 | < 0.1 x | 3.4 x | 18.0 KB |
-| RapidJSON, SAX (events) | 803 | 810 | 651 | 653 | 5231 | 361 | 367 | 705 | 0 | 0 | 16.0 KB |
-| RapidJSON, DOM (tree) | 601 | 657 | 502 | 420 | 4577 | 299 | 285 | 587 | 1.0 x | 3.4 x | 21.2 KB |
-| cJSON | 271 | 257 | 146 | 150 | 851 | 64 | 90 | 160 | 1.1 x | 7.4 x | 6.6 KB |
-| jsmn | 199 | 196 | 174 | 168 | 488 | 74 | 144 | 217 | < 0.1 x | 2.0 x | 7.0 KB |
-| nlohmann/json | 82 | 78 | 58 | 58 | 177 | 53 | 53 | 60 | 1.1 x | 3.3 x | 83.1 KB |
+| **tfsjson, C** | 1223 | 1251 | 1065 | 1030 | 7515 | 345 | 490 | 2763 | 0 | 0 | 17.4 KB |
+| **tfsjson, C++** | 1156 | 1182 | 992 | 971 | 7387 | 321 | 477 | 2838 | 0 | 0 | 19.3 KB |
+| simdjson, On-Demand | 1528 | 1470 | 1094 | 1080 | 7361 | 311 | 538 | 3320 | 5.7 x | 5.7 x | 543.6 KB |
+| yyjson, in place | 1259 | 1425 | 802 | 707 | 2735 | 355 | 544 | 1077 | 2.7 x | 2.7 x | 105.4 KB |
+| yyjson | 1186 | 1344 | 709 | 559 | 2575 | 354 | 533 | 926 | 3.7 x | 3.7 x | 105.4 KB |
+| RapidJSON, SAX (events), in place | 1323 | 1282 | 883 | 884 | 11435 | 357 | 466 | 1003 | 0 | 0 | 13.2 KB |
+| RapidJSON, DOM (tree), in place | 938 | 1108 | 716 | 620 | 10763 | 309 | 370 | 913 | < 0.1 x | 3.4 x | 18.0 KB |
+| RapidJSON, SAX (events) | 804 | 802 | 651 | 653 | 5233 | 361 | 367 | 704 | 0 | 0 | 16.0 KB |
+| RapidJSON, DOM (tree) | 601 | 657 | 493 | 420 | 4577 | 298 | 286 | 587 | 1.0 x | 3.4 x | 21.2 KB |
+| cJSON | 270 | 257 | 151 | 150 | 852 | 64 | 90 | 162 | 1.1 x | 7.4 x | 6.6 KB |
+| jsmn | 199 | 195 | 174 | 168 | 299 | 74 | 141 | 215 | < 0.1 x | 2.0 x | 7.0 KB |
+| nlohmann/json | 81 | 77 | 58 | 58 | 176 | 53 | 53 | 61 | 1.1 x | 3.3 x | 83.1 KB |
 
 - All the columns with a speed except "Find": all the names, attributes and values are read, decoded, numbers
   converted to `double` with JSON.
@@ -353,13 +353,13 @@ JSON:
 
 | Library | Pros | Cons |
 |---|---|---|
-| **tfsjson** | No allocation<br>Fast (1052 to 1271 MB/s with mixed content), similar to the fastest ones with a lot of numbers or small objects, and when only a part of the content is needed<br>Small (17 KB), C89, 1 file and 1 header<br>Content in several chunks<br>What is before an error is provided | Slower than simdjson with mixed content, and than yyjson and RapidJSON (in place) if it is small (less than 10 MB)<br>Slower than RapidJSON (in place) with long texts<br>Few errors are reported<br>Content is read only once and in order, no tree<br>No writing |
+| **tfsjson** | No allocation<br>Fast (1030 to 1251 MB/s with mixed content), similar to the fastest ones with a lot of numbers or small objects, and when only a part of the content is needed<br>Small (17 KB), C89, 1 file and 1 header<br>Content in several chunks<br>What is before an error is provided | Slower than simdjson with mixed content, and than yyjson and RapidJSON (in place) if it is small (less than 10 MB)<br>Slower than RapidJSON (in place) with long texts<br>Few errors are reported<br>Content is read only once and in order, no tree<br>No writing |
 | [simdjson](https://github.com/simdjson/simdjson) | Fastest with mixed content<br>Reports errors, in the part which is read | Biggest (544 KB), C++ only<br>Whole content in memory, plus 5.7 times its size, and it must be followed by 64 bytes |
-| [yyjson](https://github.com/ibireme/yyjson) | Fast (559 to 1331 MB/s with mixed content), without SIMD code, among the fastest with a lot of numbers or small objects<br>C89, 1 file and 1 header<br>Reports errors, tree, writing | Big (105 KB)<br>Whole content in memory, plus 3.7 times its size |
-| [RapidJSON](https://github.com/Tencent/rapidjson) | Tree (DOM, 420 to 657 MB/s with mixed content) or events (SAX, 651 to 810 MB/s), faster if it is decoded in place (620 to 1115 and 879 to 1319 MB/s)<br>Fastest with long texts if they are decoded in place<br>Events are without allocation of the content<br>Reports errors, writing | C++ only<br>Whole content in memory, plus 1.0 to 3.4 times its size with a tree<br>Crashes with a very deep content, except with an option<br>No release since 2016 |
-| [cJSON](https://github.com/DaveGamble/cJSON) | Smallest (6.6 KB), C89, 1 file and 1 header<br>Simple interface, tree which can be modified, writing | Slower (146 to 271 MB/s with mixed content)<br>Whole content in memory, plus 1.1 to 7.4 times its size<br>Text after the end is not reported |
+| [yyjson](https://github.com/ibireme/yyjson) | Fast (559 to 1344 MB/s with mixed content), without SIMD code, among the fastest with a lot of numbers or small objects<br>C89, 1 file and 1 header<br>Reports errors, tree, writing | Big (105 KB)<br>Whole content in memory, plus 3.7 times its size |
+| [RapidJSON](https://github.com/Tencent/rapidjson) | Tree (DOM, 420 to 657 MB/s with mixed content) or events (SAX, 651 to 804 MB/s), faster if it is decoded in place (620 to 1108 and 883 to 1323 MB/s)<br>Fastest with long texts if they are decoded in place<br>Events are without allocation of the content<br>Reports errors, writing | C++ only<br>Whole content in memory, plus 1.0 to 3.4 times its size with a tree<br>Crashes with a very deep content, except with an option<br>No release since 2016 |
+| [cJSON](https://github.com/DaveGamble/cJSON) | Smallest (6.6 KB), C89, 1 file and 1 header<br>Simple interface, tree which can be modified, writing | Slower (150 to 270 MB/s with mixed content)<br>Whole content in memory, plus 1.1 to 7.4 times its size<br>Text after the end is not reported |
 | [jsmn](https://github.com/zserge/jsmn) | Small, 1 header, C<br>No allocation by the library itself | Strings and numbers are not decoded<br>Slow (168 to 199 MB/s with mixed content)<br>An array of all the values must be provided (up to 2 times the size of the content)<br>Very slow with a very deep content<br>No commit since 2021 |
-| [nlohmann/json](https://github.com/nlohmann/json) | Most convenient interface in C++<br>Reports errors, tree which can be modified, writing, binary formats | Slowest (58 to 82 MB/s with mixed content)<br>Whole content in memory, plus 1.1 to 3.3 times its size<br>C++ only |
+| [nlohmann/json](https://github.com/nlohmann/json) | Most convenient interface in C++<br>Reports errors, tree which can be modified, writing, binary formats | Slowest (58 to 81 MB/s with mixed content)<br>Whole content in memory, plus 1.1 to 3.3 times its size<br>C++ only |
 
 Handling of unusual XML content, with the options used for the benchmark ("nothing": error, and
 no content is provided; "stops": error, but what is before is provided):

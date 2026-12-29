@@ -160,8 +160,15 @@ namespace lib0
                     return false;
                 Sink.number(Number);
             }
+            else if (Type == TFSJSON_BOOLEAN)
+            {
+                int Boolean = 0;
+                if (tfsjson_to_bool(&Value, &Boolean))
+                    return false;
+                Sink.add(Boolean ? 't' : 'f');
+            }
             else
-                Sink.add(*Value.buf); /* First character of true, false, null */
+                Sink.add('n');
         }
         return Result == TFSJSON_END && (Name.buf || (!Depth && !P.len)); /* No closing bracket: refused */
     }
@@ -203,32 +210,37 @@ namespace lib0
 #include "tfsjson/tfsjson.hpp"
 namespace lib1
 {
-    static void level(const tfsjson::element& Element, sink& Sink, std::string& Decoded, int Depth)
+    static std::string Decoded; /* Memory is kept between the calls, as with C */
+    /* Parent is the document or an element */
+    template<typename T>
+    static void level(T& Parent, sink& Sink, int Depth)
     {
-        if (Element.name())
-            Sink.add('K', Element.name().view(Decoded));
-        switch (Element.type())
+        for (const auto& Element : Parent)
         {
-            case TFSJSON_OBJECT:
-            case TFSJSON_ARRAY:
-                Sink.add(Element.type() == TFSJSON_OBJECT ? '{' : '[');
+            if (Element.name())
+                Sink.add('K', Element.name().view(Decoded));
+            const tfsjson_type_t Type = Element.type();
+            if (Type == TFSJSON_OBJECT || Type == TFSJSON_ARRAY)
+            {
+                Sink.add(Type == TFSJSON_OBJECT ? '{' : '[');
                 if (Depth < Depth_Max)
-                    for (const auto& Child : Element)
-                        level(Child, Sink, Decoded, Depth + 1);
-                Sink.add(Element.type() == TFSJSON_OBJECT ? '}' : ']');
-                break;
-            case TFSJSON_STRING: Sink.add('S', Element.value().view(Decoded)); break;
-            case TFSJSON_NUMBER: Sink.number(Element.value().get<double>()); break;
-            case TFSJSON_BOOLEAN: Sink.add(Element.value().get<bool>() ? 't' : 'f'); break;
-            default: Sink.add('n');
+                    level(Element, Sink, Depth + 1);
+                Sink.add(Type == TFSJSON_OBJECT ? '}' : ']');
+            }
+            else if (Type == TFSJSON_STRING)
+                Sink.add('S', Element.value().view(Decoded));
+            else if (Type == TFSJSON_NUMBER)
+                Sink.number(Element.value().template get<double>());
+            else if (Type == TFSJSON_BOOLEAN)
+                Sink.add(Element.value().template get<bool>() ? 't' : 'f');
+            else
+                Sink.add('n');
         }
     }
     static bool read(const content& Content, sink& Sink)
     {
         tfsjson::document Document(Content.Data, Content.Size);
-        std::string Decoded;
-        for (const auto& Element : Document)
-            level(Element, Sink, Decoded, 0);
+        level(Document, Sink, 0);
         return Document.is_complete();
     }
     static bool find(const content& Content, sink& Sink)

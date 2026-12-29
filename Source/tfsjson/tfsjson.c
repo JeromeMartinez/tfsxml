@@ -39,7 +39,7 @@ SOFTWARE.
  * 26-31: types of the last entered elements (1 for an array, 0 for an object), the last one is the lowest bit,
  *        the highest set bit is not a type but the end of the list (types of the other ones are forgotten)
  *
- * If bits 0 and 1 are both set, more data is needed for a long item (not consumed): bits 2-14 are the length already checked
+ * If bits 0 and 1 are both set, more data is needed for a long item (not consumed): bits 2-25 are the length already checked
  * and what is at this position (enum resume_kind)
  *
  * priv depth:
@@ -63,7 +63,10 @@ SOFTWARE.
 #define IS_RESUMING (FLAG_IS_PENDING | FLAG_NEED_COMMA)
 
 #define CHECKED_OFFSET      2
-#define CHECKED_MASK        (0x1FFFU << CHECKED_OFFSET)
+#define CHECKED_MASK        (0xFFFFFFU << CHECKED_OFFSET)
+#define CHECKED_NAME        (1U << 23) /* Else a value */
+#define CHECKED_BITS_VALUE  18
+#define CHECKED_BITS_NAME   17
 
 /* Items with a length lower than 1 << TFSJSON_RESUME_LOG are parsed again from their start */
 #ifndef TFSJSON_RESUME_LOG
@@ -176,10 +179,10 @@ static const char* find_quote(const char* begin, const char* p, const char* end)
 }
 
 /* The item at priv->buf is checked from start to length, more data is needed
- * The length is stored as a power of 2 and the bits following the highest one (7 bits for a value, 6 bits for a name), rounded down:
- * less than 1% (2% for a name) is checked again. No change if start is after the rounded length (previous position is kept) */
+ * The length is stored as a power of 2 and the bits following the highest one (18 bits for a value, 17 bits for a name), rounded down:
+ * less than 1 / 100000 is checked again. No change if start is after the rounded length (previous position is kept) */
 static NOINLINE void suspend(tfsjson_parser* priv, unsigned start, unsigned length, int kind) {
-    const unsigned bits = kind == resume_value ? 7 : 6;
+    const unsigned bits = kind == resume_value ? CHECKED_BITS_VALUE : CHECKED_BITS_NAME;
     unsigned log = 0, code;
     while (log < 31 && length >> (log + 1)) {
         log++;
@@ -200,7 +203,7 @@ static NOINLINE void suspend(tfsjson_parser* priv, unsigned start, unsigned leng
     code = log > bits ? length >> (log - bits) : length << (bits - log);
     code = ((log - TFSJSON_RESUME_LOG) << bits) + (code & ((1U << bits) - 1));
     if (kind != resume_value) {
-        code += 4096 + (((unsigned)(kind - resume_name) * CHECKED_LOGS) << bits);
+        code += CHECKED_NAME + (((unsigned)(kind - resume_name) * CHECKED_LOGS) << bits);
     }
     priv->flags &= ~CHECKED_MASK;
     priv->flags |= IS_RESUMING | (code << CHECKED_OFFSET);
@@ -209,12 +212,12 @@ static NOINLINE void suspend(tfsjson_parser* priv, unsigned start, unsigned leng
 /* Forget the position to resume from (it must be stored again if needed), return it. Flags are the ones before suspend() */
 static NOINLINE unsigned resume_suspended(tfsjson_parser* priv, int* kind) {
     unsigned code = (priv->flags & CHECKED_MASK) >> CHECKED_OFFSET;
-    unsigned bits = 7, log, length;
+    unsigned bits = CHECKED_BITS_VALUE, log, length;
     *kind = resume_value;
     priv->flags &= ~(CHECKED_MASK | FLAG_NEED_COMMA);
-    if (code >= 4096) {
-        bits = 6;
-        code -= 4096;
+    if (code >= CHECKED_NAME) {
+        bits = CHECKED_BITS_NAME;
+        code -= CHECKED_NAME;
         *kind = resume_name + (int)(code / ((unsigned)CHECKED_LOGS << bits));
         code %= (unsigned)CHECKED_LOGS << bits;
         priv->flags &= ~FLAG_IS_PENDING;

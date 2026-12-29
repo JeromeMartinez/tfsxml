@@ -177,6 +177,88 @@ enum tfsxml_state {
     #define TFSXML_BLOCK_SIZE        ((int)sizeof(tfsxml_block))
 #endif
 
+/* AVX2 (32 bytes) for long contents only, short ones are faster with SSE2
+ * Used if the processor has it, this is checked at runtime. Else the content is handled only by the SSE2 code, with same results */
+#if defined(TFSXML_SSE2) && !defined(TFSXML_NO_AVX2)
+    #if defined(__AVX2__)
+        #define TFSXML_AVX2
+        #define tfsxml_has_avx2() 1
+    #elif defined(__GNUC__) && ((defined(__clang__) && __clang_major__ >= 4) || (!defined(__clang__) && __GNUC__ >= 8))
+        #define TFSXML_AVX2 __attribute__((target("avx2")))
+        #include <cpuid.h>
+        #define tfsxml_cpuid(info, leaf) __cpuid_count(leaf, 0, info[0], info[1], info[2], info[3])
+        #define tfsxml_get(known)        __atomic_load_n(&known, __ATOMIC_RELAXED)
+        #define tfsxml_set(known, value) __atomic_store_n(&known, value, __ATOMIC_RELAXED)
+        static unsigned tfsxml_xgetbv(void) {
+            unsigned low, high;
+            __asm__ __volatile__("xgetbv" : "=a"(low), "=d"(high) : "c"(0));
+            (void)high;
+            return low;
+        }
+    #elif defined(_MSC_VER) && !defined(__clang__)
+        #define TFSXML_AVX2
+        #define tfsxml_cpuid(info, leaf) __cpuidex((int*)info, leaf, 0)
+        #define tfsxml_get(known)        (*(volatile int*)&known)
+        #define tfsxml_set(known, value) (*(volatile int*)&known = value)
+        #define tfsxml_xgetbv()          ((unsigned)_xgetbv(0))
+    #endif
+#endif
+#if defined(TFSXML_AVX2) && !defined(tfsxml_has_avx2)
+/* The compilers provide a function for that, but it is bigger than the whole AVX2 code */
+static int tfsxml_has_avx2(void) {
+    static int known = 0; /* 1: no, 2: yes. Several threads may set it, to the same value */
+    int result = tfsxml_get(known);
+    if (!result) {
+        unsigned info[4];
+        result = 1;
+        tfsxml_cpuid(info, 0);
+        if (info[0] >= 7) {
+            tfsxml_cpuid(info, 1);
+            if ((info[2] & 0x18000000) == 0x18000000 && (tfsxml_xgetbv() & 6) == 6) { /* AVX, and its registers are saved by the system */
+                tfsxml_cpuid(info, 7);
+                if (info[1] & 0x20) {
+                    result = 2;
+                }
+            }
+        }
+        tfsxml_set(known, result);
+    }
+    return result == 2;
+}
+#endif
+#ifdef TFSXML_AVX2
+#include <immintrin.h>
+#define TFSXML_LOAD_32(p)    _mm256_loadu_si256((const __m256i*)(const void*)(p))
+#define TFSXML_FIND_32(x, c) ((unsigned)_mm256_movemask_epi8(_mm256_cmpeq_epi8(x, c)))
+
+/* First a or b in [p, end), or a position without them before it and less than 32 bytes before the end */
+TFSXML_AVX2 static const char* tfsxml_find_avx2(const char* p, const char* end, char a, char b) {
+    const __m256i all_a = _mm256_set1_epi8(a), all_b = _mm256_set1_epi8(b);
+    for (; end - p >= 32; p += 32) {
+        const __m256i x = TFSXML_LOAD_32(p);
+        const unsigned found = TFSXML_FIND_32(x, all_a) | TFSXML_FIND_32(x, all_b);
+        if (found) {
+            return p + tfsxml_first_bit(found);
+        }
+    }
+    return p;
+}
+
+/* Same, and copy in out what is before the returned position. At least end - p bytes are available in out */
+TFSXML_AVX2 static const char* tfsxml_copy_avx2(char* out, const char* p, const char* end, char a, char b) {
+    const __m256i all_a = _mm256_set1_epi8(a), all_b = _mm256_set1_epi8(b);
+    for (; end - p >= 32; p += 32, out += 32) {
+        const __m256i x = TFSXML_LOAD_32(p);
+        const unsigned found = TFSXML_FIND_32(x, all_a) | TFSXML_FIND_32(x, all_b);
+        _mm256_storeu_si256((__m256i*)(void*)out, x);
+        if (found) {
+            return p + tfsxml_first_bit(found);
+        }
+    }
+    return p;
+}
+#endif
+
 /* Functions handling all the cases, called if the short code for the most usual ones is not enough. They must not slow down this short code */
 #if !defined(TFSXML_WORD)
     #define TFSXML_GENERIC /* No short code */
@@ -229,10 +311,31 @@ static const char* tfsxml_find(const char* p, const char* end, char c) {
 #endif
 }
 
+#ifdef TFSXML_AVX2
+/* Same as tfsxml_find_content, from the position p in a long content */
+TFSXML_AVX2 static const char* tfsxml_find_content_avx2(const char* p, const char* end, char c, unsigned* has_reference, unsigned flag) {
+    p = tfsxml_find_avx2(p, end, c, '&');
+    while (p < end && *p != c && *p != '&') {
+        p++;
+    }
+    if (p < end && *p == '&') {
+        *has_reference = flag;
+        while (p < end && *p != c) {
+            p++;
+            p = tfsxml_find_avx2(p, end, c, c);
+        }
+    }
+    return p < end ? p : NULL;
+}
+#endif
+
 /* Same, has_reference is set to flag if there is a "&" before c */
 static const char* tfsxml_find_content(const char* p, const char* end, char c, unsigned* has_reference, unsigned flag) {
     const char* q;
 #ifdef TFSXML_WORD
+#ifdef TFSXML_AVX2
+    const char* begin = p;
+#endif
     while (end - p >= TFSXML_BLOCK_SIZE) {
         tfsxml_block x;
         tfsxml_mask found, reference;
@@ -251,6 +354,11 @@ static const char* tfsxml_find_content(const char* p, const char* end, char c, u
             return p + TFSXML_FIRST(found);
         }
         p += TFSXML_BLOCK_SIZE;
+#ifdef TFSXML_AVX2
+        if (p - begin >= 64 && tfsxml_has_avx2()) {
+            return tfsxml_find_content_avx2(p, end, c, has_reference, flag); /* Nothing after it, so short contents do not have the cost of a call */
+        }
+#endif
     }
 #endif
     q = tfsxml_find(p, end, c);
@@ -1974,8 +2082,18 @@ static unsigned tfsxml_decode_direct(char* out, const tfsxml_string* v) {
     const char* p = v->buf;
     const char* end = p + v->len;
     int has_cdata_end = !(v->flags & TFSXML_NO_CDATA);
+#ifdef TFSXML_AVX2
+    const int is_long = v->len >= 128 && tfsxml_has_avx2();
+#endif
     while (p < end) {
         const char* q;
+#ifdef TFSXML_AVX2
+        if (is_long) {
+            q = tfsxml_copy_avx2(out, p, end, '&', '<');
+            out += q - p;
+            p = q;
+        }
+#endif
         while (end - p >= TFSXML_BLOCK_SIZE) {
             tfsxml_block x;
             tfsxml_mask found;

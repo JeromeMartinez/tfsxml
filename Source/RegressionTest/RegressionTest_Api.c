@@ -946,6 +946,65 @@ static void test_finish(void) {
     CHECK(!tfsxml_feed(&p, "<d/>", 4) && !tfsxml_next(&p, &n) && tfsxml_equal(n, "d") && tfsxml_next(&p, &n) == TFSXML_MORE);
 }
 
+/** -------------------------------------------------------------------------
+        Long contents, their code depends on the processor
+------------------------------------------------------------------------- **/
+
+static void test_long_contents(void) {
+    static char xml[400], expected[400], decoded[400];
+    static const char* const items[4] = { "", "&amp;", "<![CDATA[&]]>", "&" };
+    unsigned kind, size, i, errors = 0;
+    for (kind = 0; kind < 4; kind++) {
+        for (size = 0; size < 150; size++) {
+            for (i = 0; i <= size; i++) { /* Place of the item */
+                tfsxml_parser p;
+                tfsxml_string n, v, v2;
+                const unsigned len = (unsigned)strlen(items[kind]);
+                char* q = xml;
+                memcpy(q, "<a b=\"", 6);
+                q += 6;
+                memset(q, 'x', size);
+                if (kind == 1) {
+                    memcpy(q + i, items[kind], len);
+                    memset(q + i + len, 'x', size - i);
+                    q += len;
+                }
+                q += size;
+                memcpy(q, "\">", 2);
+                q += 2;
+                memset(q, 'y', i);
+                memcpy(q + i, items[kind], len);
+                memset(q + i + len, 'y', size - i);
+                q += size + len;
+                memcpy(q, "</a>", 4);
+                q += 4;
+
+                memset(expected, 'x', size + 1);
+                expected[i] = '&';
+                expected[size + (kind == 1)] = '\0';
+                if (kind != 1) {
+                    expected[i] = i < size ? 'x' : '\0';
+                }
+                if (tfsxml_init(&p, xml, (unsigned)(q - xml), 0) || tfsxml_next(&p, &n) || tfsxml_attr(&p, &n, &v)
+                    || tfsxml_decode_buffer(decoded, v.len + 1, &v) != strlen(expected) || strcmp(decoded, expected)) {
+                    errors++;
+                    continue;
+                }
+                memset(expected, 'y', size + 1);
+                if (kind) {
+                    expected[i] = '&';
+                }
+                expected[size + (kind != 0)] = '\0';
+                if (tfsxml_value(&p, &v2) || tfsxml_decode_buffer(decoded, v2.len + 1, &v2) != strlen(expected) || strcmp(decoded, expected)
+                    || tfsxml_next(&p, &n) != TFSXML_MORE) {
+                    errors++;
+                }
+            }
+        }
+    }
+    CHECK(!errors);
+}
+
 int test_api(void) {
     failures = 0;
     test_init();
@@ -959,5 +1018,6 @@ int test_api(void) {
     test_conversions();
     test_depth();
     test_finish();
+    test_long_contents();
     return failures;
 }

@@ -28,6 +28,9 @@ jobs:
           - name: Linux (without C library functions)
             os: ubuntu-26.04
             configure: --enable-no_libc
+          - name: Linux (without AVX2) # Used by the other x86-64 jobs if the processor has it
+            os: ubuntu-26.04
+            CFLAGS: -O2 -Wall -Wextra -Werror -DTFSXML_NO_AVX2 -DTFSJSON_NO_AVX2
           - name: Sanitizers
             os: ubuntu-26.04
             CFLAGS: -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer
@@ -190,8 +193,12 @@ jobs:
             $cc -std=c89 -pedantic -Wall -Wextra -Wconversion -Werror -DTFSJSON_NO_LIBC -c Source/tfsjson/tfsjson.c -o c89_json_no_libc.o
             $cc -std=c89 -pedantic -Wall -Wextra -Wconversion -Werror -DTFSXML_NO_WORD -c Source/tfsxml/tfsxml.c -o c89_no_word.o
             $cc -std=c89 -pedantic -Wall -Wextra -Wconversion -Werror -DTFSXML_NO_SSE2 -c Source/tfsxml/tfsxml.c -o c89_no_sse2.o
+            $cc -std=c89 -pedantic -Wall -Wextra -Wconversion -Werror -DTFSXML_NO_AVX2 -c Source/tfsxml/tfsxml.c -o c89_no_avx2.o
+            $cc -std=c89 -pedantic -Wall -Wextra -Wconversion -Werror -mavx2 -c Source/tfsxml/tfsxml.c -o c89_avx2.o
             $cc -std=c89 -pedantic -Wall -Wextra -Wconversion -Werror -DTFSJSON_NO_WORD -c Source/tfsjson/tfsjson.c -o c89_json_no_word.o
             $cc -std=c89 -pedantic -Wall -Wextra -Wconversion -Werror -DTFSJSON_NO_SSE2 -c Source/tfsjson/tfsjson.c -o c89_json_no_sse2.o
+            $cc -std=c89 -pedantic -Wall -Wextra -Wconversion -Werror -DTFSJSON_NO_AVX2 -c Source/tfsjson/tfsjson.c -o c89_json_no_avx2.o
+            $cc -std=c89 -pedantic -Wall -Wextra -Wconversion -Werror -mavx2 -c Source/tfsjson/tfsjson.c -o c89_json_avx2.o
           done
           g++ -x c++ -std=c++98 -pedantic -Wall -Wextra -Werror -c Source/tfsxml/tfsxml.c -o cpp.o
           g++ -x c++ -std=c++98 -pedantic -Wall -Wextra -Werror -c Source/tfsjson/tfsjson.c -o cpp_json.o

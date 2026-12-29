@@ -620,6 +620,50 @@ static void test_finish(void) {
     CHECK(!tfsjson_next(&p, &n) && !tfsjson_equal(n, "")); /* No name */
 }
 
+/** -------------------------------------------------------------------------
+        Long contents, their code depends on the processor
+------------------------------------------------------------------------- **/
+
+static void test_long_contents(void) {
+    static char json[400], expected[400], decoded[400];
+    static const char* const items[5] = { "", "\\n", "\\\"", "\\\\", "[]{}" };
+    static const char* const results[5] = { "", "\n", "\"", "\\", "[]{}" };
+    unsigned kind, size, i, errors = 0;
+    for (kind = 0; kind < 5; kind++) {
+        const unsigned len = (unsigned)strlen(items[kind]);
+        const unsigned result_len = (unsigned)strlen(results[kind]);
+        for (size = 0; size < 200; size++) {
+            for (i = 0; i <= size; i++) { /* Place of the item */
+                char* q = json;
+                memcpy(q, "[[\"", 3);
+                q += 3;
+                memset(q, 'x', i);
+                memcpy(q + i, items[kind], len);
+                memset(q + i + len, 'x', size - i);
+                q += size + len;
+                memcpy(q, "\"],7]", 5);
+                q += 5;
+                memset(expected, 'x', i);
+                memcpy(expected + i, results[kind], result_len);
+                memset(expected + i + result_len, 'x', size - i);
+                expected[size + result_len] = '\0';
+
+                /* Read, then skipped */
+                if (tfsjson_init(&p, json, (unsigned)(q - json), 0) || tfsjson_next(&p, &n) || tfsjson_enter(&p) || tfsjson_next(&p, &n) || tfsjson_enter(&p)
+                    || tfsjson_next(&p, &n) || tfsjson_value(&p, &v)
+                    || tfsjson_decode_buffer(decoded, v.len + 1, &v) != size + result_len || strcmp(decoded, expected) || !end_is("]") || !next_is(NULL, TFSJSON_NUMBER)) {
+                    errors++;
+                }
+                if (tfsjson_init(&p, json, (unsigned)(q - json), 0) || tfsjson_next(&p, &n) || tfsjson_enter(&p) || tfsjson_next(&p, &n)
+                    || !next_is(NULL, TFSJSON_NUMBER) || !value_is("7", TFSJSON_NUMBER) || !end_is("]")) {
+                    errors++;
+                }
+            }
+        }
+    }
+    CHECK(!errors);
+}
+
 int test_json_api(void) {
     failures = 0;
     test_init();
@@ -633,5 +677,6 @@ int test_json_api(void) {
     test_depth();
     test_conversions();
     test_finish();
+    test_long_contents();
     return failures;
 }

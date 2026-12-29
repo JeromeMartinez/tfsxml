@@ -79,7 +79,7 @@ static std::string generate_other(int Kind, size_t Size, sink& Read)
     {
         switch (Kind)
         {
-            case content_small:
+            case content_values:
                 Read.add('<', "point");
                 Out += "  <point";
                 attribute("id", std::to_string(Id));

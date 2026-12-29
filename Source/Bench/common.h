@@ -101,6 +101,6 @@ struct generator
 };
 
 /* Other contents, only for Read */
-enum { content_small, content_long, content_values, contents_count };
+enum { content_long, content_values, content_small, contents_count };
 
 static const int Depth_Max = 1000; /* Limit of the recursion in this program, it is not the one of the libraries */

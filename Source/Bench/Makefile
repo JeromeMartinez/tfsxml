@@ -15,8 +15,8 @@ XML_OTHERS  = -DBENCH_OTHERS -DXML_STATIC -DLIBXML_STATIC -I$(O) -I$(O)/libxml2/
               $(B)/xml.a $(O)/expat-build/libexpat.a $(O)/libxml2-build/libxml2.a -lm
 JSON_OTHERS = -DBENCH_OTHERS -DNDEBUG -I$(O) $(B)/json.a
 # Names of the contents of generate_other() in xml.h and json.h
-XML_CONTENTS  = "Attributes | Long texts | Small elements"
-JSON_CONTENTS = "Small objects | Long texts | Numbers"
+XML_CONTENTS  = Attributes "Small elements"
+JSON_CONTENTS = Numbers "Small objects"
 
 export CC CXX CFLAGS CXXFLAGS
 

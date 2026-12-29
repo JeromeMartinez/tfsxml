@@ -329,7 +329,7 @@ int test_time(void) {
         trace_init(&contents[count]); /* End of the list */
         for (mode = 0; mode < time_mode_max; mode++) {
             failures += time_check(pattern, contents, mode, 0);
-            if (pattern->chunks && mode != time_value) { /* A value is parsed again from its start after each new chunk */
+            if (pattern->chunks) {
                 failures += time_check(pattern, contents, mode, 256);
             }
         }

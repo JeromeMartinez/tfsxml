@@ -511,6 +511,47 @@ static void test_sequences(void) {
     CHECK(tfsxml_next(&seq_p, &seq_n) == -1);
     CHECK(tfsxml_next(&seq_p, &seq_n) == 1);
 
+    /* Value is available before the end of the element, the rest of the element is skipped by the next call */
+    {
+        static const char xml[] = "<r><a>1<b><c/></b></a><d/></r><z/>";
+        const unsigned len = (unsigned)(sizeof(xml) - 1);
+        unsigned size;
+        int i;
+        for (size = 8; size <= len; size++) {
+            for (i = 0; i < 3; i++) {
+                int result;
+                CHECK(!tfsxml_init(&seq_p, xml, size, 0));
+                CHECK(next_is("r"));
+                CHECK(!tfsxml_enter(&seq_p));
+                CHECK(next_is("a"));
+                CHECK(value_is("1") || size < 9);
+                if (size < 9) {
+                    continue; /* Type of the markup after the value is not known */
+                }
+                CHECK(tfsxml_value(&seq_p, &seq_v) == -1);
+                CHECK(tfsxml_enter(&seq_p) == -1);
+                if (i == 1 && tfsxml_next(&seq_p, &seq_n) <= 0) {
+                    continue; /* Skip not interrupted */
+                }
+                if (i) {
+                    /* Leave r, also if the skip of a by tfsxml_next was interrupted */
+                    while ((result = tfsxml_leave(&seq_p)) == 1 && seq_p.buf + seq_p.len != xml + len) {
+                        seq_p.len = (unsigned)(xml + len - seq_p.buf);
+                    }
+                    CHECK(!result);
+                    seq_p.len = (unsigned)(xml + len - seq_p.buf);
+                    CHECK(next_is("z"));
+                }
+                else {
+                    while ((result = tfsxml_next(&seq_p, &seq_n)) == 1 && seq_p.buf + seq_p.len != xml + len) {
+                        seq_p.len = (unsigned)(xml + len - seq_p.buf);
+                    }
+                    CHECK(!result && !tfsxml_strcmp_charp(seq_n, "d"));
+                }
+            }
+        }
+    }
+
     /* Attributes are available only after next */
     CHECK(!start("<r a='1'><b c='2'/></r>"));
     CHECK(tfsxml_attr(&seq_p, &seq_n, &seq_v) == -1);

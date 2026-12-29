@@ -48,7 +48,7 @@ Return values of the functions: `0` = OK, `-1` = nothing (more) at this level,
 (`!-- text --`) and other declarations (`!DOCTYPE ...`), and the name in the
 end tag when it returns `-1` at the end of an element. `tfsxml_value()`
 returns the content until the first sub-element, comment or processing
-instruction, and skips the rest of the element. `tfsxml_text()` returns the
+instruction, the next call skips the rest of the element. `tfsxml_text()` returns the
 text before the next element or markup (mixed content, e.g. `<p>a <b>b</b> c</p>`).
 
 Strings are compared with `tfsxml_strcmp_charp()`, `tfsxml_strncmp_charp()` and

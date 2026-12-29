@@ -135,7 +135,8 @@ int tfsxml_attr(tfsxml_string* priv, tfsxml_string* n, tfsxml_string* v);
  *          1 if need of more data
  *
  * @note the value is the content until the first sub-element, comment or processing instruction
- *       (CDATA sections are included), the rest of the element content is skipped
+ *       (CDATA sections are included), the rest of the element content is skipped by the next call
+ * @note the value is available as soon as its end is known, even if the end of the element is not yet in the buffer
  */
 int tfsxml_value(tfsxml_string* priv, tfsxml_string* v);
 

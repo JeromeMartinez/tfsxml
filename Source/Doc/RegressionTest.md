@@ -83,9 +83,10 @@ in chunks for the contents without long item). The CPU time must increase as
 the size does: it fails if the time is multiplied by more than 10 when the size
 is multiplied by 4 (4 is expected, 16 if quadratic). Times lower than 5 ms are
 considered as 5 ms, and the lowest of up to 5 measures is used, so the result
-does not depend on the speed or the load of the machine. Values with data in
-chunks are not tested, they are parsed again from their start after each new
-chunk by design (see Speed).
+does not depend on the speed or the load of the machine. Long items (text,
+name, attributes, comment...) are not tested with data in chunks: an item is
+returned in a single buffer, so it is parsed again from its start after each new
+chunk by design.
 
 It is run with the unit tests, `--no-time` disables it. When a pattern could
 have a non linear time, add it in `time_patterns`.
@@ -305,9 +306,9 @@ Results are in MB/s for the walks `tree` (all elements entered), `value`
 (elements entered until a depth, value of the elements at this depth), `skip`
 (content of the root element skipped by the parser), `decode` (same as value,
 with decoding), with all data at once and with chunks of 4 KiB.
-The value of an element is parsed again from its start after each new chunk
-until it is complete, so a big element with a value is slow with small chunks
-(by design, its value is returned in a single buffer).
+A value is parsed again from its start after each new chunk until it is
+complete, so a long value is slow with small chunks (by design, it is returned
+in a single buffer). The sub-elements after the value have no impact.
 
 Build the tool with the same compiler and
 options with the current and the reference `tfsxml.c`, run both on an idle

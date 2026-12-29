@@ -7,6 +7,9 @@ x Correction
 Next version
 --------------
 + Regression test: check that the time is linear with the size of the content
+x tfsxml_value: the value is returned as soon as its end is known, the rest of the element is skipped by the next call
+  (was waiting for the end of the element, with quadratic time when data is provided in chunks)
+x tfsxml_leave: the current element was not left if the skip of its last sub-element was interrupted (need of more data)
 x tfsxml_leave: -1 is returned if no element is entered (was skipping the content until the end of the buffer)
 x tfsxml_decode: quadratic time with many "<![CDATA[" without "]]>" in an attribute value having an entity
 x Streaming: depth of a skipped content is limited to 2^24 levels (was 2^30)

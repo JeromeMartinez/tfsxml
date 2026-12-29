@@ -38,13 +38,15 @@ SOFTWARE.
  * priv flags:
  * bit 0: inside an element header (attributes not all parsed)
  * bit 1: the last element has a content which is not yet entered nor skipped
- * bits 2-7: count of entered elements, the maximum value means unknown (too many elements entered)
- * bits 8+: count of levels of a skip of content to resume when more data is available
+ * bit 2: the skip of content to do or to resume is the one of tfsxml_leave (else it is the one of the last element)
+ * bits 3-7: count of entered elements, the maximum value means unknown (too many elements entered)
+ * bits 8+: count of levels of a skip of content to do or to resume
  */
 #define TFSXML_HEADER    1u
 #define TFSXML_OPEN      2u
-#define TFSXML_DEPTH_ONE 4u
-#define TFSXML_DEPTH_MAX 0xFCu
+#define TFSXML_LEAVING   4u
+#define TFSXML_DEPTH_ONE 8u
+#define TFSXML_DEPTH_MAX 0xF8u
 #define TFSXML_LEVEL     8
 
 /*
@@ -174,7 +176,7 @@ static void tfsxml_move(tfsxml_string* priv, const char* p) {
 }
 
 static void tfsxml_set_level(tfsxml_string* priv, unsigned level) {
-    priv->flags = (priv->flags & (TFSXML_HEADER | TFSXML_OPEN | TFSXML_DEPTH_MAX)) | (level << TFSXML_LEVEL);
+    priv->flags = (priv->flags & ((1u << TFSXML_LEVEL) - 1)) | (level << TFSXML_LEVEL);
 }
 
 /* One entered element less, no change if the count is unknown or if there is no entered element (junk end tag) */
@@ -326,6 +328,7 @@ static int tfsxml_skip(tfsxml_string* priv, unsigned level) {
         if (type == tfsxml_end_tag && !--level) {
             tfsxml_move(priv, p);
             tfsxml_set_level(priv, 0);
+            priv->flags &= ~TFSXML_LEAVING;
             return 0;
         }
     }
@@ -378,7 +381,7 @@ static int tfsxml_skip_previous(tfsxml_string* priv) {
     unsigned level = priv->flags >> TFSXML_LEVEL;
 
     if (level) {
-        /* Resuming the skip of the previous element content */
+        /* Skip of the previous element content, to do or to resume */
         return tfsxml_skip(priv, level);
     }
 
@@ -522,7 +525,6 @@ int tfsxml_attr(tfsxml_string* priv, tfsxml_string* n, tfsxml_string* v) {
 }
 
 int tfsxml_value(tfsxml_string* priv, tfsxml_string* v) {
-    tfsxml_string priv_bak;
     const char* p;
     const char* end;
     unsigned flags = 0;
@@ -564,17 +566,14 @@ int tfsxml_value(tfsxml_string* priv, tfsxml_string* v) {
         p = q;
     }
 
-    /* Skipping the rest of the element content */
-    priv_bak = *priv;
+    v->buf = priv->buf;
+    v->len = (unsigned)(p - priv->buf);
+    v->flags = flags;
+
+    /* The rest of the element content is skipped by the next call, so the value is available without waiting for the end of the element */
     tfsxml_move(priv, p);
     priv->flags &= ~TFSXML_OPEN;
-    if (tfsxml_skip(priv, 1)) {
-        *priv = priv_bak;
-        return 1;
-    }
-    v->buf = priv_bak.buf;
-    v->len = (unsigned)(p - priv_bak.buf);
-    v->flags = flags;
+    tfsxml_set_level(priv, 1);
     return 0;
 }
 
@@ -599,7 +598,7 @@ int tfsxml_enter(tfsxml_string* priv) {
 int tfsxml_leave(tfsxml_string* priv) {
     unsigned level = priv->flags >> TFSXML_LEVEL;
 
-    if (!level) {
+    if (!(priv->flags & TFSXML_LEAVING)) {
         /* An element must be entered */
         if (!(priv->flags & TFSXML_DEPTH_MAX)) {
             return -1;
@@ -610,13 +609,14 @@ int tfsxml_leave(tfsxml_string* priv) {
             return 1;
         }
 
-        /* Current element and previous element content if needed */
-        level = 1;
+        /* Current element, and previous element content if needed (not yet skipped or partially skipped) */
+        level++;
         if (priv->flags & TFSXML_OPEN) {
             priv->flags &= ~TFSXML_OPEN;
             level++;
         }
         tfsxml_depth_decrease(priv);
+        priv->flags |= TFSXML_LEAVING;
     }
 
     return tfsxml_skip(priv, level);

@@ -177,6 +177,15 @@ enum tfsxml_state {
     #define TFSXML_BLOCK_SIZE        ((int)sizeof(tfsxml_block))
 #endif
 
+/* Functions handling all the cases, called if the short code for the most usual ones is not enough. They must not slow down this short code */
+#if !defined(TFSXML_WORD)
+    #define TFSXML_GENERIC /* No short code */
+#elif defined(__GNUC__)
+    #define TFSXML_GENERIC __attribute__((noinline))
+#else
+    #define TFSXML_GENERIC __declspec(noinline)
+#endif
+
 /* First c in [p, end), NULL if not found
  * Searched characters are often near, the first bytes are tested before calling memchr() (faster for long content only) */
 #ifndef TFSXML_NEAR
@@ -1119,7 +1128,7 @@ static TFSXML_NOINLINE int tfsxml_next_resume(tfsxml_parser* priv, tfsxml_string
     return 0;
 }
 
-int tfsxml_next(tfsxml_parser* priv, tfsxml_string* n) {
+static TFSXML_GENERIC int tfsxml_next_generic(tfsxml_parser* priv, tfsxml_string* n) {
     const char* p;
     const char* end;
 
@@ -1211,6 +1220,60 @@ int tfsxml_next(tfsxml_parser* priv, tfsxml_string* n) {
     return 1;
 }
 
+int tfsxml_next(tfsxml_parser* priv, tfsxml_string* n) {
+#ifdef TFSXML_WORD
+    /* Most usual case: short name of an element or end tag, preceded by a short text or by the end tag of an element with its value read */
+    const char* p = priv->buf;
+    if (priv->len >= 4 * (unsigned)TFSXML_BLOCK_SIZE && !(priv->flags & ~(1u << TFSXML_LEVEL))) {
+        tfsxml_block x;
+        tfsxml_mask found;
+        if (priv->flags) {
+            if (p[0] != '<' || p[1] != '/') {
+                return tfsxml_next_generic(priv, n);
+            }
+            TFSXML_LOAD(x, p + 2);
+            found = TFSXML_FIND(x, '>');
+            if (!found) {
+                return tfsxml_next_generic(priv, n);
+            }
+            p += 3 + TFSXML_FIRST(found);
+        }
+        if (*p != '<') {
+            TFSXML_LOAD(x, p);
+            found = TFSXML_FIND(x, '<');
+            if (!found) {
+                return tfsxml_next_generic(priv, n);
+            }
+            p += TFSXML_FIRST(found);
+        }
+        p++;
+        if (*p != '!' && *p != '?') {
+            const int is_end = *p == '/';
+            p += is_end;
+            TFSXML_LOAD(x, p);
+            found = TFSXML_FIND_CONTROL(x) | TFSXML_FIND(x, '/') | TFSXML_FIND(x, '>');
+            if (found) {
+                const char* q = p + TFSXML_FIRST(found);
+                if (is_end ? *q == '>' : tfsxml_is_name_end(*q)) {
+                    n->buf = p;
+                    n->len = (unsigned)(q - p);
+                    n->flags = 0;
+                    tfsxml_move(priv, q + is_end);
+                    if (is_end) {
+                        priv->flags = 0;
+                        tfsxml_depth_decrease(priv);
+                        return -1;
+                    }
+                    priv->flags = TFSXML_HEADER | TFSXML_OPEN;
+                    return 0;
+                }
+            }
+        }
+    }
+#endif
+    return tfsxml_next_generic(priv, n);
+}
+
 /* No more data and no entered element: the text is until the end of the content, except if there is incomplete markup in it */
 static TFSXML_NOINLINE int tfsxml_text_last(tfsxml_parser* priv, tfsxml_string* v) {
     const char* p = priv->buf;
@@ -1233,7 +1296,27 @@ static TFSXML_NOINLINE int tfsxml_text_last(tfsxml_parser* priv, tfsxml_string* 
     return 0;
 }
 
-int tfsxml_text(tfsxml_parser* priv, tfsxml_string* v) {
+#ifdef TFSXML_WORD
+/* Most usual case: length of a short text starting at p and followed by a tag, -1 if it is something else */
+static TFSXML_INLINE int tfsxml_text_short(const char* p, const char* end, unsigned* flags) {
+    if (end - p > TFSXML_BLOCK_SIZE) {
+        tfsxml_block x;
+        tfsxml_mask found;
+        TFSXML_LOAD(x, p);
+        found = TFSXML_FIND(x, '<');
+        if (found) {
+            const int len = (int)TFSXML_FIRST(found);
+            if (p[len + 1] != '!') {
+                *flags = TFSXML_FIND(x, '&') & (found ^ (found - 1)) ? TFSXML_DECODE : 0;
+                return len;
+            }
+        }
+    }
+    return -1;
+}
+#endif
+
+static TFSXML_GENERIC int tfsxml_text_generic(tfsxml_parser* priv, tfsxml_string* v) {
     const char* p = priv->buf;
     unsigned flags = 0;
     int result = -1;
@@ -1264,6 +1347,27 @@ int tfsxml_text(tfsxml_parser* priv, tfsxml_string* v) {
     v->flags = flags;
     tfsxml_move(priv, p);
     return 0;
+}
+
+int tfsxml_text(tfsxml_parser* priv, tfsxml_string* v) {
+#ifdef TFSXML_WORD
+    if (!priv->flags) {
+        unsigned flags;
+        const char* p = priv->buf;
+        const int len = tfsxml_text_short(p, p + priv->len, &flags);
+        if (len >= 0) {
+            if (!len) {
+                return -1;
+            }
+            v->buf = p;
+            v->len = (unsigned)len;
+            v->flags = flags;
+            tfsxml_move(priv, p + len);
+            return 0;
+        }
+    }
+#endif
+    return tfsxml_text_generic(priv, v);
 }
 
 /* Return 1 if the attribute is complete, else 0 with the position to resume from. p is its start, or the position to resume from
@@ -1368,7 +1472,7 @@ static TFSXML_NOINLINE int tfsxml_attr_incomplete(tfsxml_parser* priv) {
     return tfsxml_attr_resume(priv, &n, &v);
 }
 
-int tfsxml_attr(tfsxml_parser* priv, tfsxml_string* n, tfsxml_string* v) {
+static TFSXML_GENERIC int tfsxml_attr_generic(tfsxml_parser* priv, tfsxml_string* n, tfsxml_string* v) {
     const char* p = priv->buf;
     unsigned flags = priv->flags;
     int result;
@@ -1389,7 +1493,48 @@ int tfsxml_attr(tfsxml_parser* priv, tfsxml_string* n, tfsxml_string* v) {
     return result;
 }
 
-int tfsxml_value(tfsxml_parser* priv, tfsxml_string* v) {
+int tfsxml_attr(tfsxml_parser* priv, tfsxml_string* n, tfsxml_string* v) {
+#ifdef TFSXML_WORD
+    /* Most usual cases: 1 space, short name, no space around "=", short quoted value. Or end of the header */
+    const char* p = priv->buf;
+    if (priv->flags == (TFSXML_HEADER | TFSXML_OPEN) && priv->len >= 4 * (unsigned)TFSXML_BLOCK_SIZE) {
+        if (*p == '>') {
+            v->flags = 0;
+            tfsxml_move(priv, p + 1);
+            priv->flags = TFSXML_OPEN;
+            return -1;
+        }
+        if (*p == ' ') {
+            const char* name = ++p;
+            const char* name_max = p + TFSXML_BLOCK_SIZE;
+            while (p < name_max && !tfsxml_is_attr_name_end(*p)) {
+                p++;
+            }
+            if (p > name && p[0] == '=' && (p[1] == '"' || p[1] == '\'')) {
+                const unsigned name_len = (unsigned)(p - name);
+                tfsxml_block x;
+                tfsxml_mask found;
+                p += 2;
+                TFSXML_LOAD(x, p);
+                found = TFSXML_FIND(x, p[-1]);
+                if (found) {
+                    n->buf = name;
+                    n->len = name_len;
+                    n->flags = 0;
+                    v->buf = p;
+                    v->len = TFSXML_FIRST(found);
+                    v->flags = TFSXML_FIND(x, '&') & (found ^ (found - 1)) ? TFSXML_DECODE | TFSXML_NO_CDATA : 0;
+                    tfsxml_move(priv, p + v->len + 1);
+                    return 0;
+                }
+            }
+        }
+    }
+#endif
+    return tfsxml_attr_generic(priv, n, v);
+}
+
+static TFSXML_GENERIC int tfsxml_value_generic(tfsxml_parser* priv, tfsxml_string* v) {
     const char* p = priv->buf;
     unsigned flags = 0;
     int result = -1;
@@ -1425,6 +1570,27 @@ int tfsxml_value(tfsxml_parser* priv, tfsxml_string* v) {
     priv->flags &= ~TFSXML_OPEN;
     tfsxml_set_state(priv, tfsxml_state_none, 1);
     return 0;
+}
+
+int tfsxml_value(tfsxml_parser* priv, tfsxml_string* v) {
+#ifdef TFSXML_WORD
+    const char* p = priv->buf;
+    if (priv->flags == TFSXML_OPEN || (priv->flags == (TFSXML_HEADER | TFSXML_OPEN) && priv->len && *p == '>')) {
+        unsigned flags;
+        int len;
+        p += priv->flags & TFSXML_HEADER;
+        len = tfsxml_text_short(p, priv->buf + priv->len, &flags);
+        if (len >= 0) {
+            v->buf = p;
+            v->len = (unsigned)len;
+            v->flags = flags;
+            tfsxml_move(priv, p + len);
+            priv->flags = 1u << TFSXML_LEVEL; /* The rest of the element content is skipped by the next call */
+            return 0;
+        }
+    }
+#endif
+    return tfsxml_value_generic(priv, v);
 }
 
 int tfsxml_enter(tfsxml_parser* priv) {

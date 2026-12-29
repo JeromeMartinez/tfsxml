@@ -67,7 +67,7 @@ typedef struct time_pattern {
     const char* middle;
     const char* repeated_after; /* same count as repeated */
     const char* end;
-    int         chunks;         /* also with data in chunks, only if there is no long item (parsed again from its start after each new chunk) */
+    int         chunks;         /* also with data in chunks, not for long names, numbers and spaces in markup (parsed again from their start after each new chunk) */
 } time_pattern;
 
 static const time_pattern time_patterns[] = {
@@ -81,56 +81,65 @@ static const time_pattern time_patterns[] = {
     { "root elements",               "", "<a/>", "", "", "", 1 },
     { "long name",                   "<r><", "a", "", "", "/></r>", 0 },
     { "< only",                      "<r>", "<", "", "", "", 0 },
-    { "incomplete end tags",         "<r>", "</", "", "", "", 0 },
-    { "incomplete declarations",     "<r>", "<!", "", "", "", 0 },
+    { "incomplete end tags",         "<r>", "</", "", "", "", 1 },
+    { "incomplete declarations",     "<r>", "<!", "", "", "", 1 },
 
     /* Attributes */
-    { "attributes",                  "<r ", "a=\"b\" ", "", "", "/>", 0 },
-    { "attributes without value",    "<r ", "a ", "", "", "/>", 0 },
-    { "attributes without quotes",   "<r ", "a=b ", "", "", "/>", 0 },
-    { "attributes without end",      "<r ", "a=\"b\" ", "", "", "", 0 },
-    { "quotes",                      "<r ", "a=\"'", "", "", "", 0 },
+    { "attributes",                  "<r ", "a=\"b\" ", "", "", "/>", 1 },
+    { "attributes without value",    "<r ", "a ", "", "", "/>", 1 },
+    { "attributes without quotes",   "<r ", "a=b ", "", "", "/>", 1 },
+    { "attributes without end",      "<r ", "a=\"b\" ", "", "", "", 1 },
+    { "quotes",                      "<r ", "a=\"'", "", "", "", 1 },
     { "spaces in tag",               "<r", " ", "", "", "/>", 0 },
     { "slashes in tag",              "<r", "/", "", "", ">", 0 },
-    { "long attribute value",        "<r a=\"", "b", "", "", "\"/>", 0 },
+    { "long attribute value",        "<r a=\"", "b", "", "", "\"/>", 1 },
     { "= in tag",                    "<r ", "=", "", "", "/>", 0 },
 
     /* Entities */
-    { "entities in attribute",       "<r a=\"", "&amp;", "", "", "\"/>", 0 },
-    { "& in attribute",              "<r a=\"", "&", "", "", "\"/>", 0 },
-    { "names without ; in attribute", "<r a=\"", "&amp", "", "", "\"/>", 0 },
-    { "entities in value",           "<r>", "&lt;", "", "", "</r>", 0 },
-    { "& in value",                  "<r>", "&", "", "", "</r>", 0 },
-    { "&# in value",                 "<r>", "&#", "", "", "</r>", 0 },
-    { "long reference",              "<r>&#", "0", "", "", ";</r>", 0 },
-    { "long reference without end",  "<r>&", "a", "", "", "</r>", 0 },
+    { "entities in attribute",       "<r a=\"", "&amp;", "", "", "\"/>", 1 },
+    { "& in attribute",              "<r a=\"", "&", "", "", "\"/>", 1 },
+    { "names without ; in attribute", "<r a=\"", "&amp", "", "", "\"/>", 1 },
+    { "entities in value",           "<r>", "&lt;", "", "", "</r>", 1 },
+    { "& in value",                  "<r>", "&", "", "", "</r>", 1 },
+    { "&# in value",                 "<r>", "&#", "", "", "</r>", 1 },
+    { "long reference",              "<r>&#", "0", "", "", ";</r>", 1 },
+    { "long reference without end",  "<r>&", "a", "", "", "</r>", 1 },
 
     /* CDATA */
-    { "CDATA",                       "<r>", "<![CDATA[a]]>", "", "", "</r>", 0 },
+    { "CDATA",                       "<r>", "<![CDATA[a]]>", "", "", "</r>", 1 },
     { "CDATA between elements",      "<r>", "<![CDATA[a]]><a/>", "", "", "</r>", 1 },
-    { "CDATA without end",           "<r>", "<![CDATA[", "", "", "", 0 },
-    { "CDATA start in CDATA",        "<r>", "<![CDATA[", "", "", "]]></r>", 0 },
-    { "CDATA start in attribute",    "<r a=\"&amp;", "<![CDATA[", "", "", "\"/>", 0 },
-    { "CDATA start and > in attribute", "<r a=\"&amp;", "<![CDATA[>", "", "", "\"/>", 0 },
-    { "> in CDATA",                  "<r><![CDATA[", "]>", "", "", "]]></r>", 0 },
-    { "] in CDATA",                  "<r><![CDATA[", "]", "", "", "></r>", 0 },
-    { "incomplete CDATA start",      "<r>", "<![CDATA", "", "", "", 0 },
+    { "CDATA without end",           "<r>", "<![CDATA[", "", "", "", 1 },
+    { "CDATA start in CDATA",        "<r>", "<![CDATA[", "", "", "]]></r>", 1 },
+    { "CDATA start in attribute",    "<r a=\"&amp;", "<![CDATA[", "", "", "\"/>", 1 },
+    { "CDATA start and > in attribute", "<r a=\"&amp;", "<![CDATA[>", "", "", "\"/>", 1 },
+    { "> in CDATA",                  "<r><![CDATA[", "]>", "", "", "]]></r>", 1 },
+    { "] in CDATA",                  "<r><![CDATA[", "]", "", "", "></r>", 1 },
+    { "incomplete CDATA start",      "<r>", "<![CDATA", "", "", "", 1 },
 
     /* Comments, processing instructions, declarations */
     { "comments",                    "<r>", "<!-- a -->", "", "", "</r>", 1 },
-    { "comments without end",        "<r>", "<!--", "", "", "", 0 },
-    { "> in comment",                "<r><!--", "->", "", "", "--></r>", 0 },
+    { "comments without end",        "<r>", "<!--", "", "", "", 1 },
+    { "> in comment",                "<r><!--", "->", "", "", "--></r>", 1 },
     { "comments in text",            "<r>", "a<!---->", "", "", "</r>", 1 },
     { "processing instructions",     "<r>", "<?a?>", "", "", "</r>", 1 },
-    { "processing instructions without end", "<r>", "<?a>", "", "", "", 0 },
+    { "processing instructions without end", "<r>", "<?a>", "", "", "", 1 },
     { "declarations",                "<r>", "<!A>", "", "", "</r>", 1 },
+    { "long comment",                "<r><!--", "a", "", "", "--></r>", 1 },
+    { "long processing instruction", "<r><?a ", "a", "", "", "?></r>", 1 },
+    { "long declaration",            "<r><!A ", "a", "", "", "></r>", 1 },
+    { "DOCTYPE without end",         "", "<!DOCTYPE a [", "", "", "", 1 },
+    { "DOCTYPE declarations",        "<!DOCTYPE a [", "<!ENTITY a 'b>'>", "", "", "]><r/>", 1 },
+    { "DOCTYPE comments",            "<!DOCTYPE a [", "<!-- ' -->", "", "", "]><r/>", 1 },
+    { "DOCTYPE long comment",        "<!DOCTYPE a [<!--", "]>", "", "", "-->]><r/>", 1 },
+    { "DOCTYPE long value",          "<!DOCTYPE a [<!ENTITY a \"", "]>", "", "", "\">]><r/>", 1 },
+    { "DOCTYPE long processing instruction", "<!DOCTYPE a [<?", "]>", "", "", "?>]><r/>", 1 },
 
     /* Text */
-    { "text",                        "<r>", "a", "", "", "</r>", 0 },
-    { "text without end",            "<r>", "a", "", "", "", 0 },
+    { "text",                        "<r>", "a", "", "", "</r>", 1 },
+    { "text without end",            "<r>", "a", "", "", "", 1 },
     { "mixed content",               "<r>", "a<b/>", "", "", "</r>", 1 },
-    { "> in text",                   "<r>", ">", "", "", "</r>", 0 },
-    { "spaces before the content",   "", " ", "", "", "<r/>", 0 }
+    { "> in text",                   "<r>", ">", "", "", "</r>", 1 },
+    { "spaces before the content",   "", " ", "", "", "<r/>", 1 }
 };
 #define TIME_PATTERN_COUNT (sizeof(time_patterns) / sizeof(time_patterns[0]))
 
@@ -150,7 +159,7 @@ static const time_pattern time_json_patterns[] = {
     { "strings without comma",       "[", "\"a\"", "", "", "]", 1 },
 
     /* Whitespaces */
-    { "spaces before the content",   "", " ", "", "", "1", 0 },
+    { "spaces before the content",   "", " ", "", "", "1", 1 },
     { "spaces in array",             "[", " ", "", "", "]", 1 },
     { "spaces after an item",        "[1", " ", "", "", "]", 1 },
     { "spaces after a comma",        "[1,", " ", "", "", "1]", 1 },
@@ -159,15 +168,16 @@ static const time_pattern time_json_patterns[] = {
 
     /* Strings, numbers */
     { "strings",                     "[", "\"a\",", "", "", "1]", 1 },
-    { "long string",                 "[\"", "a", "", "", "\"]", 0 },
-    { "long string without end",     "[\"", "a", "", "", "", 0 },
+    { "long string",                 "[\"", "a", "", "", "\"]", 1 },
+    { "long string without end",     "[\"", "a", "", "", "", 1 },
     { "long name",                   "{\"", "a", "", "", "\":1}", 0 },
     { "long number",                 "[", "1", "", "", "]", 0 },
-    { "long skipped string",         "[[\"", "a", "", "", "\"]]", 0 },
-    { "escape sequences",            "[\"", "\\n", "", "", "\"]", 0 },
-    { "invalid escape sequences",    "[\"", "\\u", "", "", "\"]", 0 },
-    { "surrogates",                  "[\"", "\\uD83D", "", "", "\"]", 0 },
-    { "backslashes without end",     "[\"", "\\", "", "", "", 0 }
+    { "escaped quotes",              "[\"", "\\\"", "", "", "\"]", 1 },
+    { "long skipped string",         "[[\"", "a", "", "", "\"]]", 1 },
+    { "escape sequences",            "[\"", "\\n", "", "", "\"]", 1 },
+    { "invalid escape sequences",    "[\"", "\\u", "", "", "\"]", 1 },
+    { "surrogates",                  "[\"", "\\uD83D", "", "", "\"]", 1 },
+    { "backslashes without end",     "[\"", "\\", "", "", "", 1 }
 };
 #define TIME_JSON_PATTERN_COUNT (sizeof(time_json_patterns) / sizeof(time_json_patterns[0]))
 

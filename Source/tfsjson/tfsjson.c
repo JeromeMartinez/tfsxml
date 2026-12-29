@@ -24,24 +24,42 @@ SOFTWARE.
 
 #include "tfsjson.h"
 #include <stddef.h>
+#ifndef TFSJSON_NO_LIBC
+    #include <string.h>
+#endif
 
 /*
  * priv flags :
  * 0: an element was announced by tfsjson_next, its value is not consumed
  * 1: an element was consumed at the current level, a comma is expected before the next one
  * 2: skipping is in progress and is inside a string
- * 4-17: skipping is in progress, count of brackets to close
- * 18-31: count of entered elements
+ * 3: a comma was consumed, an element is expected
+ * 4-14: skipping is in progress, count of brackets to close
+ * 15-20: types of the last entered elements (1 for an array, 0 for an object), the last one is the lowest bit,
+ *        the highest set bit is not a type but the end of the list (types of the other ones are forgotten)
+ * 21-31: count of entered elements
+ *
+ * If bits 0 and 1 are both set, tfsjson_value needs more data for a string: bits 2-14 are the length already checked
  */
 #define FLAG_IS_PENDING     (1U << 0)
 #define FLAG_NEED_COMMA     (1U << 1)
 #define FLAG_IS_IN_STRING   (1U << 2)
+#define FLAG_IS_AFTER_COMMA (1U << 3)
 #define SKIP_ONE            (1U << 4)
-#define SKIP_MASK           (0x3FFFU << 4)
-#define DEPTH_ONE           (1U << 18)
-#define DEPTH_MASK          (0x3FFFU << 18)
+#define SKIP_MASK           (0x7FFU << 4)
+#define TYPES_ONE           (1U << 15)
+#define TYPES_MASK          (0x3FU << 15)
+#define TYPES_LAST          (1U << 20)
+#define DEPTH_ONE           (1U << 21)
+#define DEPTH_MASK          (0x7FFU << 21)
 
 #define IS_SKIPPING (FLAG_IS_IN_STRING | SKIP_MASK)
+#define IS_RESUMING (FLAG_IS_PENDING | FLAG_NEED_COMMA)
+
+/* Length already checked: 8 bits (highest bit always set) and a shift, rounded down (less than 1% is checked again) */
+#define CHECKED_VALUE       (1U << 2)
+#define CHECKED_SHIFT       (1U << 10)
+#define CHECKED_MASK        (0x1FFFU << 2)
 
 /*
  * name / value flags :
@@ -56,11 +74,18 @@ static void next_char(tfsjson_string* priv) {
     priv->len--;
 }
 
+static void move(tfsjson_string* priv, const char* p) {
+    priv->len -= (unsigned)(p - priv->buf);
+    priv->buf = p;
+}
+
 static void skip_spaces(tfsjson_string* priv) {
-    while (priv->len
-        && (*priv->buf == ' ' || *priv->buf == '\t' || *priv->buf == '\n' || *priv->buf == '\r')) {
-        next_char(priv);
+    const char* p = priv->buf;
+    const char* end = p + priv->len;
+    while (p < end && (unsigned char)*p <= ' ' && (*p == ' ' || *p == '\n' || *p == '\r' || *p == '\t')) {
+        p++;
     }
+    move(priv, p);
 }
 
 static tfsjson_type_t type_from_char(char c) {
@@ -75,42 +100,88 @@ static tfsjson_type_t type_from_char(char c) {
     }
 }
 
-/* Go after the closing quote, must be after the opening quote
- * If need of more data, everything before the current position is analyzed */
-static int skip_string_content(tfsjson_string* priv, unsigned* must_be_decoded) {
-    while (priv->len) {
-        switch (*priv->buf) {
-            case '"': {
-                next_char(priv);
-                return 0;
-            }
-            case '\\': {
-                if (priv->len == 1) {
-                    return 1;
-                }
-                *must_be_decoded = FLAG_MUST_BE_DECODED;
-                next_char(priv);
-                break;
-            }
-            default: {
-            }
+/* First c in [p, end), NULL if not found
+ * Searched characters are often near, the first bytes are tested before calling memchr() (faster for long content only) */
+#ifndef TFSJSON_NEAR
+    #define TFSJSON_NEAR 16
+#endif
+static const char* find(const char* p, const char* end, char c) {
+#ifndef TFSJSON_NO_LIBC
+    const char* near_end = end - p > TFSJSON_NEAR ? p + TFSJSON_NEAR : end;
+    for (; p < near_end; p++) {
+        if (*p == c) {
+            return p;
         }
-        next_char(priv);
     }
-    return 1;
+    return p < end ? (const char*)memchr(p, c, (size_t)(end - p)) : NULL;
+#else
+    for (; p < end; p++) {
+        if (*p == c) {
+            return p;
+        }
+    }
+    return NULL;
+#endif
 }
 
-/* Get a string, must be at the opening quote */
-static int get_string(tfsjson_string* priv, tfsjson_string* v) {
-    unsigned must_be_decoded = 0;
-
-    next_char(priv);
-    v->buf = priv->buf;
-    if (skip_string_content(priv, &must_be_decoded)) {
-        return 1;
+/* 1 if the character at p is escaped (after an odd count of backslashes), begin is a position which is not escaped */
+static int is_escaped(const char* begin, const char* p) {
+    const char* q = p;
+    while (q > begin && q[-1] == '\\') {
+        q--;
     }
-    v->len = (unsigned)(priv->buf - v->buf) - 1;
-    v->flags = must_be_decoded;
+    return (int)((p - q) & 1);
+}
+
+/* Closing quote of a string, NULL if not found
+ * begin is the start of the string (or a position which is not escaped), the search starts at p */
+static const char* find_quote(const char* begin, const char* p, const char* end) {
+    for (;;) {
+        p = find(p, end, '"');
+        if (!p || !is_escaped(begin, p)) {
+            return p;
+        }
+        p++;
+    }
+}
+
+/* Forget the length already checked by tfsjson_value (other function called, or value resumed), return it */
+static unsigned resume(tfsjson_string* priv) {
+    unsigned checked;
+    if ((priv->flags & IS_RESUMING) != IS_RESUMING) {
+        return 0;
+    }
+    checked = ((priv->flags & CHECKED_MASK) % CHECKED_SHIFT / CHECKED_VALUE) << ((priv->flags & CHECKED_MASK) / CHECKED_SHIFT);
+    priv->flags &= ~(CHECKED_MASK | FLAG_NEED_COMMA);
+    return checked <= priv->len ? checked : 0;
+}
+
+/* Get a string, must be at the opening quote. checked is the length already checked, 0 if none */
+static int get_string(tfsjson_string* priv, tfsjson_string* v, unsigned checked) {
+    const char* begin = priv->buf + 1;
+    const char* end = priv->buf + priv->len;
+    const char* q = begin;
+
+    /* Most of strings are short and without escape sequence */
+    if (!checked) {
+        const char* near_end = end - begin > 2 * TFSJSON_NEAR ? begin + 2 * TFSJSON_NEAR : end;
+        while (q < near_end && *q != '"' && *q != '\\') {
+            q++;
+        }
+    }
+    v->flags = 0;
+    if (q == end || *q != '"' || checked) {
+        q = find_quote(begin, checked ? priv->buf + checked : q, end);
+        if (!q) {
+            return 1;
+        }
+        if (find(begin, q, '\\')) {
+            v->flags = FLAG_MUST_BE_DECODED;
+        }
+    }
+    v->buf = begin;
+    v->len = (unsigned)(q - begin);
+    move(priv, q + 1);
     return 0;
 }
 
@@ -156,42 +227,59 @@ static int get_literal(tfsjson_string* priv, tfsjson_string* v) {
 
 /* Continue skipping until all brackets are closed */
 static int skip_content(tfsjson_string* priv) {
-    while (priv->flags & IS_SKIPPING) {
-        if (priv->flags & FLAG_IS_IN_STRING) {
-            unsigned must_be_decoded;
-            if (skip_string_content(priv, &must_be_decoded)) {
-                return 1;
+    const char* p = priv->buf;
+    const char* end = p + priv->len;
+    unsigned flags = priv->flags;
+    int result = 0;
+
+    while (flags & IS_SKIPPING) {
+        if (flags & FLAG_IS_IN_STRING) {
+            const char* q = find_quote(p, p, end);
+            if (!q) {
+                p = end - is_escaped(p, end); /* The escaped character is not yet available */
+                result = 1;
+                break;
             }
-            priv->flags &= ~FLAG_IS_IN_STRING;
+            p = q + 1;
+            flags &= ~FLAG_IS_IN_STRING;
             continue;
         }
-        if (!priv->len) {
-            return 1;
+        while (p < end && *p != '"' && (*p | 0x20) != '{' && (*p | 0x20) != '}') { /* 0x20: also "[" and "]" */
+            p++;
         }
-        switch (*priv->buf) {
-            case '"': {
-                priv->flags |= FLAG_IS_IN_STRING;
-                break;
-            }
-            case '{':
-            case '[': {
-                if ((priv->flags & SKIP_MASK) == SKIP_MASK) {
-                    return -1; /* Too many levels */
-                }
-                priv->flags += SKIP_ONE;
-                break;
-            }
-            case '}':
-            case ']': {
-                priv->flags -= SKIP_ONE;
-                break;
-            }
-            default: {
-            }
+        if (p == end) {
+            result = 1;
+            break;
         }
-        next_char(priv);
+        if (*p == '"') {
+            flags |= FLAG_IS_IN_STRING;
+        }
+        else if ((*p | 0x20) == '}') {
+            flags -= SKIP_ONE;
+        }
+        else {
+            if ((flags & SKIP_MASK) == SKIP_MASK) {
+                result = -1; /* Too many levels */
+                break;
+            }
+            flags += SKIP_ONE;
+        }
+        p++;
     }
-    return 0;
+    move(priv, p);
+    priv->flags = flags;
+    return result;
+}
+
+/* The current level is finished */
+static void leave_level(tfsjson_string* priv) {
+    unsigned types = (priv->flags & TYPES_MASK) >> 1;
+    if (types < TYPES_ONE) {
+        types = TYPES_ONE; /* Type of the upper level is forgotten, it is known again with its next element */
+    }
+    priv->flags &= ~(TYPES_MASK | FLAG_IS_AFTER_COMMA);
+    priv->flags |= (types & TYPES_MASK) | FLAG_NEED_COMMA;
+    priv->flags -= DEPTH_ONE;
 }
 
 /* Skip the value of the announced element */
@@ -284,7 +372,7 @@ int tfsjson_init(tfsjson_string* priv, const void* buf, unsigned len, unsigned v
 
     priv->buf = (const char*)buf;
     priv->len = len;
-    priv->flags = 0;
+    priv->flags = TYPES_ONE;
 
     /* BOM detection */
     for (i = 0; i < 3 && i < len && priv->buf[i] == bom[i]; i++) {
@@ -308,6 +396,9 @@ int tfsjson_init(tfsjson_string* priv, const void* buf, unsigned len, unsigned v
 int tfsjson_next(tfsjson_string* priv, tfsjson_string* n) {
     tfsjson_string priv_bak;
     tfsjson_type_t type;
+    unsigned types;
+
+    resume(priv);
 
     /* Skipping previous element, or finishing to leave the upper one, if needed */
     if (priv->flags & (FLAG_IS_PENDING | IS_SKIPPING)) {
@@ -331,6 +422,7 @@ int tfsjson_next(tfsjson_string* priv, tfsjson_string* n) {
     if ((priv->flags & FLAG_NEED_COMMA) && *priv->buf == ',') {
         next_char(priv);
         priv->flags &= ~FLAG_NEED_COMMA;
+        priv->flags |= FLAG_IS_AFTER_COMMA;
         skip_spaces(priv);
         if (!priv->len) {
             return 1;
@@ -339,10 +431,14 @@ int tfsjson_next(tfsjson_string* priv, tfsjson_string* n) {
     priv_bak = *priv;
 
     /* End of the current level */
+    types = priv->flags & TYPES_MASK;
     if ((*priv->buf == '}' || *priv->buf == ']') && (priv->flags & DEPTH_MASK)) {
+        if ((priv->flags & FLAG_IS_AFTER_COMMA)
+            || (types != TYPES_ONE && !(types & TYPES_ONE) != (*priv->buf == '}'))) {
+            return -1; /* Malformed */
+        }
         next_char(priv);
-        priv->flags -= DEPTH_ONE;
-        priv->flags |= FLAG_NEED_COMMA;
+        leave_level(priv);
         return -1;
     }
 
@@ -354,28 +450,40 @@ int tfsjson_next(tfsjson_string* priv, tfsjson_string* n) {
     n->buf = NULL;
     n->len = 0;
     n->flags = 0;
-    if (*priv->buf == '"' && (priv->flags & DEPTH_MASK)) {
-        tfsjson_string start = *priv;
-        tfsjson_string name;
-        int result = get_string(priv, &name);
-        if (!result) {
-            skip_spaces(priv);
-        }
-        if (result || !priv->len) {
-            *priv = priv_bak;
-            return 1;
-        }
-        if (*priv->buf == ':') {
-            next_char(priv);
-            skip_spaces(priv);
-            if (!priv->len) {
-                *priv = priv_bak;
-                return 1;
+    if ((priv->flags & DEPTH_MASK) && (types == TYPES_ONE || !(types & TYPES_ONE))) {
+        const int is_object = types != TYPES_ONE; /* Else not known */
+        int result = -1;
+        if (*priv->buf == '"') {
+            result = get_string(priv, n, 0);
+            if (!result) {
+                skip_spaces(priv);
+                if (!priv->len) {
+                    result = 1;
+                }
+                else if (*priv->buf != ':') {
+                    result = -1;
+                }
+                else {
+                    next_char(priv);
+                    skip_spaces(priv);
+                    if (!priv->len) {
+                        result = 1;
+                    }
+                }
             }
-            *n = name;
         }
-        else {
-            *priv = start; /* It is a value */
+        if (result) {
+            *priv = priv_bak;
+            if (result > 0 || is_object) {
+                return result; /* Need of more data, or malformed */
+            }
+            n->buf = NULL;
+            n->len = 0;
+            n->flags = 0;
+        }
+        if (!is_object) {
+            /* The type of the current level is now known */
+            types = (TYPES_ONE << 1) | (n->buf ? 0 : TYPES_ONE);
         }
     }
 
@@ -386,12 +494,14 @@ int tfsjson_next(tfsjson_string* priv, tfsjson_string* n) {
         return -1; /* Malformed */
     }
     n->flags |= (unsigned)type << TYPE_OFFSET;
-    priv->flags |= FLAG_IS_PENDING;
+    priv->flags &= ~(TYPES_MASK | FLAG_IS_AFTER_COMMA);
+    priv->flags |= types | FLAG_IS_PENDING;
     return 0;
 }
 
 int tfsjson_value(tfsjson_string* priv, tfsjson_string* v) {
-    tfsjson_string priv_bak = *priv;
+    const unsigned checked = resume(priv);
+    const tfsjson_string priv_bak = *priv;
     tfsjson_type_t type;
     int result;
 
@@ -407,7 +517,16 @@ int tfsjson_value(tfsjson_string* priv, tfsjson_string* v) {
             return -1; /* It must be entered, or skipped by the next call */
         }
         case TFSJSON_STRING: {
-            result = get_string(priv, v);
+            result = get_string(priv, v, checked);
+            if (result) {
+                unsigned length = priv->len, shift = 0;
+                while (length >= CHECKED_SHIFT / CHECKED_VALUE) {
+                    length >>= 1;
+                    shift++;
+                }
+                priv->flags |= FLAG_NEED_COMMA | (length * CHECKED_VALUE) | (shift * CHECKED_SHIFT);
+                return 1;
+            }
             break;
         }
         default: {
@@ -426,6 +545,10 @@ int tfsjson_value(tfsjson_string* priv, tfsjson_string* v) {
 }
 
 int tfsjson_enter(tfsjson_string* priv) {
+    unsigned types;
+
+    resume(priv);
+
     /* Previous element must not be consumed, even partially */
     if (!(priv->flags & FLAG_IS_PENDING) || (priv->flags & IS_SKIPPING)) {
         return -1;
@@ -436,14 +559,24 @@ int tfsjson_enter(tfsjson_string* priv) {
         return -1;
     }
 
+    /* The oldest type is forgotten if there are too many ones */
+    types = priv->flags & TYPES_MASK;
+    if (types & TYPES_LAST) {
+        types = (types & ~TYPES_LAST) | (TYPES_LAST >> 1);
+    }
+    types = (types << 1) | (*priv->buf == '[' ? TYPES_ONE : 0);
+
     next_char(priv);
-    priv->flags &= ~(FLAG_IS_PENDING | FLAG_NEED_COMMA);
+    priv->flags &= ~(TYPES_MASK | FLAG_IS_PENDING | FLAG_NEED_COMMA);
+    priv->flags |= types;
     priv->flags += DEPTH_ONE;
     return 0;
 }
 
 int tfsjson_leave(tfsjson_string* priv) {
     int result;
+
+    resume(priv);
 
     if (!(priv->flags & DEPTH_MASK)) {
         return -1; /* No entered element */
@@ -461,8 +594,7 @@ int tfsjson_leave(tfsjson_string* priv) {
     if (result) {
         return result;
     }
-    priv->flags -= DEPTH_ONE;
-    priv->flags |= FLAG_NEED_COMMA;
+    leave_level(priv);
     return 0;
 }
 

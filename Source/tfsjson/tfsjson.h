@@ -56,9 +56,11 @@ extern "C"
  *       Names and values previously provided point to the old buffer
  *
  * @note this is not a validator, some malformed contents are accepted.
- *       When malformed content is detected, functions return -1 and the parser no longer advances
+ *       When malformed content is detected, functions return -1 and the parser no longer advances.
+ *       Mismatched brackets are detected only in entered elements, and not at all levels if the nesting is deep
+ *       (the types of the last 5 entered levels are kept)
  *
- * @note nesting depth is limited to 16383 levels, functions return -1 for deeper content
+ * @note nesting depth is limited to 2047 levels, functions return -1 for deeper content
  */
 typedef struct tfsjson_string {
     const char* buf;

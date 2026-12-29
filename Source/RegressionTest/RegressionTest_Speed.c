@@ -32,6 +32,7 @@ SOFTWARE.
     #define _POSIX_C_SOURCE 200809L
 #endif
 #include "RegressionTest.h"
+#include "tfsjson/tfsjson.h"
 #include "tfsxml/tfsxml.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -316,6 +317,101 @@ static unsigned long lean_walk(const unsigned char* data, size_t size, int mode,
 }
 
 /** -------------------------------------------------------------------------
+        JSON
+------------------------------------------------------------------------- **/
+
+/* Array of objects with small members */
+static void make_json_records(trace* t, size_t target) {
+    char tmp[512];
+    unsigned i = 0;
+    trace_puts(t, "{\"items\": [\n");
+    while (t->len < target) {
+        i++;
+        snprintf(tmp, sizeof(tmp), "  {\"id\": %u, \"name\": \"Item %u\", \"path\": \"C:\\\\Files\\\\%u.mkv\", \"position\": [%u.%u, -%u, 1e3], \"enabled\": true, \"parent\": null},\n",
+                 i, i, i, rng(), rng(), rng());
+        trace_puts(t, tmp);
+    }
+    trace_puts(t, "  {}\n]}\n");
+}
+
+/* Array of strings */
+static void make_json_strings(trace* t, size_t target) {
+    char tmp[128];
+    trace_puts(t, "[");
+    while (t->len < target) {
+        snprintf(tmp, sizeof(tmp), "\"a string of some words, number %u\",\n", rng());
+        trace_puts(t, tmp);
+    }
+    trace_puts(t, "\"\"]\n");
+}
+
+/* Long string (embedded picture) */
+static void make_json_text(trace* t, size_t target) {
+    trace_puts(t, "{\"mime\": \"image/jpeg\", \"data\": \"");
+    while (t->len < target) {
+        trace_puts(t, "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/");
+    }
+    trace_puts(t, "\"}\n");
+}
+
+static void json_count(lean* l, int mode, const tfsjson_string* v) {
+    if (mode == speed_decode) {
+        l->decoded.len = 0;
+        tfsjson_decode(&l->decoded, v, lean_decode_append);
+        l->count += (unsigned long)l->decoded.len;
+    }
+    else {
+        l->count += v->len;
+    }
+}
+
+/* All data at once */
+static void json_level(lean* l, tfsjson_string* p, int mode, int depth) {
+    tfsjson_string n, v;
+    while (!tfsjson_next(p, &n)) {
+        l->count++;
+        json_count(l, mode, &n);
+        if (mode == speed_skip && depth) {
+            continue; /* Content skipped by the parser */
+        }
+        if (!tfsjson_enter(p)) {
+            json_level(l, p, mode, depth + 1);
+        }
+        else if (mode != speed_tree && !tfsjson_value(p, &v)) {
+            json_count(l, mode, &v);
+        }
+    }
+}
+
+static void speed_run_json(const char* name, const trace* t, double duration) {
+    int mode;
+    for (mode = 0; mode < speed_mode_max; mode++) {
+        double start = now(), elapsed, best = 1e9;
+        unsigned long runs = 0;
+        lean l;
+        memset(&l, 0, sizeof(l));
+        trace_init(&l.decoded);
+        do {
+            double run_start = now(), run;
+            tfsjson_string p;
+            l.count = 0;
+            if (!tfsjson_init(&p, t->buf, (unsigned)t->len, 0)) {
+                json_level(&l, &p, mode, 0);
+            }
+            run = now() - run_start;
+            if (run < best) {
+                best = run;
+            }
+            runs++;
+            elapsed = now() - start;
+        } while (elapsed < duration);
+        printf("%-8s %-7s %-12s %8.1f MB/s  (%lu runs, count %lu)\n", name, speed_mode_names[mode], "whole",
+               (double)t->len / best / (1024 * 1024), runs, l.count);
+        trace_free(&l.decoded);
+    }
+}
+
+/** -------------------------------------------------------------------------
         Main
 ------------------------------------------------------------------------- **/
 
@@ -405,6 +501,19 @@ int test_speed(const char* file_name, double duration, int value_depth, const ch
             default: make_deep(&t, target);
         }
         speed_run(names[i], (const unsigned char*)t.buf, t.len, duration, i != 1 && !whole_only, value_depths[i]);
+        trace_free(&t);
+    }
+    for (i = 0; i < 3; i++) {
+        static const char* const json_names[] = { "json", "jsonlist", "jsontext" };
+        trace t;
+        trace_init(&t);
+        rng_state = 1;
+        switch (i) {
+            case 0: make_json_records(&t, target); break;
+            case 1: make_json_strings(&t, target); break;
+            default: make_json_text(&t, target);
+        }
+        speed_run_json(json_names[i], &t, duration);
         trace_free(&t);
     }
     return 0;

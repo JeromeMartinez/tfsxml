@@ -228,6 +228,87 @@ static void test_sequences(void) {
     CHECK(tfsjson_value(&p, &v) == -1 && p.len == 4);
 }
 
+/* Checks done with the type of the entered elements */
+static void test_types(void) {
+    int depth, i;
+
+    CHECK(!start("[1}") && next_is(NULL, TFSJSON_ARRAY) && !tfsjson_enter(&p) && next_is(NULL, TFSJSON_NUMBER));
+    CHECK(tfsjson_next(&p, &n) == -1 && p.len == 1);
+    CHECK(tfsjson_next(&p, &n) == -1 && p.len == 1);
+    CHECK(!start("{\"a\":1]") && next_is(NULL, TFSJSON_OBJECT) && !tfsjson_enter(&p) && next_is("a", TFSJSON_NUMBER));
+    CHECK(tfsjson_next(&p, &n) == -1 && p.len == 1);
+    CHECK(!start("[1,]") && next_is(NULL, TFSJSON_ARRAY) && !tfsjson_enter(&p) && next_is(NULL, TFSJSON_NUMBER));
+    CHECK(tfsjson_next(&p, &n) == -1 && p.len == 1);
+    CHECK(tfsjson_next(&p, &n) == -1 && p.len == 1);
+    CHECK(!start("[\"a\":1]") && next_is(NULL, TFSJSON_ARRAY) && !tfsjson_enter(&p) && next_is(NULL, TFSJSON_STRING));
+    CHECK(tfsjson_next(&p, &n) == -1);
+    CHECK(!start("{1}") && next_is(NULL, TFSJSON_OBJECT) && !tfsjson_enter(&p));
+    CHECK(tfsjson_next(&p, &n) == -1);
+    CHECK(!start("{\"a\"}") && next_is(NULL, TFSJSON_OBJECT) && !tfsjson_enter(&p));
+    CHECK(tfsjson_next(&p, &n) == -1);
+
+    /* Types of all levels are not kept, valid content must be parsed at any depth: {"a":[{"a":[...1],"b":["c"]},"d"],"b":["c"]} */
+    for (depth = 1; depth < 12; depth++) {
+        trace t;
+        trace_init(&t);
+        for (i = 0; i < depth; i++) {
+            trace_puts(&t, i & 1 ? "[" : "{\"a\":");
+        }
+        trace_puts(&t, "1");
+        for (i = depth; i--;) {
+            trace_puts(&t, i & 1 ? ",\"d\",[]]" : ",\"b\":[\"c\"]}");
+        }
+        CHECK(!start(t.buf) && next_is(NULL, TFSJSON_OBJECT));
+        for (i = 0; i < depth; i++) {
+            CHECK(!tfsjson_enter(&p));
+            CHECK(next_is(i & 1 ? NULL : "a", i == depth - 1 ? TFSJSON_NUMBER : (i & 1 ? TFSJSON_OBJECT : TFSJSON_ARRAY)));
+        }
+        for (i = depth; i--;) {
+            CHECK(next_is(i & 1 ? NULL : "b", i & 1 ? TFSJSON_STRING : TFSJSON_ARRAY));
+            if (i & 1) {
+                CHECK(value_is("d", TFSJSON_STRING));
+                CHECK(next_is(NULL, TFSJSON_ARRAY) && !tfsjson_enter(&p));
+            }
+            else {
+                CHECK(!tfsjson_enter(&p) && next_is(NULL, TFSJSON_STRING) && value_is("c", TFSJSON_STRING));
+            }
+            CHECK(tfsjson_next(&p, &n) == -1);
+            CHECK(tfsjson_next(&p, &n) == -1);
+        }
+        CHECK(!p.len);
+        trace_free(&t);
+    }
+}
+
+/* Long string byte per byte: the search of its end is resumed */
+static void test_long_string(void) {
+    static const char* const repeated[] = { "a", "\\\"", "\\\\", "\\\\\\\"b" };
+    size_t i;
+    for (i = 0; i < sizeof(repeated) / sizeof(repeated[0]); i++) {
+        trace t;
+        int result, other;
+        trace_init(&t);
+        trace_puts(&t, "[\"");
+        while (t.len < 5000) {
+            trace_puts(&t, repeated[i]);
+        }
+        trace_puts(&t, "\",2]");
+        for (other = 0; other < 2; other++) {
+            CHECK(!tfsjson_init(&p, t.buf, 3, 0) && next_is(NULL, TFSJSON_ARRAY) && !tfsjson_enter(&p) && next_is(NULL, TFSJSON_STRING));
+            while ((result = tfsjson_value(&p, &v)) == 1 && p.buf + p.len < t.buf + t.len) {
+                if (other) {
+                    CHECK(tfsjson_enter(&p) == -1); /* No impact */
+                }
+                p.len++;
+            }
+            CHECK(!result && v.buf == t.buf + 2 && v.len == t.len - 6 && p.len == 0);
+            p.len = 3;
+            CHECK(next_is(NULL, TFSJSON_NUMBER) && value_is("2", TFSJSON_NUMBER));
+        }
+        trace_free(&t);
+    }
+}
+
 /* The nesting level is limited, the limit must be reported */
 static void test_depth(void) {
     trace t;
@@ -240,7 +321,7 @@ static void test_depth(void) {
     while (!tfsjson_next(&p, &n) && !tfsjson_enter(&p)) {
         depth++;
     }
-    CHECK(depth == 16383);
+    CHECK(depth == 2047);
     CHECK(!start(t.buf) && !tfsjson_next(&p, &n));
     CHECK(tfsjson_next(&p, &n) == -1);
     trace_free(&t);
@@ -252,6 +333,8 @@ int test_json_api(void) {
     test_strings();
     test_decode();
     test_sequences();
+    test_types();
+    test_long_string();
     test_depth();
     return failures;
 }

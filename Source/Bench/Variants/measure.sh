@@ -1,6 +1,6 @@
 #!/bin/bash
 # measure.sh gcc|clang xml|json : speed of several variants, mean of several layouts of the code
-cd "$(dirname "$0")"; CC=$1; f=$2; [ $CC = gcc ] && CX=g++ || CX=clang++; LAY=${LAY:-6}; B=..; T=$(mktemp -d)
+cd "$(dirname "$0")"; CC=$1; f=$2; [ $CC = gcc ] && CX=g++ || CX=clang++; LAY=${LAY:-5}; B=..; T=$(mktemp -d)
 shuffle() { awk -v seed=$1 'BEGIN{srand(seed)} /^\t\.type\t.*[@%]function/{n=int(rand()*4); if(n) printf "\t.p2align 4\n\t.skip %d\n", 16*n} {print}' $2 > $3; }
 U=$(echo tfs$f | tr a-z A-Z)
 V=(); for d in $(ls -d n*/); do d=${d%/}; V+=("$d:$d:"); done

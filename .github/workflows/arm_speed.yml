@@ -19,3 +19,4 @@ jobs:
         run: |
           lscpu | grep -E 'Model name'
           Source/Bench/Variants/measure.sh ${{ matrix.CC }} json
+          [ ${{ matrix.CC }} = clang ] || Source/Bench/Variants/ref.sh

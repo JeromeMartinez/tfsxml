@@ -1240,19 +1240,16 @@ int tfsjson_value(tfsjson_parser* priv, tfsjson_string* v) {
             tfsjson_mask others;
 #ifdef TFSJSON_NEON
             /* Short number: a word is faster than NEON. A byte is 0 if it is a digit */
-            uint64_t x, y;
+            uint64_t x;
             memcpy(&x, p + 1, 8);
-            y = TFSJSON_EQUAL(x, '.');
             x = ((x & TFSJSON_ALL(0xF0)) | ((x + TFSJSON_ALL(6)) & TFSJSON_ALL(0xF0)) >> 4) ^ TFSJSON_ALL(0x33);
             if (x) {
                 size_t len = 1 + (size_t)(tfsjson_first_bit(x) >> 3);
                 unsigned layout = 1;
                 if (p[len] == '.') {
-                    /* The end is searched without waiting for the place of the separator. There is only one separator if the next byte found is the end */
-                    const uint64_t others = x & ~(y >> 3);
                     layout -= (unsigned)len;
                     x = x >> (8 * len - 1) >> 1;
-                    len = others && tfsjson_first_bit(x) >> 3 == (tfsjson_first_bit(others) >> 3) - len ? 1 + (size_t)(tfsjson_first_bit(others) >> 3) : 0;
+                    len = x ? len + 1 + (tfsjson_first_bit(x) >> 3) : 0;
                     layout += (unsigned)len;
                 }
                 if (TFSJSON_LIKELY(len && !tfsjson_is_exponent(p[len]))) {

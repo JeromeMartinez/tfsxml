@@ -21,6 +21,7 @@ merging a change and before a release.
 | Speed | `RegressionTest --speed` | slower than the reference version |
 | tinyxml2 compatibility layer | `RegressionTest_TinyXml2` | dump of a test file different from its `.xml.txt` file |
 | Same results as tinyxml2 | `RegressionTest_TinyXml2_Reference`, `Fuzz_TinyXml2` built with tinyxml2 | dump different from the dump of tinyxml2 |
+| Several threads | `RegressionTest_TinyXml2`, built with ThreadSanitizer in the CI | wrong result, or conflict between threads following the rules of [TinyXml2.md](TinyXml2.md#several-threads) |
 | Integration | MediaInfoLib | different MediaInfo output on its regression files |
 
 ### Traces
@@ -103,7 +104,8 @@ considered as 5 ms, and the lowest of up to 5 measures is used, so the result
 does not depend on the speed or the load of the machine. A long item (text,
 attribute value, comment...) is returned in a single buffer, but the search of
 its end is resumed at the end of the previous buffer.
-`RegressionTest_TinyXml2` does the same check with the compatibility layer.
+`RegressionTest_TinyXml2` does the same check with the compatibility layer,
+line numbers are read in the order of the document then from its end.
 
 It is run with the unit tests, `--no-time` disables it. When a pattern could
 have a non linear time, add it in `time_patterns`.
@@ -162,7 +164,7 @@ RegressionTest --no-time --check-only Generated
 | Documentation, build files | CI |
 | Test tool or test files | CI, `RegressionTest` with sanitizers |
 | `tfsxml.c` or `tfsxml.h` | all above, fuzzing (1 hour per core, at least 4 cores), differential fuzzing with the previous version (30 minutes per core), speed test, comparison of the tinyxml2 compatibility layer with tinyxml2 |
-| `tfsxml_tinyxml2.cpp` or `tfsxml_tinyxml2.h` | CI, comparison with tinyxml2 on all test files, differential fuzzing with tinyxml2 (30 minutes per core) |
+| `tfsxml_tinyxml2.cpp` or `tfsxml_tinyxml2.h` | CI, comparison with tinyxml2 on all test files, differential fuzzing with tinyxml2 (30 minutes per core), ThreadSanitizer |
 | `tfsjson.c` or `tfsjson.h` | CI, `RegressionTest` with sanitizers, fuzzing with `Fuzz_Json` (1 hour per core, at least 4 cores) |
 | Release | all above, fuzzing for 8 hours per core, MSVC build and tests, MediaInfoLib integration |
 
@@ -308,11 +310,22 @@ numbers, all nodes with their values and line numbers, results of the
 navigation and conversion functions, `XMLPrinter` outputs. The dump must be the
 one in `FILE.txt`. The expected results of the `TinyXml2` directory of
 tfsxml-RegressionTestingFiles were checked against tinyxml2 6.2.0.
+Except with the first option, all the values are read before the line numbers,
+as the decoding of the values must not change them.
 
 ```sh
 RegressionTest_TinyXml2 ../tfsxml-RegressionTestingFiles/TinyXml2  # Expected results (CTest, make check)
 RegressionTest_TinyXml2 --dump File.xml                     # Dump
 RegressionTest_TinyXml2 --update Dir                        # Write expected results
+```
+
+The tool also reads documents with several threads. Wrong results are always
+detected, conflicts between threads only with ThreadSanitizer:
+```sh
+cmake -S Project/CMake -B Build_Threads -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+  -DCMAKE_C_FLAGS=-fsanitize=thread -DCMAKE_CXX_FLAGS=-fsanitize=thread
+cmake --build Build_Threads --target tfsxml_RegressionTest_TinyXml2
+Build_Threads/tfsxml_RegressionTest_TinyXml2 --no-time
 ```
 
 With tinyxml2 6.2.0 sources, the tool is also built with tinyxml2 for

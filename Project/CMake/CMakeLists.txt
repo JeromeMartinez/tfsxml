@@ -300,8 +300,9 @@ if(TFSXML_BUILD_TESTS)
     add_test(NAME tfsxml_RegressionTest_Cpp COMMAND tfsxml_RegressionTest_Cpp)
 
     # Expected results of the compatibility layer
+    find_package(Threads)
     add_executable(tfsxml_RegressionTest_TinyXml2 ${tfsxml_SOURCES_PATH}/RegressionTest/RegressionTest_TinyXml2.cpp)
-    target_link_libraries(tfsxml_RegressionTest_TinyXml2 PRIVATE tfsxml_tinyxml2)
+    target_link_libraries(tfsxml_RegressionTest_TinyXml2 PRIVATE tfsxml_tinyxml2 ${CMAKE_THREAD_LIBS_INIT})
     target_compile_options(tfsxml_RegressionTest_TinyXml2 PRIVATE ${tfsxml_CXX_WARNINGS})
     set_property(TARGET tfsxml_RegressionTest_TinyXml2 PROPERTY CXX_STANDARD 11)
     if(EXISTS "${TFSXML_TESTING_FILES}/TinyXml2")
@@ -317,7 +318,7 @@ if(TFSXML_BUILD_TESTS)
         ${tfsxml_SOURCES_PATH}/RegressionTest/RegressionTest_TinyXml2.cpp
         ${tfsxml_SOURCES_PATH}/tfsxml/tfsxml_tinyxml2.cpp
         ${TFSXML_TINYXML2_REFERENCE}/tinyxml2.cpp)
-      target_link_libraries(tfsxml_RegressionTest_TinyXml2_Reference PRIVATE tfsxml)
+      target_link_libraries(tfsxml_RegressionTest_TinyXml2_Reference PRIVATE tfsxml ${CMAKE_THREAD_LIBS_INIT})
       target_include_directories(tfsxml_RegressionTest_TinyXml2_Reference PRIVATE ${TFSXML_TINYXML2_REFERENCE})
       target_compile_definitions(tfsxml_RegressionTest_TinyXml2_Reference PRIVATE TFSXML_TINYXML2_REFERENCE TFSXML_TINYXML2_NAMESPACE=tfsxml_tinyxml2)
       set_property(TARGET tfsxml_RegressionTest_TinyXml2_Reference PROPERTY CXX_STANDARD 11)

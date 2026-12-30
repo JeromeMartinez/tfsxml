@@ -291,6 +291,13 @@ jobs:
           cmake --build Build -j4
       - name: Check
         run: ctest --test-dir Build --output-on-failure --no-tests=error -R TinyXml2
+      - name: Several threads
+        if: ${{ !cancelled() && steps.compile.outcome == 'success' }}
+        run: |
+          # ThreadSanitizer: conflicts between threads reading the same document
+          cmake -S Project/CMake -B Build_Threads -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_BUILD_TYPE=RelWithDebInfo -DCMAKE_C_FLAGS=-fsanitize=thread -DCMAKE_CXX_FLAGS=-fsanitize=thread
+          cmake --build Build_Threads -j4 --target tfsxml_RegressionTest_TinyXml2
+          Build_Threads/tfsxml_RegressionTest_TinyXml2 --no-time
       - name: Generated documents
         if: ${{ !cancelled() && steps.compile.outcome == 'success' }}
         run: |

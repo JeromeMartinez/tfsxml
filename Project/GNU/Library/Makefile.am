@@ -69,7 +69,7 @@ test_RegressionTest_TinyXml2_SOURCES = \
                        ../../../Source/RegressionTest/RegressionTest_TinyXml2.h \
                        ../../../Source/RegressionTest/RegressionTest_TinyXml2.cpp
 test_RegressionTest_TinyXml2_CXXFLAGS = $(AM_CXXFLAGS) -Wall -Wextra
-test_RegressionTest_TinyXml2_LDADD = libtfsxml_tinyxml2.la libtfsxml.la
+test_RegressionTest_TinyXml2_LDADD = libtfsxml_tinyxml2.la libtfsxml.la $(PTHREAD_LIBS)
 endif
 
 EXTRA_DIST = test/regression.sh test/example.sh test/json.sh test/tinyxml2.sh test/cpp.sh

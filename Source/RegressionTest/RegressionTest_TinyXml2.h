@@ -287,6 +287,22 @@ inline void dump_node(std::string& out, const Node* node, const id_map& ids, int
     }
 }
 
+/* All names and values, without line numbers */
+template<class Node>
+inline size_t read_values(const Node* node)
+{
+    size_t size = node->Value() ? strlen(node->Value()) : 0;
+    if (node->ToElement()) {
+        for (const auto* a = node->ToElement()->FirstAttribute(); a; a = a->Next()) {
+            size += strlen(a->Name()) + strlen(a->Value());
+        }
+    }
+    for (const Node* child = node->FirstChild(); child; child = child->NextSibling()) {
+        size += read_values(child);
+    }
+    return size;
+}
+
 template<class Printer, class Node>
 inline void dump_print(std::string& out, const char* name, const Node* node, bool compact, int depth)
 {
@@ -314,9 +330,10 @@ inline void dump_print(std::string& out, const char* name, const Node* node, boo
     out += '\n';
 }
 
-/* load: 0 Parse(data, size), 1 Parse(data) (ended by NUL), 2 LoadFile(FILE*) */
+/* load: 0 Parse(data, size), 1 Parse(data) (ended by NUL), 2 LoadFile(FILE*)
+ * valuesFirst: all the values are read before the first line number (the decoding of the values must not change them) */
 template<class Document, class Printer, class Whitespace>
-inline std::string dump(const uint8_t* data, size_t size, int load, bool processEntities, Whitespace whitespace)
+inline std::string dump(const uint8_t* data, size_t size, int load, bool processEntities, Whitespace whitespace, bool valuesFirst)
 {
     std::string out;
     Document doc(processEntities, whitespace);
@@ -362,6 +379,9 @@ inline std::string dump(const uint8_t* data, size_t size, int load, bool process
     const node_type* root = &doc;
     id_map ids;
     collect(root, ids);
+    if (valuesFirst) {
+        read_values(root);
+    }
     dump_node(out, root, ids, 0);
     out += "root=";
     put(out, (long long)id(ids, doc.RootElement()));
@@ -387,6 +407,9 @@ inline std::string dump(const uint8_t* data, size_t size, int load, bool process
     out += ',';
     put(out, (long long)(doc.FirstChild() == 0));
     out += '\n';
+    if (doc.Parse("\n<a/>") || doc.FirstChild()->GetLineNum() != 2) {
+        out += "wrong result with another content\n";
+    }
     return out;
 }
 
@@ -394,26 +417,27 @@ struct mode {
     int         load;
     bool        processEntities;
     bool        collapse;
+    bool        valuesFirst;
 };
 static const mode modes[] = {
-    { 0, true,  false },
-    { 1, true,  false },
-    { 2, true,  false },
-    { 0, false, false },
-    { 0, true,  true  },
+    { 0, true,  false, false },
+    { 1, true,  false, true  },
+    { 2, true,  false, true  },
+    { 0, false, false, true  },
+    { 0, true,  true,  true  },
 };
 
 inline std::string dump_compat(const uint8_t* data, size_t size, const mode& m)
 {
     return dump<TFSXML_TINYXML2_NAMESPACE::XMLDocument, TFSXML_TINYXML2_NAMESPACE::XMLPrinter>(data, size, m.load, m.processEntities,
-        m.collapse ? TFSXML_TINYXML2_NAMESPACE::COLLAPSE_WHITESPACE : TFSXML_TINYXML2_NAMESPACE::PRESERVE_WHITESPACE);
+        m.collapse ? TFSXML_TINYXML2_NAMESPACE::COLLAPSE_WHITESPACE : TFSXML_TINYXML2_NAMESPACE::PRESERVE_WHITESPACE, m.valuesFirst);
 }
 
 #ifdef TFSXML_TINYXML2_REFERENCE
 inline std::string dump_reference(const uint8_t* data, size_t size, const mode& m)
 {
     return dump<tinyxml2::XMLDocument, tinyxml2::XMLPrinter>(data, size, m.load, m.processEntities,
-        m.collapse ? tinyxml2::COLLAPSE_WHITESPACE : tinyxml2::PRESERVE_WHITESPACE);
+        m.collapse ? tinyxml2::COLLAPSE_WHITESPACE : tinyxml2::PRESERVE_WHITESPACE, m.valuesFirst);
 }
 #endif
 

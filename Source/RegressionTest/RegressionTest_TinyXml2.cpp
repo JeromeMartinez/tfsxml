@@ -29,6 +29,7 @@ SOFTWARE.
  * Each file (except .txt files) is parsed with the API of the compatibility
  * layer with several parsing options, the dump of the results (see
  * RegressionTest_TinyXml2.h) is compared with the content of FILE.txt.
+ * The use by several threads and the time complexity are then tested.
  * --update     FILE.txt is written
  * --reference  the dump is compared with the one from tinyxml2 instead of
  *              FILE.txt (build with TFSXML_TINYXML2_REFERENCE)
@@ -43,6 +44,11 @@ SOFTWARE.
 #include <algorithm>
 #include <ctime>
 #include <vector>
+/* No thread with WebAssembly (default options) and with some versions of MinGW */
+#if !(defined(__EMSCRIPTEN__) && !defined(__EMSCRIPTEN_PTHREADS__)) && !(defined(__GLIBCXX__) && !defined(_GLIBCXX_HAS_GTHREADS))
+    #define TEST_THREADS
+    #include <thread>
+#endif
 #ifdef _WIN32
     #include <windows.h>
 #else
@@ -182,6 +188,101 @@ void print_difference(const std::string& expected, const std::string& result)
            result.substr(line_start, end2 == std::string::npos ? std::string::npos : end2 - line_start).c_str());
 }
 
+#ifdef TEST_THREADS
+/* Several threads: same rules as tinyxml2 (see Source/Doc/TinyXml2.md)
+ * Only wrong results are detected, unless it is built with ThreadSanitizer (-fsanitize=thread), which detects all conflicts */
+typedef TFSXML_TINYXML2_NAMESPACE::XMLDocument thread_document;
+typedef TFSXML_TINYXML2_NAMESPACE::XMLNode     thread_node;
+const size_t thread_count = 4;
+
+/* Content with all kinds of decoding: directly in the memory of the document or not, line feed after the names */
+std::string thread_content()
+{
+    std::string xml = "<?xml version='1.0'?>\n<r>\n";
+    for (int i = 0; i < 400; i++) {
+        const std::string n = std::to_string(i);
+        xml += "<a\n b='" + n + "' c=\"&lt;" + n + "&gt;\" d\n='&#10;" + n + "\r\n'>&amp;" + n + "\n<!--\r" + n + "\n--><b\n>" + n +
+               "\r\n &unknown; &#x41;</b>\n \n " + n + "</a>\n";
+    }
+    return xml + "</r>\n";
+}
+
+void thread_read(std::string& out, const thread_node* node)
+{
+    out += node->Value() + std::to_string(node->GetLineNum());
+    if (node->ToElement()) {
+        for (const auto* a = node->ToElement()->FirstAttribute(); a; a = a->Next()) {
+            out += std::string(a->Name()) + a->Value() + std::to_string(a->GetLineNum());
+        }
+    }
+    for (const thread_node* child = node->FirstChild(); child; child = child->NextSibling()) {
+        thread_read(out, child);
+    }
+}
+
+/* One element of thread_count, or all of them if first is thread_count */
+std::string thread_read(const thread_document& doc, size_t first)
+{
+    std::string out;
+    size_t i = 0;
+    for (const thread_node* node = doc.RootElement()->FirstChild(); node; node = node->NextSibling(), i++) {
+        if (first == thread_count || i % thread_count == first) {
+            thread_read(out, node);
+        }
+    }
+    return out;
+}
+
+int test_threads()
+{
+    static const char* const names[] = { "a document per thread", "different elements of a document", "document already read by a thread" };
+    const std::string xml = thread_content();
+    int failures = 0;
+    for (int test = 0; test < 3; test++) {
+        bool ok = true;
+        for (int i = 0; i < 20; i++) {
+            const auto whitespace = i % 2 ? TFSXML_TINYXML2_NAMESPACE::COLLAPSE_WHITESPACE : TFSXML_TINYXML2_NAMESPACE::PRESERVE_WHITESPACE;
+            thread_document doc(true, whitespace);
+            if (test) {
+                doc.Parse(xml.data(), xml.size());
+                if (test == 1) {
+                    ok &= doc.RootElement()->GetLineNum() == 2; /* The first request of a line number reads all the document */
+                }
+                else {
+                    read_values(static_cast<const thread_node*>(&doc));
+                }
+            }
+            std::string results[thread_count];
+            std::vector<std::thread> threads;
+            for (size_t t = 0; t < thread_count; t++) {
+                threads.push_back(std::thread([&, t] {
+                    if (test) {
+                        results[t] = thread_read(doc, test == 1 ? t : thread_count);
+                    }
+                    else {
+                        thread_document own(true, whitespace);
+                        own.Parse(xml.data(), xml.size());
+                        results[t] = thread_read(own, thread_count);
+                    }
+                }));
+            }
+            thread_document expected(true, whitespace);
+            expected.Parse(xml.data(), xml.size());
+            for (size_t t = 0; t < thread_count; t++) {
+                threads[t].join();
+                ok &= !results[t].empty() && results[t] == thread_read(expected, test == 1 ? t : thread_count);
+            }
+        }
+        if (!ok) {
+            printf("FAILED: several threads, %s\n", names[test]);
+            failures++;
+        }
+    }
+    printf("Several threads tests: %s\n", failures ? "FAILED" : "OK");
+    return failures;
+}
+#endif
+
 /* Time complexity: contents made of a repeated pattern, the time must increase as the size does (see RegressionTest_Time.c).
  * "#" in the pattern is replaced by a number, different for each one */
 const struct time_pattern {
@@ -234,12 +335,23 @@ void time_visit(const Node* node)
     }
 }
 
+/* Line numbers from the last node to the first one */
+template<class Node>
+void time_visit_back(const Node* node)
+{
+    for (; node; node = node->PreviousSibling()) {
+        time_visit_back(node->LastChild());
+        time_sink += (unsigned)node->GetLineNum();
+    }
+}
+
 double time_measure(const std::string& data)
 {
     const clock_t start = clock();
     TFSXML_TINYXML2_NAMESPACE::XMLDocument doc;
     doc.Parse(data.c_str(), data.size());
     time_visit(static_cast<const TFSXML_TINYXML2_NAMESPACE::XMLNode*>(doc.FirstChild()));
+    time_visit_back(static_cast<const TFSXML_TINYXML2_NAMESPACE::XMLNode*>(doc.LastChild()));
     return (double)(clock() - start) / CLOCKS_PER_SEC;
 }
 
@@ -353,8 +465,13 @@ int main(int argc, char* argv[])
         }
     }
     printf("Files: %u checked, %u failed%s\n", checked, failed, update ? " (updated)" : reference ? " (compared with tinyxml2)" : "");
-    if (time && !update && !dump && test_time()) {
-        return 1;
+    if (!update && !dump) {
+#ifdef TEST_THREADS
+        failed += (unsigned)test_threads();
+#endif
+        if (time) {
+            failed += (unsigned)test_time();
+        }
     }
     return failed ? 1 : 0;
 }

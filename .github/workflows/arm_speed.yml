@@ -6,16 +6,17 @@ on:
 
 jobs:
 
-  # Speed of several versions of the C++ layer
+  # Speed of several versions of the C++ layer, only with the most recent processors
   Variants:
     runs-on: ubuntu-26.04-arm
     strategy:
       matrix:
-        Copy: [1, 2, 3, 4, 5, 6, 7, 8]
+        Copy: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24]
       fail-fast: false
     steps:
       - uses: actions/checkout@v6
       - name: Speed
         run: |
           echo "REF $(lscpu | grep -E 'Model name' | head -1)"
+          lscpu | grep -E 'Model name' | grep -q N2 && exit 0
           bash Source/Bench/Variants/cpp/measure.sh "h0 c h1 h8 h2 h4" 4

@@ -79,6 +79,7 @@ static int init_offset(const char* buf, unsigned len) {
 
 static void test_init(void) {
     tfsxml_parser p;
+    tfsxml_string n;
     CHECK(tfsxml_init(&p, "<a/>", 4, 1) == -1);
     CHECK(init_offset("", 0) == -3);
     CHECK(init_offset("a", 1) == -1);
@@ -96,6 +97,12 @@ static void test_init(void) {
     CHECK(init_offset("\xEF\xBB\xBF\xEF\xBB\xBF<a/>", 10) == -1);
     CHECK(init_offset("\xFF\xFE<\0a\0/\0>\0", 10) == -1);
     CHECK(init_offset("\xFE\xFF\0<\0a\0/\0>", 10) == -1);
+
+    /* Refused content, the next functions can be called */
+    memset(&p, 0xFF, sizeof(p));
+    CHECK(tfsxml_init(&p, "a", 1, 0) == -1 && tfsxml_finish(&p) == 1 && tfsxml_next(&p, &n) == -1);
+    memset(&p, 0xFF, sizeof(p));
+    CHECK(tfsxml_init(&p, " ", 1, 0) == 1 && tfsxml_finish(&p) == 0 && tfsxml_next(&p, &n) == -1);
 }
 
 /** -------------------------------------------------------------------------
@@ -578,11 +585,11 @@ static void test_sequences(void) {
     CHECK(tfsxml_attr(&seq_p, &seq_n, &seq_v) == -1);
     CHECK(tfsxml_attr(&seq_p, &seq_n, &seq_v) == -1);
 
-    /* Strings returned by next have no flag */
+    /* Strings returned by next are not to be decoded, whatever was the previous content */
     CHECK(!start("<r/>"));
     seq_n.flags = 0xFFFF;
     CHECK(next_is("r"));
-    CHECK(!seq_n.flags);
+    CHECK(!(seq_n.flags & TFSXML_ENCODED) && tfsxml_type(&seq_n) == TFSXML_ELEMENT);
 
     /* Text (mixed content) and end tag names */
     CHECK(!start("<p>One <b>two</b> three<!--c-->four<![CDATA[<5>]]>&amp;six</p >"));
@@ -920,8 +927,8 @@ static void test_finish(void) {
     CHECK(!tfsxml_next(&p, &n) && tfsxml_type(&n) == TFSXML_DECLARATION);
     CHECK(!tfsxml_next(&p, &n) && tfsxml_type(&n) == TFSXML_DECLARATION);
     CHECK(!tfsxml_next(&p, &n) && tfsxml_type(&n) == TFSXML_ELEMENT);
-    n.buf = NULL;
-    CHECK(tfsxml_type(&n) == TFSXML_NONE);
+    n.flags = 0;
+    CHECK(tfsxml_type(&n) == TFSXML_NONE && (tfsxml_type)(&n) == TFSXML_NONE);
 
     /* Whole content */
     CHECK(!tfsxml_init(&p, "<a/> ", 5, 0) && tfsxml_finish(&p) == TFSXML_MORE);

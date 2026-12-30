@@ -4,7 +4,7 @@ Tiny Fast Streamable XML parser
 
 - **Tiny**: 1 C file and 1 header, C89, no allocation, no dependency
   (`memchr()` from the C library is used for speed, `TFSXML_NO_LIBC` removes it, `TFSXML_NO_WORD`
-  removes the search by blocks of 8 to 32 bytes, `TFSXML_NO_SSE2` removes only SSE2 and AVX2,
+  removes the search by blocks of 8 to 64 bytes, `TFSXML_NO_SSE2` removes only SSE2 and AVX2,
   `TFSXML_NO_NEON` removes only NEON, `TFSXML_NO_AVX2` removes only AVX2, which is used for long content if the processor has it)
 - **Fast**: no copy, no tree, the content is decoded only on request,
   long content is scanned with `memchr()`
@@ -211,7 +211,6 @@ tfsxml is not a validating parser:
   is provided for checking it)
 - malformed content is parsed as much as possible, without crash or hang
 - at most 1023 levels can be entered, deeper elements are skipped
-- a skip is limited to 2^19 levels when data is provided in several chunks
 
 ## Build
 

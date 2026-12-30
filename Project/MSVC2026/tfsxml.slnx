@@ -1,0 +1,19 @@
+<Solution>
+  <Configurations>
+    <Platform Name="ARM64" />
+    <Platform Name="Win32" />
+    <Platform Name="x64" />
+  </Configurations>
+  <Project Path="Library/tfsxml.vcxproj" Id="4e1b8c6a-2f3d-4b7e-9a51-0c6d2e8f7a13" />
+  <Project Path="RegressionTest/RegressionTest.vcxproj" Id="7a2c9d4e-5b6f-4c81-8d3a-1e2f3a4b5c6d" />
+  <Project Path="Example/HowToUse.vcxproj" Id="9c3e1f5a-7d2b-4e64-a1c8-3f4a5b6c7d8e" />
+  <Project Path="Example/HowToUse_Stream.vcxproj" Id="b5d2a3c4-8e1f-4a97-b2d6-4c5e6f7a8b9c" />
+  <Project Path="Fuzz/Fuzz.vcxproj" Id="d1e4f6a8-3c5b-4d72-9e1a-5b6c7d8e9f0a" />
+  <Project Path="Library/tfsxml_tinyxml2.vcxproj" Id="e3a5c7b9-1d2f-4e6a-8b0c-6d7e8f9a0b1c" />
+  <Project Path="RegressionTest/RegressionTest_TinyXml2.vcxproj" Id="f4b6d8c0-2e3a-4f7b-9c1d-7e8f9a0b1c2d" />
+  <Project Path="RegressionTest/RegressionTest_Cpp.vcxproj" Id="d5e74b56-61c2-5eed-bfac-5fbcd1876631" />
+  <Project Path="Fuzz/Fuzz_TinyXml2.vcxproj" Id="a5c7e9d1-3f4b-4a8c-8d2e-8f9a0b1c2d3e" />
+  <Project Path="Library/tfsjson.vcxproj" Id="e8d6fe77-6313-572a-8615-61a4fb4028ef" />
+  <Project Path="Example/HowToUse_Json.vcxproj" Id="c9fedb41-8a13-5a49-bb6d-a5d5edf63a4a" />
+  <Project Path="Fuzz/Fuzz_Json.vcxproj" Id="04fced24-3993-5811-a9fa-f5b3bcace401" />
+</Solution>

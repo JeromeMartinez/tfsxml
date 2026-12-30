@@ -44,6 +44,7 @@ SOFTWARE.
 #include <algorithm>
 #include <ctime>
 #include <vector>
+/* No thread with WebAssembly (default options) and with some versions of MinGW */
 #if !(defined(__EMSCRIPTEN__) && !defined(__EMSCRIPTEN_PTHREADS__)) && !(defined(__GLIBCXX__) && !defined(_GLIBCXX_HAS_GTHREADS))
     #define TEST_THREADS
     #include <thread>
@@ -316,7 +317,7 @@ const struct time_pattern {
     { "unquoted attributes",        "<r>", "<a b=c>", "</r>" }
 };
 
-unsigned long time_sink;
+size_t time_sink;
 
 template<class Node>
 void time_visit(const Node* node)

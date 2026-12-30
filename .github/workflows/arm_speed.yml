@@ -6,29 +6,23 @@ on:
 
 jobs:
 
-  Arm:
+  # Comparison with the other libraries
+  Speed:
     runs-on: ubuntu-26.04-arm
     strategy:
       matrix:
-        Copy: [1, 2, 3, 4]
+        Format: [xml, json]
+        Copy: [1, 2, 3]
       fail-fast: false
     steps:
       - uses: actions/checkout@v6
       - name: Speed
         run: |
-          bash Source/Bench/Variants/measure.sh json "v0 M1 M6" "1000 100000 num small long" "twitter citm_catalog recipe_book twitter_c tab crlf quatre ligne geo" 2 "9 10 11"
-          bash Source/Bench/Variants/measure.sh xml "v0 N1 N9 N10" "1000 100000 num small long" "adm comps nvdcve rng docbook spec att4 svg3 dream nes96 recset wordnet" 2 "5"
-
-  X86:
-    runs-on: ubuntu-26.04
-    strategy:
-      matrix:
-        Copy: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
-      fail-fast: false
-    steps:
-      - uses: actions/checkout@v6
-      - name: Speed
-        run: |
-          export CF=-march=x86-64 TAG=x86-64
-          bash Source/Bench/Variants/measure.sh json "v0 M1 M5 M6 P1 M1@na M5@na M6@na" "1000 100000 num small long" "twitter citm_catalog recipe_book twitter_c tab crlf quatre ligne geo" 2 "9 11"
-          bash Source/Bench/Variants/measure.sh xml "v0 N1 N9 N10 N1@na N9@na" "1000 100000 num small long" "adm comps nvdcve rng docbook spec att4 svg3 dream nes96 recset wordnet" 2 "5"
+          lscpu | grep -E 'Model name'
+          free -g
+          gcc --version | head -1
+          cd Source/Bench
+          make bench-${{ matrix.Format }} > table.txt 2> errors.txt || true
+          tail -20 errors.txt
+          cat table.txt
+          cat build/${{ matrix.Format }}/huge.txt

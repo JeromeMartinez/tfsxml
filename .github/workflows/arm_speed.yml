@@ -6,15 +6,18 @@ on:
 
 jobs:
 
-  # Comparison with the other libraries
-  Speed:
+  # Speed of several variants of the library
+  Variants:
     runs-on: ubuntu-26.04-arm
+    strategy:
+      matrix:
+        CC: [gcc, clang]
+        Copy: [1, 2, 3]
+      fail-fast: false
     steps:
       - uses: actions/checkout@v6
       - name: Speed
         run: |
           lscpu | grep -E 'Model name'
-          cd Source/Bench
-          make bench-json > table.txt 2> errors.txt || true
-          tail -20 errors.txt
-          cat table.txt
+          LAY=4 Source/Bench/Variants/measure.sh ${{ matrix.CC }} json
+          [ ${{ matrix.CC }} = clang ] || Source/Bench/Variants/ref.sh

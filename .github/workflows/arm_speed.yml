@@ -11,12 +11,13 @@ jobs:
     runs-on: ubuntu-26.04-arm
     strategy:
       matrix:
-        CC: [gcc]
+        CC: [gcc, clang]
       fail-fast: false
     steps:
       - uses: actions/checkout@v6
       - name: Speed
         run: |
           lscpu | grep -E 'Model name'
-          true
+          Source/Bench/Variants/measure.sh ${{ matrix.CC }} json
+          [ ${{ matrix.CC }} = clang ] || Source/Bench/Variants/ref.sh
           [ ${{ matrix.CC }} = clang ] || Source/Bench/Variants/ref.sh

@@ -271,17 +271,17 @@ static const char* tfsjson_skip_spaces(const char* p, const char* end) {
     return p;
 }
 
-/* Type of a value from its first character, a table avoids branches which can not be predicted */
+/* Type of a value from its first character, as in the flags. A table avoids branches which can not be predicted */
 static unsigned tfsjson_type_from_char(char c) {
-    static const unsigned char types[256] = { /* tfsjson_type_t, the missing ones are 0 (TFSJSON_NONE) */
+    static const unsigned char types[256] = { /* tfsjson_type_t << TFSJSON_TYPE_OFFSET, the missing ones are 0 (TFSJSON_NONE) */
         0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
         0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-        0, 0, 3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 4, 0, 0,
-        4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 0, 0, 0, 0, 0, 0,
+        0, 0, 6, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 8, 0, 0,
+        8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 0, 0, 0, 0, 0, 0,
         0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0,
-        0, 0, 0, 0, 0, 0, 5, 0, 0, 0, 0, 0, 0, 0, 6, 0,
-        0, 0, 0, 0, 5, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0
+        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 4, 0, 0, 0, 0,
+        0, 0, 0, 0, 0, 0, 10, 0, 0, 0, 0, 0, 0, 0, 12, 0,
+        0, 0, 0, 0, 10, 0, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0
     };
     return types[(unsigned char)c];
 }
@@ -898,7 +898,7 @@ static TFSJSON_GENERIC int tfsjson_next_generic(tfsjson_parser* priv, tfsjson_st
         n->flags = 0;
         return -1; /* Malformed */
     }
-    n->flags = flags | type << TFSJSON_TYPE_OFFSET;
+    n->flags = flags | type;
     tfsjson_move(priv, p);
     priv->flags |= TFSJSON_FLAG_IS_PENDING;
     priv->known = 0;
@@ -1001,7 +1001,7 @@ TFSJSON_AVX2 static int tfsjson_next_avx2(tfsjson_parser* priv, tfsjson_string* 
             }
             type = tfsjson_type_from_char(*p);
             if (TFSJSON_LIKELY(type != TFSJSON_NONE)) {
-                n->flags = type << TFSJSON_TYPE_OFFSET;
+                n->flags = type;
                 tfsjson_move(priv, p);
                 priv->flags = TFSJSON_FLAG_IS_PENDING;
                 priv->known = quotes;
@@ -1015,7 +1015,10 @@ TFSJSON_AVX2 static int tfsjson_next_avx2(tfsjson_parser* priv, tfsjson_string* 
 
 #ifdef TFSJSON_WORD
 /* Most usual case without AVX2 or in an array: short indentation, short name without escape sequence. p is after the comma or after the opening bracket */
-static TFSJSON_GENERIC int tfsjson_next_short(tfsjson_parser* priv, tfsjson_string* n, const char* p) {
+#ifdef TFSJSON_AVX2
+TFSJSON_GENERIC
+#endif
+static int tfsjson_next_short(tfsjson_parser* priv, tfsjson_string* n, const char* p) {
     unsigned type;
     if ((unsigned char)*p <= ' ') {
         if (*p == '\n') {
@@ -1025,9 +1028,11 @@ static TFSJSON_GENERIC int tfsjson_next_short(tfsjson_parser* priv, tfsjson_stri
             p++;
         }
     }
-    n->buf = NULL;
-    n->len = 0;
-    if (!(priv->types & 1)) {
+    if (priv->types & 1) {
+        n->buf = NULL;
+        n->len = 0;
+    }
+    else {
         unsigned short end;
         size_t len;
         if (*p != '"' || !tfsjson_short_string(++p, &len)) {
@@ -1049,10 +1054,12 @@ static TFSJSON_GENERIC int tfsjson_next_short(tfsjson_parser* priv, tfsjson_stri
     if (type == TFSJSON_NONE) {
         return tfsjson_next_generic(priv, n);
     }
-    n->flags = type << TFSJSON_TYPE_OFFSET;
+    n->flags = type;
     tfsjson_move(priv, p);
     priv->flags = TFSJSON_FLAG_IS_PENDING;
+#ifdef TFSJSON_AVX2
     priv->known = 0;
+#endif
     return 0;
 }
 #endif
@@ -1099,11 +1106,11 @@ static TFSJSON_GENERIC int tfsjson_value_generic(tfsjson_parser* priv, tfsjson_s
 
     type = tfsjson_type_from_char(*p);
     switch (type) {
-        case TFSJSON_OBJECT:
-        case TFSJSON_ARRAY: {
+        case TFSJSON_OBJECT << TFSJSON_TYPE_OFFSET:
+        case TFSJSON_ARRAY << TFSJSON_TYPE_OFFSET: {
             return -1; /* It must be entered, or skipped by the next call */
         }
-        case TFSJSON_STRING: {
+        case TFSJSON_STRING << TFSJSON_TYPE_OFFSET: {
             p = checked ? checked : begin + 1;
             if (!tfsjson_string_end(&p, end, &flags)) {
                 return tfsjson_suspend(priv, tfsjson_resume_value, p, 0, flags);
@@ -1113,8 +1120,8 @@ static TFSJSON_GENERIC int tfsjson_value_generic(tfsjson_parser* priv, tfsjson_s
             p++;
             break;
         }
-        case TFSJSON_BOOLEAN:
-        case TFSJSON_NULL: {
+        case TFSJSON_BOOLEAN << TFSJSON_TYPE_OFFSET:
+        case TFSJSON_NULL << TFSJSON_TYPE_OFFSET: {
             const char* expected = *p == 't' ? "true" : *p == 'f' ? "false" : "null";
             for (; *expected; expected++, p++) {
                 if (p == end) {
@@ -1151,13 +1158,13 @@ static TFSJSON_GENERIC int tfsjson_value_generic(tfsjson_parser* priv, tfsjson_s
             }
             v->buf = begin;
             v->len = (unsigned)(p - begin);
-            if (p == simple && v->len <= 16 && type == TFSJSON_NUMBER) {
+            if (p == simple && v->len <= 16 && type == TFSJSON_NUMBER << TFSJSON_TYPE_OFFSET) {
                 flags = (1 + (dot ? (unsigned)(p - dot) : 0)) * TFSJSON_LAYOUT_ONE;
             }
         }
     }
 
-    v->flags = flags | type << TFSJSON_TYPE_OFFSET;
+    v->flags = flags | type;
     tfsjson_move(priv, p);
     priv->flags = (priv->flags & TFSJSON_FLAG_NO_TYPE) | TFSJSON_FLAG_NEED_COMMA;
     return 0;
@@ -1235,7 +1242,7 @@ int tfsjson_value(tfsjson_parser* priv, tfsjson_string* v) {
             return tfsjson_value_generic(priv, v);
         }
 #ifdef TFSJSON_BLOCK_16
-        if (tfsjson_type_from_char(c) == TFSJSON_NUMBER) {
+        if (tfsjson_type_from_char(c) == TFSJSON_NUMBER << TFSJSON_TYPE_OFFSET) {
             /* The first character is a digit or the sign */
             tfsjson_mask others;
 #ifdef TFSJSON_NEON

@@ -1057,7 +1057,9 @@ static int tfsjson_next_short(tfsjson_parser* priv, tfsjson_string* n, const cha
     n->flags = type << TFSJSON_TYPE_OFFSET;
     tfsjson_move(priv, p);
     priv->flags = TFSJSON_FLAG_IS_PENDING;
+#ifdef TFSJSON_AVX2
     priv->known = 0;
+#endif
     return 0;
 }
 #endif
@@ -1240,7 +1242,7 @@ int tfsjson_value(tfsjson_parser* priv, tfsjson_string* v) {
             return tfsjson_value_generic(priv, v);
         }
 #ifdef TFSJSON_BLOCK_16
-        if ((unsigned)(unsigned char)c - '0' <= 9 || c == '-') {
+        if (tfsjson_type_from_char(c) == TFSJSON_NUMBER) {
             /* The first character is a digit or the sign */
             tfsjson_mask others;
 #ifdef TFSJSON_NEON

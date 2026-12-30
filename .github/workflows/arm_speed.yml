@@ -6,14 +6,29 @@ on:
 
 jobs:
 
-  # Sizes with and without the workaround of the linker for Cortex-A53
-  Sizes:
+  # tinyxml2 layer before and after a change
+  Layer:
     runs-on: ubuntu-26.04-arm
     steps:
       - uses: actions/checkout@v6
-      - name: Sizes
+      - name: Speed
         run: |
           lscpu | grep -E 'Model name'
           gcc --version | head -1
           cd Source/Bench
-          sh Layer/sizes.sh
+          sh Layer/measure.sh
+
+  # Several threads reading the same document
+  Threads:
+    runs-on: ubuntu-26.04-arm
+    steps:
+      - uses: actions/checkout@v6
+      - name: ThreadSanitizer
+        run: |
+          for cc in gcc clang; do
+            cxx=g++; [ $cc = clang ] && cxx=clang++
+            $cc -O1 -g -fsanitize=thread -ISource -c Source/tfsxml/tfsxml.c -o x.o
+            $cxx -std=c++11 -O1 -g -fsanitize=thread -ISource Source/RegressionTest/RegressionTest_TinyXml2.cpp Source/tfsxml/tfsxml_tinyxml2.cpp x.o -o threads_$cc -pthread
+            echo "REF $cc $(./threads_$cc --no-time 2>&1 | tail -1)"
+            ./threads_$cc --no-time > /dev/null 2>&1 || echo "REF $cc rror"
+          done

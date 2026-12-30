@@ -47,6 +47,7 @@ SOFTWARE.
 #ifndef TFSXML_TINYXML2_H
 #define TFSXML_TINYXML2_H
 
+#include <atomic>
 #include <climits>
 #include <cstddef>
 #include <cstdio>
@@ -82,6 +83,12 @@ class XMLUnknown;
 class XMLPrinter;
 class XMLNode;
 class TfsxmlParser;
+
+/* Place of a node or of an attribute in the parsed content */
+union TfsxmlPlace {
+    const char* pos;
+    int         line;                   /* Instead of the position, after the first request of a line number in the document */
+};
 
 static const int TIXML2_MAJOR_VERSION = 6;
 static const int TIXML2_MINOR_VERSION = 2;
@@ -271,8 +278,8 @@ protected:
     XMLNode*                    _next;
     void*                       _userData;
     mutable const char*         _value;         /* Raw content in the parsed content, or decoded value */
-    mutable const char*         _valueEnd;      /* End of the raw content */
-    const char*                 _parsePos;      /* Position of the node in the parsed content */
+    const char*                 _valueEnd;      /* End of the raw content */
+    mutable TfsxmlPlace         _place;
     mutable unsigned            _flags;         /* Decoding to do */
     NodeType                    _type;
 
@@ -327,6 +334,7 @@ private:
 
 class XMLAttribute
 {
+    friend class XMLDocument;
     friend class XMLElement;
     friend class TfsxmlParser;
 
@@ -361,11 +369,11 @@ private:
 
     XMLDocument*                _document;
     XMLAttribute*               _next;
-    mutable const char*         _name;          /* Raw name in the parsed content, or name ended by NUL */
-    mutable const char*         _nameEnd;
+    const char*                 _name;          /* In the parsed content */
+    const char*                 _nameEnd;
     mutable const char*         _value;         /* Raw value in the parsed content, or decoded value */
-    mutable const char*         _valueEnd;
-    const char*                 _parsePos;      /* Position of the attribute in the parsed content */
+    const char*                 _valueEnd;      /* End of the raw value */
+    mutable TfsxmlPlace         _place;
     mutable unsigned            _flags;         /* Decoding to do */
 };
 
@@ -500,7 +508,9 @@ private:
     void FreeAll();
     const char* Decode(const char* start, const char* end, unsigned flags) const;
     const char* DecodeContent(const char* start, const char* end, unsigned flags) const;
-    int LineNum(const char* pos) const;
+    char* AllocValue(size_t size) const;
+    int LineNum(const TfsxmlPlace& place) const;
+    void SetLineNums() const;
 
     bool                        _writeBOM;
     bool                        _processEntities;
@@ -510,8 +520,8 @@ private:
     int                         _parseLineNum;
     std::string                 _errorStr;
     char*                       _charBuffer;
-    mutable const char*         _linePos;       /* Last position with a computed line number */
-    mutable int                 _lineNum;
+    mutable std::atomic<bool>   _hasLineNums;   /* Line numbers are known */
+    mutable std::atomic<bool>   _locked;        /* Change of the document while it is read, by one thread at a time */
     mutable std::vector<char*>  _blocks;        /* Memory of nodes, attributes and decoded values */
     mutable char*               _blockPos;
     mutable size_t              _blockLeft;

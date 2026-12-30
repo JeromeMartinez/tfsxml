@@ -103,6 +103,9 @@ static bool tfsxml_is_name(const char* p, size_t len)
 /* Return true if there is a CR in [p, end) */
 static bool tfsxml_has_cr(const char* p, const char* end)
 {
+    if (end - p >= 64) {
+        return memchr(p, '\r', (size_t)(end - p)) != 0;
+    }
     const unsigned long long ones = ~0ULL / 0xFF;
     unsigned long long found = 0;
     for (; end - p >= 8; p += 8) {
@@ -194,13 +197,19 @@ static const char* tfsxml_character_reference(const char* p, const char* end, ch
 }
 
 /* Return true if tfsxml and tinyxml2 decode the content the same way: all "&" are the start of
- * a predefined entity or of a reference to a valid character. hasCR is set if there is a CR */
-static bool tfsxml_is_standard(const char* p, const char* end, bool& hasCR)
+ * a predefined entity or of a reference to a valid character. hasLF is set if there is a reference to LF */
+static bool tfsxml_is_standard(const char* p, const char* end, bool& hasLF)
 {
+    const char* last = p; /* End of the last reference */
     for (; p < end; p++) {
         if (*p != '&') {
-            hasCR |= *p == '\r';
-            continue;
+            if (p - last < 8) {
+                continue; /* Faster than memchr if there are a lot of references */
+            }
+            p = (const char*)memchr(p, '&', (size_t)(end - p));
+            if (!p) {
+                break;
+            }
         }
         const char* const name = p + 1;
         const size_t left = (size_t)(end - name);
@@ -232,11 +241,13 @@ static bool tfsxml_is_standard(const char* p, const char* end, bool& hasCR)
             if (q >= end || !value || (value >= 0xD800 && value < 0xE000)) {
                 return false;
             }
+            hasLF |= value == '\n';
             p = q;
         }
         else {
             return false;
         }
+        last = p;
     }
     return true;
 }
@@ -248,7 +259,7 @@ static void tfsxml_decode_append(void* s, const char* buf, unsigned len)
     if (len == 1) {
         **out = *buf; /* Most of references */
     }
-    else {
+    else if (*out != buf) {
         memmove(*out, buf, len);
     }
     *out += len;
@@ -1574,23 +1585,24 @@ const char* XMLDocument::Decode(const char* start, const char* end, unsigned fla
         *(char*)end = '\0';
         return start;
     }
-    return DecodeCopy(start, end, flags);
+    return DecodeContent(start, end, flags);
 }
 
-const char* XMLDocument::DecodeCopy(const char* start, const char* end, unsigned flags) const
+const char* XMLDocument::DecodeContent(const char* start, const char* end, unsigned flags) const
 {
-    bool hasCR = false;
-    if ((flags & TFSXML_ENTITIES) && (flags & TFSXML_PARSED) && tfsxml_is_standard(start, end, hasCR)) {
+    /* Decoded in _charBuffer, the result is never longer. Except if its count of LF may change, it is used by LineNum() */
+    bool needsCopy = (flags & TFSXML_COLLAPSE) || *end == '\n';
+    if ((flags & TFSXML_ENTITIES) && (flags & TFSXML_PARSED) && tfsxml_is_standard(start, end, needsCopy)) {
         char* s;
         tfsxml_string v;
-        if (hasCR) {
+        if (memchr(start, '\r', (size_t)(end - start))) {
             /* Line endings first, "&#13;" is not a line ending */
-            s = (char*)DecodeCopy(start, end, flags & TFSXML_NEWLINES);
+            s = (char*)DecodeContent(start, end, flags & TFSXML_NEWLINES);
             v.buf = s;
             v.len = (unsigned)strlen(s);
         }
         else {
-            s = (char*)Alloc((size_t)(end - start) + 1);
+            s = needsCopy ? (char*)Alloc((size_t)(end - start) + 1) : (char*)start;
             v.buf = start;
             v.len = (unsigned)(end - start);
         }
@@ -1598,6 +1610,9 @@ const char* XMLDocument::DecodeCopy(const char* start, const char* end, unsigned
         v.flags = flags >> TFSXML_PARSED_SHIFT;
         tfsxml_decode(&sEnd, &v, tfsxml_decode_append);
         *sEnd = '\0';
+        if (s == start) {
+            memset(sEnd, '\0', (size_t)(end - sEnd)); /* There may be LF in the replaced content */
+        }
         return (flags & TFSXML_COLLAPSE) ? tfsxml_collapse(s) : s;
     }
 

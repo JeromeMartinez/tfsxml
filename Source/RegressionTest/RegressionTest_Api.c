@@ -1147,7 +1147,7 @@ static int lengths_are_right(const char* space, unsigned spaces, unsigned name, 
         ok = ok && !tfsxml_enter(&p) && !tfsxml_text(&p, &v) && v.buf == places[2] && v.len == value + 1 && p.buf == places[3]
             && tfsxml_next(&p, &n) == -1 && n.buf == places[3] + 2 && n.len == name && p.buf == places[4];
     }
-    ok = ok && p.buf + p.len == xml + size && tfsxml_next(&p, &n) == TFSXML_MORE && p.buf >= places[4];
+    ok = ok && p.buf + p.len == xml + size && tfsxml_next(&p, &n) == TFSXML_MORE && p.buf >= places[4] && !tfsxml_finish(&p);
     free(xml);
     return ok;
 }

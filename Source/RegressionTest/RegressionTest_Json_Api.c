@@ -192,6 +192,7 @@ static void test_sequences(void) {
     CHECK(!start("[1]]2 ") && next_is(NULL, TFSJSON_ARRAY) && !tfsjson_enter(&p) && next_is(NULL, TFSJSON_NUMBER) && end_is("]"));
     CHECK(end_is("]")); /* Junk */
     CHECK(next_is(NULL, TFSJSON_NUMBER) && value_is("2", TFSJSON_NUMBER));
+    CHECK(!start("[1] } 2 ") && next_is(NULL, TFSJSON_ARRAY) && end_is("}") && next_is(NULL, TFSJSON_NUMBER) && value_is("2", TFSJSON_NUMBER) && !tfsjson_finish(&p));
     CHECK(!start("1,2 ") && next_is(NULL, TFSJSON_NUMBER) && value_is("1", TFSJSON_NUMBER) && end_is(NULL) && end_is(NULL) && p.len == 3);
 
     /* A string item is not a name */
@@ -754,47 +755,64 @@ static void test_lengths(void) {
     CHECK(!errors);
 }
 
-/* Numbers with all counts of digits and all places of the decimal separator, compared with the C library */
-static void test_digits(void) {
-    static const char digits[] = "9071992547409931046273";
-    unsigned count, dot, negative, tail, errors = 0;
-    for (count = 1; count < sizeof(digits); count++) {
-        for (dot = 0; dot < count; dot++) { /* 0: no decimal separator */
-            for (negative = 0; negative < 2; negative++) {
-                for (tail = 0; tail < 40; tail++) {
-                    char json[80], expected[30];
-                    char* q = expected;
-                    unsigned len;
-                    double d, reference;
-                    int64_t i;
-                    if (negative) {
-                        *q++ = '-';
-                    }
-                    memcpy(q, digits, count);
-                    if (dot) {
-                        memmove(q + dot + 1, q + dot, count - dot);
-                        q[dot] = '.';
-                        q++;
-                    }
-                    q[count] = '\0';
-                    len = (unsigned)strlen(expected);
-                    reference = strtod(expected, NULL);
-                    json[0] = '[';
-                    memcpy(json + 1, expected, len);
-                    json[len + 1] = ']';
-                    memset(json + len + 2, '7', tail);
-                    if (tfsjson_init(&p, json, len + 2 + tail, 0) || tfsjson_next(&p, &n) || tfsjson_enter(&p) || tfsjson_next(&p, &n) || !value_is(expected, TFSJSON_NUMBER)
-                        || tfsjson_to_double(&v, &d)) {
-                        errors++;
-                        continue;
-                    }
+/* Same as the C library */
+static int is_same_as_libc(const tfsjson_string* s, const char* number, unsigned count) {
+    const double expected = strtod(number, NULL);
+    double d;
+    if (tfsjson_to_double(s, &d)) {
+        return 0;
+    }
 #ifdef TFSJSON_NO_LIBC
-                    if (count > 15 && d / reference > 1 - 1e-15 && d / reference < 1 + 1e-15) {
-                        d = reference; /* The last digits may be different */
-                    }
+    if (count > 15 && d / expected > 1 - 1e-15 && d / expected < 1 + 1e-15) {
+        return 1; /* The last digits may be different */
+    }
+#else
+    (void)count;
 #endif
-                    if (d != reference || (count <= 18 && !dot && (tfsjson_to_int64(&v, &i) || (double)i != reference))) {
-                        errors++;
+    return d == expected;
+}
+
+/* Numbers with all counts of digits and all places of the decimal separator, some of them are more than 2^63 or 2^64 */
+static void test_digits(void) {
+    static const char* const digits[] = { "9071992547409931046273", "9999999999999999999999", "1844674407370955161912" };
+    unsigned kind, count, dot, negative, tail, errors = 0;
+    for (kind = 0; kind < sizeof(digits) / sizeof(digits[0]); kind++) {
+        for (count = 1; count <= 22; count++) {
+            for (dot = 0; dot < count; dot++) { /* 0: no decimal separator */
+                for (negative = 0; negative < 2; negative++) {
+                    for (tail = 0; tail < 40; tail++) {
+                        char json[80], number[30];
+                        char* q = number;
+                        unsigned len;
+                        int64_t i;
+                        if (negative) {
+                            *q++ = '-';
+                        }
+                        memcpy(q, digits[kind], count);
+                        if (dot) {
+                            memmove(q + dot + 1, q + dot, count - dot);
+                            q[dot] = '.';
+                            q++;
+                        }
+                        q[count] = '\0';
+                        len = (unsigned)strlen(number);
+                        json[0] = '[';
+                        memcpy(json + 1, number, len);
+                        json[len + 1] = ']';
+                        memset(json + len + 2, '7', tail);
+                        if (tfsjson_init(&p, json, len + 2 + tail, 0) || tfsjson_next(&p, &n) || tfsjson_enter(&p) || tfsjson_next(&p, &n)
+                            || !value_is(number, TFSJSON_NUMBER) || !is_same_as_libc(&v, number, count)) {
+                            errors++;
+                            continue;
+                        }
+                        if (count <= 18 && !dot && (tfsjson_to_int64(&v, &i) || (double)i != strtod(number, NULL))) {
+                            errors++;
+                        }
+                        /* The caller may keep only the first characters */
+                        while (!tail && --v.len > negative) {
+                            number[v.len] = '\0';
+                            errors += !is_same_as_libc(&v, number, v.len);
+                        }
                     }
                 }
             }

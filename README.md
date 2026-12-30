@@ -283,9 +283,9 @@ XML:
 
 | Library | Mixed, 1 KB | Mixed, 100 KB | Mixed, 10 MB | Mixed, 1 GB | Long texts | Attributes | Small elements | Find | Memory, long texts | Memory, attributes | Extra size |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| **tfsxml, C** | 939 | 1019 | 913 | 909 | 7243 | 911 | 327 | 1524 | 0 | 0 | 19.9 KB |
-| **tfsxml, C++** | 1034 | 1129 | 974 | 988 | 7528 | 791 | 390 | 1522 | 0 | 0 | 20.7 KB |
-| **tfsxml, tinyxml2 layer** | 277 | 336 | 269 | 210 | 1076 | 197 | 121 | 478 | 2.3 x | 8.4 x | 38.3 KB |
+| **tfsxml, C** | 943 | 1022 | 920 | 919 | 7231 | 925 | 330 | 3246 | 0 | 0 | 22.1 KB |
+| **tfsxml, C++** | 1034 | 1135 | 986 | 980 | 7391 | 786 | 391 | 3166 | 0 | 0 | 22.9 KB |
+| **tfsxml, tinyxml2 layer** | 307 | 382 | 306 | 239 | 1229 | 231 | 133 | 503 | 2.0 x | 7.2 x | 40.8 KB |
 | pugixml | 593 | 622 | 470 | 295 | 2298 | 398 | 222 | 821 | 1.1 x | 4.8 x | 29.3 KB |
 | pugixml, in place | 605 | 622 | 501 | 337 | 2419 | 402 | 224 | 936 | 0.1 x | 3.8 x | 29.3 KB |
 | tinyxml2 | 153 | 164 | 126 | 103 | 565 | 135 | 57 | 162 | 1.3 x | 8.5 x | 41.3 KB |
@@ -346,7 +346,7 @@ XML:
 
 | Library | Pros | Cons |
 |---|---|---|
-| **tfsxml** | No allocation, the content can be provided in several chunks: it does not need to be whole in memory<br>Fastest with all the tested contents (909 to 1019 MB/s with mixed content), for reading everything or only a part<br>Smallest (20 KB), C89, 1 file and 1 header<br>What is before an error is provided | Few errors are reported<br>Content is read only once and in order, no tree (except with the tinyxml2 layer)<br>No custom entities, no writing |
+| **tfsxml** | No allocation, the content can be provided in several chunks: it does not need to be whole in memory<br>Fastest with all the tested contents (919 to 1022 MB/s with mixed content), for reading everything or only a part<br>Smallest (22 KB), C89, 1 file and 1 header<br>What is before an error is provided | Few errors are reported<br>Content is read only once and in order, no tree (except with the tinyxml2 layer)<br>No custom entities, no writing |
 | [pugixml](https://github.com/zeux/pugixml) | Fast (295 to 622 MB/s with mixed content)<br>Tree which can be modified, XPath, writing<br>UTF-16 and UTF-32 | Whole content in memory, plus 1.1 to 4.8 times its size<br>Some errors are not reported (attribute twice, 2 roots) |
 | [tinyxml2](https://github.com/leethomason/tinyxml2) | Simple interface, tree which can be modified, writing<br>1 file and 1 header | Slow (103 to 164 MB/s with mixed content)<br>Whole content in memory, plus 1.3 to 8.5 times its size<br>Text after a CDATA section must be read separately |
 | [expat](https://github.com/libexpat/libexpat) | Reports all the tested errors<br>Low memory, content in several chunks<br>Custom entities, several encodings | Slow (85 to 138 MB/s with mixed content)<br>Callbacks: the caller must keep the context<br>Big (158 KB) |

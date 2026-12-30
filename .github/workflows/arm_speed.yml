@@ -6,29 +6,24 @@ on:
 
 jobs:
 
-  # tinyxml2 layer before and after a change
-  Layer:
+  Arm:
     runs-on: ubuntu-26.04-arm
+    strategy:
+      matrix:
+        Copy: [1, 2, 3, 4, 5, 6]
+      fail-fast: false
     steps:
       - uses: actions/checkout@v6
       - name: Speed
-        run: |
-          lscpu | grep -E 'Model name'
-          gcc --version | head -1
-          cd Source/Bench
-          sh Layer/measure.sh
+        run: bash Source/Bench/Variants/measure.sh "v0 f2 g1 g2 g3" "1000 100000 num small long" 3 "7 10 11"
 
-  # Several threads reading the same document
-  Threads:
-    runs-on: ubuntu-26.04-arm
+  X86:
+    runs-on: ubuntu-26.04
+    strategy:
+      matrix:
+        Copy: [1, 2, 3, 4, 5, 6]
+      fail-fast: false
     steps:
       - uses: actions/checkout@v6
-      - name: ThreadSanitizer
-        run: |
-          for cc in gcc clang; do
-            cxx=g++; [ $cc = clang ] && cxx=clang++
-            $cc -O1 -g -fsanitize=thread -ISource -c Source/tfsxml/tfsxml.c -o x.o
-            $cxx -std=c++11 -O1 -g -fsanitize=thread -ISource Source/RegressionTest/RegressionTest_TinyXml2.cpp Source/tfsxml/tfsxml_tinyxml2.cpp x.o -o threads_$cc -pthread
-            echo "REF $cc $(./threads_$cc --no-time 2>&1 | tail -1)"
-            ./threads_$cc --no-time > /dev/null 2>&1 || echo "REF $cc rror"
-          done
+      - name: Speed
+        run: bash Source/Bench/Variants/measure.sh "v0 f2 f2z f2y" "1000 100000 num small long" 3 "7 10 11"

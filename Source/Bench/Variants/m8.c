@@ -380,9 +380,10 @@ static TFSJSON_INLINE tfsjson_mask tfsjson_find_not_digit(const char* p) {
 #ifdef TFSJSON_NEON
 /* Digits and decimals in the 8 bytes at p: a word is faster than NEON. Return 0 if the end of the number is not there, else len is the count of characters */
 static TFSJSON_INLINE int tfsjson_short_number(const char* p, size_t* len, unsigned* flags) {
-    uint64_t x; /* A byte is 0 if it is a digit */
+    uint64_t x;
     memcpy(&x, p, 8);
-    x = ((x & TFSJSON_ALL(0xF0)) | ((x + TFSJSON_ALL(6)) & TFSJSON_ALL(0xF0)) >> 4) ^ TFSJSON_ALL(0x33);
+    x ^= TFSJSON_ALL('0');
+    x = (x | (x + TFSJSON_ALL(6))) & TFSJSON_ALL(0xF0); /* A byte is 0 if it is a digit */
     if (!x) {
         return 0;
     }
@@ -985,20 +986,22 @@ static TFSJSON_INLINE int tfsjson_short_string(const char* p, size_t* len) {
 #ifdef TFSJSON_NEON
 /* Same for a name, with one jump per byte: the names are usually repeated, so the ARM64 processors predict the length and do not wait for it */
 static TFSJSON_INLINE int tfsjson_short_name(const char* p, size_t* len) {
-    uint64_t x;
-    memcpy(&x, p, 8);
-    x = TFSJSON_EQUAL_2(x, '"', '\\');
-    if (!TFSJSON_LIKELY(x)) {
-        return tfsjson_short_string(p, len);
+    tfsjson_block x;
+    tfsjson_mask found;
+    TFSJSON_LOAD(x, p);
+    found = TFSJSON_FIND_2(x, '"', '\\');
+    if (found & 1) *len = 0;
+    else if (found & 0x10) *len = 1;
+    else if (found & 0x100) *len = 2;
+    else if (found & 0x1000) *len = 3;
+    else if (found & 0x10000) *len = 4;
+    else if (found & 0x100000) *len = 5;
+    else if (found & 0x1000000) *len = 6;
+    else if (found & 0x10000000) *len = 7;
+    else {
+        *len = TFSJSON_FIRST(found);
+        return found != 0;
     }
-    if (x & 0x80) *len = 0;
-    else if (x & 0x8000) *len = 1;
-    else if (x & 0x800000) *len = 2;
-    else if (x & 0x80000000) *len = 3;
-    else if (x & (uint64_t)0x80 << 32) *len = 4;
-    else if (x & (uint64_t)0x80 << 40) *len = 5;
-    else if (x & (uint64_t)0x80 << 48) *len = 6;
-    else *len = 7;
     return 1;
 }
 #else
@@ -1007,18 +1010,6 @@ static TFSJSON_INLINE int tfsjson_short_name(const char* p, size_t* len) {
 
 /* First character which is not a space in the 16 bytes at p, else p + 16 */
 static TFSJSON_INLINE const char* tfsjson_short_spaces(const char* p) {
-#ifdef TFSJSON_NEON
-    const char* const end = p + 16;
-    unsigned short x;
-    do {
-        memcpy(&x, p, 2);
-        if (x != (' ' | ' ' << 8)) {
-            return p + (*p == ' ');
-        }
-        p += 2;
-    } while (p < end);
-    return p;
-#else
     uint64_t x; /* 0 for a byte which is a space */
     memcpy(&x, p, 8);
     x ^= TFSJSON_ALL(' ');
@@ -1028,7 +1019,6 @@ static TFSJSON_INLINE const char* tfsjson_short_spaces(const char* p) {
         x ^= TFSJSON_ALL(' ');
     }
     return p + (x ? tfsjson_first_bit(x) >> 3 : 8);
-#endif
 }
 
 /* What is after the previous element is not a comma, at least 1 byte is available */
@@ -1110,17 +1100,17 @@ TFSJSON_GENERIC
 #endif
 static int tfsjson_next_short(tfsjson_parser* priv, tfsjson_string* n, const char* p) {
     unsigned type;
-    if ((unsigned char)*p <= ' ') {
-        if (*p == '\n') {
-            p = tfsjson_short_spaces(p + 1);
-        }
-        else if (*p == ' ') {
-            p++;
-        }
+    if (*p == '\n') {
+        p = tfsjson_short_spaces(p + 1);
     }
-    n->buf = NULL;
-    n->len = 0;
-    if (!(priv->types & 1)) {
+    else if (*p == ' ') {
+        p++;
+    }
+    if (priv->types & 1) {
+        n->buf = NULL;
+        n->len = 0;
+    }
+    else {
         unsigned short end;
         size_t len;
         if (*p != '"' || !tfsjson_short_name(++p, &len)) {
@@ -1145,7 +1135,9 @@ static int tfsjson_next_short(tfsjson_parser* priv, tfsjson_string* n, const cha
     n->flags = type << TFSJSON_TYPE_OFFSET;
     tfsjson_move(priv, p);
     priv->flags = TFSJSON_FLAG_IS_PENDING;
+#ifdef TFSJSON_AVX2
     priv->known = 0;
+#endif
     return 0;
 }
 #endif
@@ -1304,6 +1296,23 @@ TFSJSON_AVX2 static int tfsjson_value_avx2(tfsjson_parser* priv, tfsjson_string*
 }
 #endif
 
+#if defined(TFSJSON_WORD) && !defined(TFSJSON_AVX2)
+/* String which is not short */
+static TFSJSON_GENERIC int tfsjson_value_long(tfsjson_parser* priv, tfsjson_string* v) {
+    const char* p = priv->buf + 1;
+    unsigned flags = 0;
+    if (!tfsjson_string_end(&p, priv->buf + priv->len, &flags)) {
+        return tfsjson_suspend(priv, tfsjson_resume_value, p, 0, flags);
+    }
+    v->buf = priv->buf + 1;
+    v->len = (unsigned)(p - priv->buf) - 1;
+    v->flags = (unsigned)TFSJSON_STRING << TFSJSON_TYPE_OFFSET | flags;
+    tfsjson_move(priv, p + 1);
+    priv->flags = TFSJSON_FLAG_NEED_COMMA;
+    return 0;
+}
+#endif
+
 int tfsjson_value(tfsjson_parser* priv, tfsjson_string* v) {
 #ifdef TFSJSON_WORD
     /* Most usual cases: string, short number, boolean or null */
@@ -1323,8 +1332,8 @@ int tfsjson_value(tfsjson_parser* priv, tfsjson_string* v) {
                 goto not_short;
             }
 #else
-            if (!TFSJSON_LIKELY(tfsjson_short_string(p + 1, &len))) {
-                return tfsjson_value_generic(priv, v);
+            if (!TFSJSON_LIKELY(tfsjson_short_name(p + 1, &len))) {
+                return tfsjson_value_long(priv, v);
             }
 #endif
             if (TFSJSON_LIKELY(p[len + 1] == '"')) {
@@ -1341,8 +1350,10 @@ int tfsjson_value(tfsjson_parser* priv, tfsjson_string* v) {
             if (priv->len > 64 && tfsjson_has_avx2()) {
                 return tfsjson_value_avx2(priv, v);
             }
-#endif
             return tfsjson_value_generic(priv, v);
+#else
+            return tfsjson_value_long(priv, v);
+#endif
         }
         if (TFSJSON_LIKELY(c <= '9')) {
             /* Number, the first character is a digit or the sign (it is checked by tfsjson_next) */

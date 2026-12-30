@@ -344,30 +344,32 @@ static const char* tfsxml_find_end(const char* p, const char* end, char c, int c
  * Words are faster than NEON for that, because it has no instruction for having a mask */
 #define TFSXML_SHORT 16u
 
-/* Place of the first byte which is not 0 in x, there must be one. For lengths which are usually repeated (names): the ARM64 processors predict the jumps,
- * so what follows does not wait for x */
+/* The length of a name is usually predicted by the processors, so it is found by jumps: what follows does not wait for it
+ * found is not 0 and has the given count of bits for each byte. WebAssembly and MSVC: there is no way to have the jumps kept by the compiler */
 #ifdef TFSXML_WORD
-static TFSXML_INLINE size_t tfsxml_first_byte(uint64_t x) {
-#if defined(TFSXML_NEON) && defined(__GNUC__)
-    #define TFSXML_KEEP(x) __asm__("" : "+r"(x)) /* The compiler must keep the jump */
+#if defined(TFSXML_BLOCK_16) && !defined(TFSXML_NEON)
+typedef unsigned tfsxml_jump;
+#else
+typedef uint64_t tfsxml_jump;
+#endif
+static TFSXML_INLINE size_t tfsxml_first_jump(tfsxml_jump found, int bits) {
+#if defined(__GNUC__) && !defined(__wasm__)
     size_t i = 0;
-    if (!(unsigned)x) {
-        TFSXML_KEEP(i);
-        i += 4;
-        x >>= 32;
+    #define TFSXML_JUMP(count) \
+        if (!(found & (((uint64_t)1 << (count) * bits) - 1))) { \
+            __asm__("" : "+r"(i)); \
+            i += count; \
+            found >>= (count) * bits; \
+        }
+    if (bits == 1) {
+        TFSXML_JUMP(8)
     }
-    if (!(x & 0xFFFF)) {
-        TFSXML_KEEP(i);
-        i += 2;
-        x >>= 16;
-    }
-    if (!(x & 0xFF)) {
-        TFSXML_KEEP(i);
-        i++;
-    }
+    TFSXML_JUMP(4)
+    TFSXML_JUMP(2)
+    TFSXML_JUMP(1)
     return i;
 #else
-    return tfsxml_first_bit(x) >> 3;
+    return tfsxml_first_bit(found) / (unsigned)bits;
 #endif
 }
 #endif
@@ -379,10 +381,10 @@ static TFSXML_INLINE int tfsxml_short_name(const char* p, size_t* len) {
     tfsxml_mask found;
     TFSXML_LOAD(x, p);
     found = TFSXML_MASK(TFSXML_OR(TFSXML_OR(TFSXML_CONTROL(x), TFSXML_SAME(x, '/')), TFSXML_SAME(x, '>')));
-    if (!found) {
+    if (!TFSXML_LIKELY(found)) {
         return 0;
     }
-    *len = TFSXML_FIRST(found);
+    *len = tfsxml_first_jump(found, 1);
     return 1;
 #elif defined(TFSXML_WORD)
     size_t i;
@@ -391,7 +393,7 @@ static TFSXML_INLINE int tfsxml_short_name(const char* p, size_t* len) {
         memcpy(&x, p + i, 8);
         x = TFSXML_LESS(x, ' ' + 1) | TFSXML_EQUAL(x, '/') | TFSXML_EQUAL(x, '>');
         if (TFSXML_LIKELY(x)) {
-            *len = i + tfsxml_first_byte(x);
+            *len = i + tfsxml_first_jump(x, 8);
             return 1;
         }
     }
@@ -431,22 +433,6 @@ static TFSXML_INLINE const char* tfsxml_short_attr(const char* p) {
         }
     }
     return p + TFSXML_FIRST(found);
-#elif defined(TFSXML_WORD)
-    size_t i;
-    for (i = 0; i < 8; i++) {
-        if (tfsxml_is_attr_name_end(p[i])) {
-            return p + i;
-        }
-    }
-    for (i = 8; i < 2 * TFSXML_SHORT; i += 8) {
-        uint64_t x;
-        memcpy(&x, p + i, 8);
-        x = TFSXML_LESS(x, ' ' + 1) | TFSXML_EQUAL(x, '=') | TFSXML_EQUAL(x, '/') | TFSXML_EQUAL(x, '>');
-        if (TFSXML_LIKELY(x)) {
-            return p + i + tfsxml_first_byte(x);
-        }
-    }
-    return NULL;
 #else
     size_t i;
     for (i = 0; i < 2 * TFSXML_SHORT; i++) {

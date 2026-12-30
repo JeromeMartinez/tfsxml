@@ -400,12 +400,18 @@ static TFSJSON_INLINE tfsjson_mask tfsjson_find_not_digit(const char* p) {
 }
 #endif
 #ifdef TFSJSON_NEON
-/* Digits and decimals in the 8 bytes at p: a word is faster than NEON. Return 0 if the end of the number is not there, else len is the count of characters */
-static TFSJSON_INLINE int tfsjson_short_number(const char* p, size_t* len, unsigned* flags) {
+/* A byte is 0 if it is a digit, in the 8 bytes at p. Bytes after the first one which is not a digit may be wrong */
+static TFSJSON_INLINE uint64_t tfsjson_find_not_digit_8(const char* p) {
     uint64_t x;
     memcpy(&x, p, 8);
     x ^= TFSJSON_ALL('0');
-    x = (x | (x + TFSJSON_ALL(6))) & TFSJSON_ALL(0xF0); /* A byte is 0 if it is a digit */
+    return (x | (x + TFSJSON_ALL(6))) & TFSJSON_ALL(0xF0);
+}
+
+/* Digits and decimals in the 16 bytes at p, the decimal separator must be in the first 8 ones: words are faster than NEON. Return 0 if the end of the number
+ * is not there, else len is the count of characters */
+static TFSJSON_INLINE int tfsjson_short_number(const char* p, size_t* len, unsigned* flags) {
+    uint64_t x = tfsjson_find_not_digit_8(p);
     if (!x) {
         return 0;
     }
@@ -414,17 +420,21 @@ static TFSJSON_INLINE int tfsjson_short_number(const char* p, size_t* len, unsig
         unsigned decimals; /* With the separator */
         x = x >> (8 * *len) >> 8;
         if (!x) {
-            return 0;
+            x = tfsjson_find_not_digit_8(p + 8);
+            if (!x) {
+                return 0;
+            }
+            decimals = 8 - (unsigned)*len + (unsigned)(tfsjson_first_bit(x) >> 3);
         }
         /* 1 or 2 decimals are usual, there is no wait for the count if it is predicted */
-        if (!(x & 0xFF) && (x & 0xFF00)) {
+        else if (!(x & 0xFF) && (x & 0xFF00)) {
             decimals = 2;
         }
         else if (!(x & 0xFFFF) && (x & 0xFF0000)) {
             decimals = 3;
         }
         else {
-            decimals = 1 + (tfsjson_first_bit(x) >> 3);
+            decimals = 1 + (unsigned)(tfsjson_first_bit(x) >> 3);
         }
         *len += decimals;
         *flags += decimals * TFSJSON_LAYOUT_ONE;
@@ -1091,6 +1101,43 @@ static TFSJSON_INLINE int tfsjson_next_end(tfsjson_parser* priv, tfsjson_string*
 #endif
 
 #ifdef TFSJSON_AVX2
+#define TFSJSON_KEEP(x) __asm__("" : "+r"(x)) /* The compiler must keep the jump */
+static TFSJSON_INLINE uint64_t tfsjson_first_jump(uint64_t x) {
+    uint64_t i = 0;
+    if (!(unsigned)x) {
+        TFSJSON_KEEP(i);
+        i += 32;
+        x >>= 32;
+    }
+    if (!(x & 0xFFFF)) {
+        TFSJSON_KEEP(i);
+        i += 16;
+        x >>= 16;
+    }
+    if (!(x & 0xFF)) {
+        TFSJSON_KEEP(i);
+        i += 8;
+        x >>= 8;
+    }
+    if (!(x & 0xF)) {
+        TFSJSON_KEEP(i);
+        i += 4;
+        x >>= 4;
+    }
+    if (!(x & 3)) {
+        TFSJSON_KEEP(i);
+        i += 2;
+        x >>= 2;
+    }
+    if (!(x & 1)) {
+        TFSJSON_KEEP(i);
+        i++;
+    }
+    return i;
+}
+#endif
+
+#ifdef TFSJSON_AVX2
 /* Member of an object, p is after the comma or after the opening bracket. One load of 64 bytes for finding the name and the end of a short string:
  * this is faster than several searches because each one must wait for the position found by the previous one */
 TFSJSON_AVX2 static int tfsjson_next_avx2(tfsjson_parser* priv, tfsjson_string* n, const char* p) {
@@ -1104,7 +1151,7 @@ TFSJSON_AVX2 static int tfsjson_next_avx2(tfsjson_parser* priv, tfsjson_string* 
     if (TFSJSON_LIKELY(p[start] == '"' && (stop || (stop = quotes & (quotes - 1)) != 0))) {
         const char* const name = p + start + 1;
         unsigned short end;
-        stop = _tzcnt_u64(stop);
+        stop = tfsjson_first_jump(stop);
         p += stop;
         memcpy(&end, p, 2);
         if (TFSJSON_LIKELY(end == ('"' | ':' << 8))) {

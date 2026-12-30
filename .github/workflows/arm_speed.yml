@@ -10,25 +10,25 @@ jobs:
     runs-on: ubuntu-26.04-arm
     strategy:
       matrix:
-        Copy: [1, 2, 3, 4, 5, 6, 7, 8]
+        Copy: [1, 2, 3, 4]
       fail-fast: false
     steps:
       - uses: actions/checkout@v6
       - name: Speed
         run: |
-          bash Source/Bench/Variants/measure.sh json "v0 f2 k4 k6 M0 M1 M2 M3" "1000 100000 num small long" "twitter citm_catalog recipe_book twitter_c tab crlf quatre ligne geo" 2 "9 10 11"
-          bash Source/Bench/Variants/measure.sh xml "v0 y6 N1 N2 N3 N4 N5 N6 N7" "1000 100000 num small long" "adm comps nvdcve rng docbook spec att4 svg3 dream nes96 recset wordnet" 2 "5"
+          bash Source/Bench/Variants/measure.sh json "v0 M1 M6" "1000 100000 num small long" "twitter citm_catalog recipe_book twitter_c tab crlf quatre ligne geo" 2 "9 10 11"
+          bash Source/Bench/Variants/measure.sh xml "v0 N1 N9 N10" "1000 100000 num small long" "adm comps nvdcve rng docbook spec att4 svg3 dream nes96 recset wordnet" 2 "5"
 
   X86:
     runs-on: ubuntu-26.04
     strategy:
       matrix:
-        Copy: [1, 2, 3, 4, 5, 6]
+        Copy: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
       fail-fast: false
     steps:
       - uses: actions/checkout@v6
       - name: Speed
         run: |
           export CF=-march=x86-64 TAG=x86-64
-          bash Source/Bench/Variants/measure.sh json "v0 S22 M1 M1@na" "1000 100000 num small long" "twitter citm_catalog recipe_book twitter_c tab crlf quatre ligne geo" 2 "9 11"
-          bash Source/Bench/Variants/measure.sh xml "v0 x2 N1 z2" "1000 100000 num small long" "adm comps nvdcve rng docbook spec att4 svg3 dream nes96 recset wordnet" 2 "5"
+          bash Source/Bench/Variants/measure.sh json "v0 M1 M5 M6 P1 M1@na M5@na M6@na" "1000 100000 num small long" "twitter citm_catalog recipe_book twitter_c tab crlf quatre ligne geo" 2 "9 11"
+          bash Source/Bench/Variants/measure.sh xml "v0 N1 N9 N10 N1@na N9@na" "1000 100000 num small long" "adm comps nvdcve rng docbook spec att4 svg3 dream nes96 recset wordnet" 2 "5"

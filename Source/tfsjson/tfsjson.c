@@ -1437,9 +1437,6 @@ int tfsjson_value(tfsjson_parser* priv, tfsjson_string* v) {
                     }
                     len = TFSJSON_FIRST(others) + 16;
                     next = (unsigned char)p[len + 1];
-                    if (next == '.') {
-                        return tfsjson_value_generic(priv, v);
-                    }
                     goto number_end;
                 }
                 len = TFSJSON_FIRST(others); /* Digits after the first character */

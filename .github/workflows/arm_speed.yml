@@ -31,4 +31,4 @@ jobs:
         run: |
           echo "REF $(lscpu | grep -E 'Model name' | head -1)"
           [ ${{ matrix.Copy }} -gt 2 ] && lscpu | grep -E 'Model name' | grep -q N2 && exit 0
-          bash Source/Bench/Variants/cpp/measure2.sh "h1 c h2 j1 m1 m2 m2v e1" 4
+          bash Source/Bench/Variants/cpp/measure2.sh "h1 c j1 j2 j3 h2" 4; bash Source/Bench/Variants/cpp/measure3.sh "x0 c x2" 3

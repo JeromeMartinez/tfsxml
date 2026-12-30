@@ -34,6 +34,9 @@ x tfsxml_leave: works at any depth (the count of entered elements was unknown af
 + Regression test: generated documents compared with tinyxml2 (XML) and Python (JSON), speed of tfsjson
 + CI: Visual Studio solutions, WebAssembly, corpus of the fuzzers kept between 2 runs
 x tinyxml2 compatibility layer: quadratic time with a lot of attributes in an element, or with a lot of "&#" without valid reference
+x tinyxml2 compatibility layer: quadratic time if the line numbers are not read in the order of the document
+x tinyxml2 compatibility layer: wrong line numbers or crash with several threads reading a document in a way accepted by tinyxml2
+  (different elements, or document already read by a thread), now tested with ThreadSanitizer
 x tfsxml_value: the value is returned as soon as its end is known, the rest of the element is skipped by the next call
   (was waiting for the end of the element, with quadratic time when data is provided in chunks)
 x tfsxml_decode: "<![CDATA[...]]>" in an attribute value having an entity was decoded as a CDATA section, now kept as is

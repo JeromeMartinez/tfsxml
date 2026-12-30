@@ -6,29 +6,20 @@ on:
 
 jobs:
 
-  # Speed of several versions of the C++ layer
-  Variants:
-    runs-on: ${{ matrix.os }}
+  # Comparison with the other libraries on the most recent processors
+  Speed:
+    runs-on: ubuntu-26.04-arm
     strategy:
       matrix:
-        os: [ubuntu-26.04-arm, ubuntu-26.04]
         Copy: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20]
-        exclude:
-          - { os: ubuntu-26.04, Copy: 11 }
-          - { os: ubuntu-26.04, Copy: 12 }
-          - { os: ubuntu-26.04, Copy: 13 }
-          - { os: ubuntu-26.04, Copy: 14 }
-          - { os: ubuntu-26.04, Copy: 15 }
-          - { os: ubuntu-26.04, Copy: 16 }
-          - { os: ubuntu-26.04, Copy: 17 }
-          - { os: ubuntu-26.04, Copy: 18 }
-          - { os: ubuntu-26.04, Copy: 19 }
-          - { os: ubuntu-26.04, Copy: 20 }
       fail-fast: false
     steps:
       - uses: actions/checkout@v6
       - name: Speed
         run: |
           echo "REF $(lscpu | grep -E 'Model name' | head -1)"
-          [ ${{ matrix.Copy }} -gt 2 ] && lscpu | grep -E 'Model name' | grep -q N2 && exit 0
-          bash Source/Bench/Variants/cpp/measure2.sh "h1 c j1 j2 j3 h2" 4; bash Source/Bench/Variants/cpp/measure3.sh "x0 c x2" 3
+          lscpu | grep -E 'Model name' | grep -q N2 && exit 0
+          cd Source/Bench
+          make bench-json > table.txt 2> errors.txt || true
+          tail -5 errors.txt
+          sed 's/^/REF /' table.txt

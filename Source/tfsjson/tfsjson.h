@@ -611,9 +611,10 @@ public:
 
 private:
     friend class iterator;
+    /* doc and position are not side by side, else ARM64 compilers read both at once, which is slow just after the write of position */
     document*   doc;
-    const char* position; /* The parser is on this element if it is still at this position */
     string      n;
+    const char* position; /* The parser is on this element if it is still at this position */
 };
 
 /** Iterator on elements having the same parent, or on the root ones */

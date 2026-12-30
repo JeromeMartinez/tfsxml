@@ -1,0 +1,53 @@
+name: ARM speed
+
+on:
+  push:
+    branches: [Arm_Speed_Check]
+
+jobs:
+
+  # Speed with and without NEON
+  Neon:
+    runs-on: ubuntu-26.04-arm
+    strategy:
+      matrix:
+        CC: [gcc, clang]
+      fail-fast: false
+    steps:
+      - uses: actions/checkout@v6
+      - name: Speed
+        env:
+          CC: ${{ matrix.CC }}
+          CXX: ${{ matrix.CC == 'gcc' && 'g++' || 'clang++' }}
+        run: |
+          lscpu | grep -E 'Model name|Vendor|L1d|L2|L3'
+          cd Source/Bench
+          for Round in 1 2; do
+            for Options in "" "-DTFSXML_NO_NEON -DTFSJSON_NO_NEON"; do
+              rm -rf build
+              mkdir -p build
+              make -s bench CFLAGS="-O2 ${Options}" > table.txt 2>&1 || true
+              cat table.txt
+              echo "::notice title=${CC} ${Round} ${Options:-NEON}::$(sed ':a;N;$!ba;s/%/%25/g;s/\n/%0A/g' table.txt)"
+            done
+          done
+
+  # Comparison with the other libraries
+  Others:
+    runs-on: ubuntu-26.04-arm
+    strategy:
+      matrix:
+        Format: [xml, json]
+      fail-fast: false
+    steps:
+      - uses: actions/checkout@v6
+      - name: Speed
+        run: |
+          cd Source/Bench
+          make "bench-${{ matrix.Format }}" HUGE= > table.txt 2> errors.txt || tail -20 errors.txt
+          grep '^|' table.txt > lines.txt
+          cat lines.txt
+          split -l 7 lines.txt part_
+          for Part in part_*; do
+            echo "::notice title=others ${{ matrix.Format }} ${Part}::$(sed ':a;N;$!ba;s/%/%25/g;s/\n/%0A/g' "${Part}")"
+          done

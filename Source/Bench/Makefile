@@ -35,7 +35,7 @@ bench-others: bench-xml bench-json
 bench-xml: $(O)/ready $(B)/tfsxml.o
 	$(CXX) $(CXXFLAGS) $(SECTIONS) -Dtinyxml2=tfsxml_tinyxml2 -I.. -c ../tfsxml/tfsxml_tinyxml2.cpp -o $(B)/tfsxml_tinyxml2.o
 	rm -f $(B)/xml.a
-	ar rcs $(B)/xml.a $(B)/tfsxml.o $(B)/tfsxml_tinyxml2.o $(O)/tinyxml2.o $(O)/pugixml.o
+	$(AR) rcs $(B)/xml.a $(B)/tfsxml.o $(B)/tfsxml_tinyxml2.o $(O)/tinyxml2.o $(O)/pugixml.o
 	$(CXX) -std=c++17 $(CXXFLAGS) behavior.cpp $(filter-out %.o,$(XML)) $(XML_OTHERS) -o $(B)/behavior-xml
 	mkdir -p $(B)/xml
 	sh size.sh $(B)/xml 8 $(filter-out %.o,$(XML)) $(XML_OTHERS) > $(B)/sizes-xml.txt
@@ -44,7 +44,7 @@ bench-xml: $(O)/ready $(B)/tfsxml.o
 
 bench-json: $(O)/ready $(B)/tfsjson.o
 	rm -f $(B)/json.a
-	ar rcs $(B)/json.a $(B)/tfsjson.o $(O)/cjson.o $(O)/yyjson.o $(O)/simdjson.o
+	$(AR) rcs $(B)/json.a $(B)/tfsjson.o $(O)/cjson.o $(O)/yyjson.o $(O)/simdjson.o
 	$(CXX) -std=c++17 $(CXXFLAGS) behavior.cpp $(filter-out %.o,$(JSON)) $(JSON_OTHERS) -o $(B)/behavior-json
 	mkdir -p $(B)/json
 	sh size.sh $(B)/json 12 $(filter-out %.o,$(JSON)) $(JSON_OTHERS) > $(B)/sizes-json.txt

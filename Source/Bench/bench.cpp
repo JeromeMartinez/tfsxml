@@ -11,12 +11,14 @@ static size_t Memory_Current, Memory_Peak;
 #include <malloc.h>
 #ifdef __EMSCRIPTEN__
 #include <emscripten/heap.h>
+#define NOTHROW
 #define __libc_malloc   emscripten_builtin_malloc
 #define __libc_calloc   emscripten_builtin_calloc
 #define __libc_realloc  emscripten_builtin_realloc
 #define __libc_memalign emscripten_builtin_memalign
 #define __libc_free     emscripten_builtin_free
 #else
+#define NOTHROW noexcept /* Same as in the headers of glibc */
 extern "C"
 {
     void* __libc_malloc(size_t);
@@ -34,13 +36,13 @@ static void* allocated(void* Pointer)
 }
 extern "C"
 {
-    void* malloc(size_t Size) noexcept { return allocated(__libc_malloc(Size)); }
-    void* calloc(size_t Count, size_t Size) noexcept { return allocated(__libc_calloc(Count, Size)); }
-    void* memalign(size_t Align, size_t Size) noexcept { return allocated(__libc_memalign(Align, Size)); }
-    void* aligned_alloc(size_t Align, size_t Size) noexcept { return allocated(__libc_memalign(Align, Size)); }
-    int posix_memalign(void** Pointer, size_t Align, size_t Size) noexcept { *Pointer = memalign(Align, Size); return *Pointer ? 0 : ENOMEM; }
-    void free(void* Pointer) noexcept { Memory_Current -= malloc_usable_size(Pointer); __libc_free(Pointer); }
-    void* realloc(void* Pointer, size_t Size) noexcept
+    void* malloc(size_t Size) NOTHROW { return allocated(__libc_malloc(Size)); }
+    void* calloc(size_t Count, size_t Size) NOTHROW { return allocated(__libc_calloc(Count, Size)); }
+    void* memalign(size_t Align, size_t Size) NOTHROW { return allocated(__libc_memalign(Align, Size)); }
+    void* aligned_alloc(size_t Align, size_t Size) NOTHROW { return allocated(__libc_memalign(Align, Size)); }
+    int posix_memalign(void** Pointer, size_t Align, size_t Size) NOTHROW { *Pointer = memalign(Align, Size); return *Pointer ? 0 : ENOMEM; }
+    void free(void* Pointer) NOTHROW { Memory_Current -= malloc_usable_size(Pointer); __libc_free(Pointer); }
+    void* realloc(void* Pointer, size_t Size) NOTHROW
     {
         const size_t Before = malloc_usable_size(Pointer);
         void* const New = __libc_realloc(Pointer, Size);

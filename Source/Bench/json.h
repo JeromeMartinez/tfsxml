@@ -459,8 +459,10 @@ namespace lib3
 #endif
 
 #if WITH(4) || WITH(5) || WITH(6) || WITH(7)
-#ifdef __SSE2__
-    #define RAPIDJSON_SSE2 /* Option for using the instructions available with all the x86-64 processors */
+#if defined(__SSE2__)
+    #define RAPIDJSON_SSE2 /* Options for using the instructions available with all the x86-64 or ARM64 processors */
+#elif defined(__ARM_NEON)
+    #define RAPIDJSON_NEON
 #endif
 #include "rapidjson/include/rapidjson/document.h"
 #include "rapidjson/include/rapidjson/memorystream.h"

@@ -26,7 +26,7 @@ SOFTWARE.
  * Copy of the library for the fuzzer, see Fuzz_Library.c
  */
 
-/* Resume also with small contents */
-#define TFSJSON_RESUME_LOG 2
+/* Types of the upper levels are forgotten also with a small depth */
+#define TFSJSON_TYPES_LAST 4u
 
 #include "tfsjson/tfsjson.c"

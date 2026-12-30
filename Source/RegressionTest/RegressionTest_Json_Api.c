@@ -113,6 +113,12 @@ static void test_init(void) {
     CHECK(start("\xEF\xBB\xBF {}") == 0 && p.len == 2);
     CHECK(start("[") == 0);
     CHECK(start("-") == 0);
+
+    /* Refused content, the next functions can be called */
+    memset(&p, 0xFF, sizeof(p));
+    CHECK(tfsjson_init(&p, "a", 1, 0) == -1 && tfsjson_finish(&p) == 1 && tfsjson_next(&p, &n) == -1);
+    memset(&p, 0xFF, sizeof(p));
+    CHECK(tfsjson_init(&p, " ", 1, 0) == 1 && tfsjson_finish(&p) == 0 && tfsjson_next(&p, &n) == -1);
 }
 
 static void test_strings(void) {
@@ -380,7 +386,8 @@ static void test_long_names(void) {
             for (pass = 0; pass < 6; pass++) {
                 CHECK(results[0][pass] == results[1][pass]);
                 if (!results[0][pass]) {
-                    CHECK(strings[0][pass].buf == strings[1][pass].buf && strings[0][pass].len == strings[1][pass].len && strings[0][pass].flags == strings[1][pass].flags);
+                    CHECK(strings[0][pass].buf == strings[1][pass].buf && strings[0][pass].len == strings[1][pass].len);
+                    CHECK(tfsjson_type(&strings[0][pass]) == tfsjson_type(&strings[1][pass]) && !((strings[0][pass].flags ^ strings[1][pass].flags) & TFSJSON_ENCODED));
                 }
             }
         }

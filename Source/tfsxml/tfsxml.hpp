@@ -316,7 +316,7 @@ public:
     /** true if the whole content was parsed, false if it is truncated or if the loop on the document was not done until its end */
     bool is_complete() { return !init_result && !tfsxml_finish(&p); }
 
-    iterator begin() { return init_result ? iterator() : iterator(this, 0); }
+    iterator begin() { return init_result ? iterator() : iterator(this, p.depth); }
     iterator end() { return iterator(); }
 
     /** Access to the parser, for using the functions of tfsxml.h */
@@ -328,7 +328,6 @@ private:
     friend class attribute_iterator;
 
     void init(const void* data, std::size_t size) {
-        depth = 0;
         id = 0;
         init_result = size > (std::numeric_limits<unsigned>::max)() ? TFSXML_END : tfsxml_init(&p, data, static_cast<unsigned>(size), 0);
         if (!init_result) {
@@ -339,26 +338,24 @@ private:
     /* Next element at a level, the deeper ones are left */
     bool next(unsigned level, string& n) {
         id++;
-        for (; depth > level; depth--) {
+        if (p.depth != level && !leave(level)) {
+            return false;
+        }
+        return !tfsxml_next(&p, &n);
+    }
+
+    /* Leave the levels deeper than level, false if it is not possible or if this level is already left */
+    bool leave(unsigned level) {
+        while (p.depth > level) {
             if (tfsxml_leave(&p)) {
                 return false;
             }
         }
-        if (depth < level) {
-            return false;
-        }
-        const int result = tfsxml_next(&p, &n);
-        if (result == TFSXML_END) {
-            if (depth) {
-                depth--;
-            }
-        }
-        return !result;
+        return p.depth == level;
     }
 
     tfsxml_parser p;
-    unsigned      depth; /* Count of entered elements */
-    unsigned      id;    /* Current element */
+    unsigned      id; /* Current element */
     int           init_result;
 };
 
@@ -374,7 +371,7 @@ inline iterator element::begin() const {
     if (!doc || doc->id != id || tfsxml_enter(&doc->p)) {
         return iterator();
     }
-    return iterator(doc, ++doc->depth);
+    return iterator(doc, doc->p.depth);
 }
 
 inline iterator element::end() const { return iterator(); }

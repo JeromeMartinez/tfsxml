@@ -54,8 +54,7 @@ extern "C"
  *
  * @param buf    pointer to the part of the buffer not yet consumed by the parser
  * @param len    length of this part
- * @param flags  private data, can change between versions of the library
- * @param depth  private data, can change between versions of the library
+ * @param flags, depth, checked  private data, can change between versions of the library
  *
  * @note use tfsxml_feed for providing more data
  */
@@ -64,6 +63,7 @@ typedef struct tfsxml_parser {
     unsigned    len;
     unsigned    flags;
     unsigned    depth;
+    unsigned    checked;
 } tfsxml_parser;
 
 /** Part of the content (name, attribute value...), it points to the buffer of the caller
@@ -163,6 +163,10 @@ int tfsxml_next(tfsxml_parser* priv, tfsxml_string* n);
  * @return  type of the corresponding content
  */
 tfsxml_type_t tfsxml_type(const tfsxml_string* n);
+#define TFSXML_TYPE_OFFSET 2 /* Place of the type in tfsxml_string::flags */
+#ifndef tfsxml_type
+    #define tfsxml_type(n) ((tfsxml_type_t)((n)->flags >> TFSXML_TYPE_OFFSET)) /* Without call */
+#endif
 
 /** Get the text before the next element or other content (mixed content)
  *

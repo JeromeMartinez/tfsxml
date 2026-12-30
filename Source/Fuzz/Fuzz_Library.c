@@ -28,7 +28,4 @@ SOFTWARE.
  * fuzzer only
  */
 
-/* Small blocks, so the resume of long items is also tested with small contents */
-#define TFSXML_BLOCK 4u
-
 #include "tfsxml/tfsxml.c"

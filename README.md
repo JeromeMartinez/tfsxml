@@ -4,7 +4,7 @@ Tiny Fast Streamable XML parser
 
 - **Tiny**: 1 C file and 1 header, C89, no allocation, no dependency
   (`memchr()` from the C library is used for speed, `TFSXML_NO_LIBC` removes it, `TFSXML_NO_WORD`
-  removes the search by blocks of 8 to 32 bytes, `TFSXML_NO_SSE2` removes only SSE2 and AVX2,
+  removes the search by blocks of 8 to 64 bytes, `TFSXML_NO_SSE2` removes only SSE2 and AVX2,
   `TFSXML_NO_NEON` removes only NEON, `TFSXML_NO_AVX2` removes only AVX2, which is used for long content if the processor has it)
 - **Fast**: no copy, no tree, the content is decoded only on request,
   long content is scanned with `memchr()`
@@ -176,9 +176,9 @@ comma (`[1,]`). A member of an object without name or without value (`{1}`,
 `{"a"}`) is provided as a value without name, as an item of an array. In entered
 elements, other errors are refused: missing comma (`[1 2]`), missing value
 (`{"a":}`, `[1,,2]`), name in an array (`["a":1]`), incorrect literal. Skipped
-content is not checked. `TFSJSON_NO_WORD` removes the search by blocks of 8 to 32
+content is not checked. `TFSJSON_NO_WORD` removes the search by blocks of 8 to 64
 bytes, `TFSJSON_NO_SSE2` removes only SSE2 and AVX2, `TFSJSON_NO_NEON` removes
-only NEON, `TFSJSON_NO_AVX2` removes only AVX2 (used for long or skipped content if the processor has it),
+only NEON, `TFSJSON_NO_AVX2` removes only AVX2 (used if the processor has it),
 `TFSJSON_NO_LIBC` removes the use of the C library
 (`memchr()` and `strtod()`).
 
@@ -211,7 +211,6 @@ tfsxml is not a validating parser:
   is provided for checking it)
 - malformed content is parsed as much as possible, without crash or hang
 - at most 1023 levels can be entered, deeper elements are skipped
-- a skip is limited to 2^19 levels when data is provided in several chunks
 
 ## Build
 
@@ -233,6 +232,12 @@ make check
 
 Visual Studio: `Project/MSVC2026/tfsxml.slnx` (Visual Studio 2026) or
 `Project/MSVC2022/tfsxml.sln` (Visual Studio 2022)
+
+WebAssembly with Emscripten, `-msimd128` permits the use of the SIMD instructions:
+```sh
+emcmake cmake -S Project/CMake -B Build -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_FLAGS=-msimd128 -DCMAKE_CXX_FLAGS=-msimd128
+cmake --build Build
+```
 
 The library can also be used by adding `Source/tfsxml/tfsxml.c` and
 `Source/tfsxml/tfsxml.h` (or the same files of `Source/tfsjson`) to a project.

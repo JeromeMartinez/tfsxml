@@ -1028,11 +1028,9 @@ static int tfsjson_next_short(tfsjson_parser* priv, tfsjson_string* n, const cha
             p++;
         }
     }
-    if (priv->types & 1) {
-        n->buf = NULL;
-        n->len = 0;
-    }
-    else {
+    n->buf = NULL;
+    n->len = 0;
+    if (!(priv->types & 1)) {
         unsigned short end;
         size_t len;
         if (*p != '"' || !tfsjson_short_string(++p, &len)) {

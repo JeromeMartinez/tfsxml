@@ -124,7 +124,8 @@ static void tfsjson_move(tfsjson_parser* priv, const char* p) {
     || (defined(__GNUC__) && defined(_WIN64)) || (defined(_MSC_VER) && (defined(_M_X64) || defined(_M_ARM64))))
     #define TFSJSON_WORD
     #if defined(__GNUC__)
-        #define tfsjson_first_bit(mask) ((unsigned)__builtin_ctzll(mask))
+        /* No useless conversion if the mask has 32 bits */
+        #define tfsjson_first_bit(mask) ((unsigned)(sizeof(mask) <= 4 ? __builtin_ctz((unsigned)(mask)) : __builtin_ctzll(mask)))
     #else
         #include <intrin.h>
         static __forceinline unsigned tfsjson_first_bit(uint64_t mask) {
@@ -149,8 +150,10 @@ static void tfsjson_move(tfsjson_parser* priv, const char* p) {
     typedef v128_t tfsjson_block;
     typedef unsigned tfsjson_mask;
     #define TFSJSON_LOAD(x, p)        ((x) = wasm_v128_load(p))
-    #define TFSJSON_FIND(x, c)        ((unsigned)wasm_i8x16_bitmask(wasm_i8x16_eq(x, wasm_i8x16_splat(c))))
-    #define TFSJSON_FIND_2(x, a, b)   ((unsigned)wasm_i8x16_bitmask(wasm_v128_or(wasm_i8x16_eq(x, wasm_i8x16_splat(a)), wasm_i8x16_eq(x, wasm_i8x16_splat(b)))))
+    #define TFSJSON_SAME(x, c)        wasm_i8x16_eq(x, wasm_i8x16_splat(c))
+    #define TFSJSON_OR(x, y)          wasm_v128_or(x, y)
+    #define TFSJSON_MASK(x)           ((unsigned)wasm_i8x16_bitmask(x))
+    #define TFSJSON_OTHERS(x)         (TFSJSON_MASK(x) ^ 0xFFFF)
     #define TFSJSON_FOLD(x)           wasm_v128_or(x, wasm_i8x16_splat(0x20))
     #define TFSJSON_FIRST(mask)       tfsjson_first_bit(mask)
 #elif defined(TFSJSON_WORD) && !defined(TFSJSON_NO_SSE2) && (defined(__SSE2__) || (defined(_M_X64) && !defined(_M_ARM64EC)))
@@ -159,8 +162,10 @@ static void tfsjson_move(tfsjson_parser* priv, const char* p) {
     typedef __m128i tfsjson_block;
     typedef unsigned tfsjson_mask;
     #define TFSJSON_LOAD(x, p)        ((x) = _mm_loadu_si128((const __m128i*)(const void*)(p)))
-    #define TFSJSON_FIND(x, c)        ((unsigned)_mm_movemask_epi8(_mm_cmpeq_epi8(x, _mm_set1_epi8(c))))
-    #define TFSJSON_FIND_2(x, a, b)   ((unsigned)_mm_movemask_epi8(_mm_or_si128(_mm_cmpeq_epi8(x, _mm_set1_epi8(a)), _mm_cmpeq_epi8(x, _mm_set1_epi8(b)))))
+    #define TFSJSON_SAME(x, c)        _mm_cmpeq_epi8(x, _mm_set1_epi8(c))
+    #define TFSJSON_OR(x, y)          _mm_or_si128(x, y)
+    #define TFSJSON_MASK(x)           ((unsigned)_mm_movemask_epi8(x))
+    #define TFSJSON_OTHERS(x)         (TFSJSON_MASK(x) ^ 0xFFFF)
     #define TFSJSON_FOLD(x)           _mm_or_si128(x, _mm_set1_epi8(0x20))
     #define TFSJSON_FIRST(mask)       tfsjson_first_bit(mask)
 #elif defined(TFSJSON_WORD) && !defined(TFSJSON_NO_NEON) && ((defined(__aarch64__) && defined(__ARM_NEON)) || (defined(_MSC_VER) && defined(_M_ARM64)))
@@ -169,17 +174,23 @@ static void tfsjson_move(tfsjson_parser* priv, const char* p) {
     typedef uint8x16_t tfsjson_block;
     typedef uint64_t tfsjson_mask; /* 4 bits per byte */
     #define TFSJSON_MASK(x)           vget_lane_u64(vreinterpret_u64_u8(vshrn_n_u16(vreinterpretq_u16_u8(x), 4)), 0)
+    #define TFSJSON_OTHERS(x)         (~TFSJSON_MASK(x))
     #define TFSJSON_LOAD(x, p)        ((x) = vld1q_u8((const unsigned char*)(p)))
-    #define TFSJSON_FIND(x, c)        TFSJSON_MASK(vceqq_u8(x, vdupq_n_u8((unsigned char)(c))))
-    #define TFSJSON_FIND_2(x, a, b)   TFSJSON_MASK(vorrq_u8(vceqq_u8(x, vdupq_n_u8((unsigned char)(a))), vceqq_u8(x, vdupq_n_u8((unsigned char)(b)))))
+    #define TFSJSON_SAME(x, c)        vceqq_u8(x, vdupq_n_u8((unsigned char)(c)))
+    #define TFSJSON_OR(x, y)          vorrq_u8(x, y)
     #define TFSJSON_FIRST(mask)       (tfsjson_first_bit(mask) >> 2)
 #elif defined(TFSJSON_WORD)
     typedef uint64_t tfsjson_block;
     typedef uint64_t tfsjson_mask;
     #define TFSJSON_LOAD(x, p)        memcpy(&(x), p, 8)
-    #define TFSJSON_FIND(x, c)        TFSJSON_EQUAL(x, c)
-    #define TFSJSON_FIND_2(x, a, b)   TFSJSON_EQUAL_2(x, a, b)
+    #define TFSJSON_SAME(x, c)        TFSJSON_EQUAL(x, c)
+    #define TFSJSON_OR(x, y)          ((x) | (y))
+    #define TFSJSON_MASK(x)           (x)
     #define TFSJSON_FIRST(mask)       (tfsjson_first_bit(mask) >> 3)
+#endif
+#ifdef TFSJSON_WORD
+    #define TFSJSON_FIND(x, c)        TFSJSON_MASK(TFSJSON_SAME(x, c))
+    #define TFSJSON_FIND_2(x, a, b)   TFSJSON_MASK(TFSJSON_OR(TFSJSON_SAME(x, a), TFSJSON_SAME(x, b)))
 #endif
 #if defined(TFSJSON_SSE2) || defined(TFSJSON_NEON) || defined(TFSJSON_SIMD128)
     #define TFSJSON_BLOCK_16
@@ -249,7 +260,18 @@ static const char* tfsjson_skip_spaces(const char* p, const char* end) {
     if (p < end && (unsigned char)*p > ' ') {
         return p;
     }
-#ifdef TFSJSON_WORD
+#if defined(TFSJSON_BLOCK_16)
+    while (end - p >= 16) {
+        tfsjson_block x;
+        tfsjson_mask others;
+        TFSJSON_LOAD(x, p);
+        others = TFSJSON_OTHERS(TFSJSON_OR(TFSJSON_OR(TFSJSON_SAME(x, ' '), TFSJSON_SAME(x, '\n')), TFSJSON_OR(TFSJSON_SAME(x, '\t'), TFSJSON_SAME(x, '\r'))));
+        if (others) {
+            return p + TFSJSON_FIRST(others);
+        }
+        p += 16;
+    }
+#elif defined(TFSJSON_WORD)
     /* A line feed followed by an indentation is usual */
     if (p < end && tfsjson_is_space(*p)) {
         p++;
@@ -317,15 +339,16 @@ static TFSJSON_INLINE uint64_t tfsjson_find_escaped(uint64_t backslashes, uint64
 /* First quote or backslash in [p, end), end if not found */
 static const char* tfsjson_find_quote_or_backslash(const char* p, const char* end) {
 #ifdef TFSJSON_WORD
-    tfsjson_block x;
-    tfsjson_mask found, next;
+    tfsjson_block x, y;
+    tfsjson_mask found;
     for (; end - p >= 2 * TFSJSON_BLOCK_SIZE; p += 2 * TFSJSON_BLOCK_SIZE) {
         TFSJSON_LOAD(x, p);
-        found = TFSJSON_FIND_2(x, '"', '\\');
-        TFSJSON_LOAD(x, p + TFSJSON_BLOCK_SIZE);
-        next = TFSJSON_FIND_2(x, '"', '\\');
-        if (found | next) {
-            return p + (found ? TFSJSON_FIRST(found) : TFSJSON_BLOCK_SIZE + TFSJSON_FIRST(next));
+        TFSJSON_LOAD(y, p + TFSJSON_BLOCK_SIZE);
+        x = TFSJSON_OR(TFSJSON_SAME(x, '"'), TFSJSON_SAME(x, '\\'));
+        y = TFSJSON_OR(TFSJSON_SAME(y, '"'), TFSJSON_SAME(y, '\\'));
+        if (TFSJSON_MASK(TFSJSON_OR(x, y))) {
+            found = TFSJSON_MASK(x);
+            return p + (found ? TFSJSON_FIRST(found) : TFSJSON_BLOCK_SIZE + TFSJSON_FIRST(TFSJSON_MASK(y)));
         }
     }
     if (end - p >= TFSJSON_BLOCK_SIZE) {
@@ -376,6 +399,50 @@ static TFSJSON_INLINE tfsjson_mask tfsjson_find_not_digit(const char* p) {
 #endif
 }
 #endif
+#ifdef TFSJSON_WORD
+/* A byte is 0 if it is a digit, in the 8 bytes at p. Bytes after the first one which is not a digit may be wrong */
+static TFSJSON_INLINE uint64_t tfsjson_find_not_digit_8(const char* p) {
+    uint64_t x;
+    memcpy(&x, p, 8);
+    x ^= TFSJSON_ALL('0');
+    return (x | (x + TFSJSON_ALL(6))) & TFSJSON_ALL(0xF0);
+}
+
+/* Digits and decimals in the 16 bytes at p, the decimal separator must be in the first 8 ones: words are faster than NEON. Return 0 if the end of the number
+ * is not there, else len is the count of characters */
+static TFSJSON_INLINE int tfsjson_short_number(const char* p, size_t* len, unsigned* flags) {
+    uint64_t x = tfsjson_find_not_digit_8(p);
+    if (!x) {
+        return 0;
+    }
+    *len = tfsjson_first_bit(x) >> 3;
+    if (p[*len] == '.') {
+        unsigned decimals; /* With the separator */
+        x = x >> (8 * *len) >> 8;
+        if (!x) {
+            x = tfsjson_find_not_digit_8(p + 8);
+            if (!x) {
+                return 0;
+            }
+            decimals = 8 - (unsigned)*len + (unsigned)(tfsjson_first_bit(x) >> 3);
+        }
+        /* 1 or 2 decimals are usual, there is no wait for the count if it is predicted */
+        else if (!(x & 0xFF) && (x & 0xFF00)) {
+            decimals = 2;
+        }
+        else if (!(x & 0xFFFF) && (x & 0xFF0000)) {
+            decimals = 3;
+        }
+        else {
+            decimals = 1 + (unsigned)(tfsjson_first_bit(x) >> 3);
+        }
+        *len += decimals;
+        *flags += decimals * TFSJSON_LAYOUT_ONE;
+    }
+    return 1;
+}
+#endif
+
 /* Not 0 if c may be in a number and is not a digit, i.e. "+" "-" "." "E" "e", or one of other characters which do not follow a number in a valid content */
 #define tfsjson_is_exponent(c) ((((uint64_t)1 << 43 | (uint64_t)1 << 45 | (uint64_t)1 << 46 | (uint64_t)1 << 5 | (uint64_t)1 << 37) >> ((c) & 63)) & 1)
 
@@ -651,14 +718,26 @@ static int tfsjson_skip_content(tfsjson_parser* priv) {
     return result;
 }
 
+/* The quotes after the current position are no longer known */
+#ifdef TFSJSON_AVX2
+    #define tfsjson_forget(priv) ((priv)->known = 0)
+#else
+    #define tfsjson_forget(priv)
+#endif
+
 /* The current level is finished */
 static void tfsjson_leave_level(tfsjson_parser* priv) {
-    if (priv->types > 1) {
-        priv->types >>= 1;
-    }
-    /* If the type of the upper level is forgotten, it is known again with its next element */
-    priv->flags = TFSJSON_FLAG_NEED_COMMA | (priv->types == 1 ? TFSJSON_FLAG_NO_TYPE : 0);
+    const unsigned types = priv->types >> 1;
+    priv->flags = TFSJSON_FLAG_NEED_COMMA;
     priv->depth -= TFSJSON_DEPTH_ONE;
+    tfsjson_forget(priv);
+    if (TFSJSON_LIKELY(types > 1)) {
+        priv->types = types;
+        return;
+    }
+    /* The type of the upper level is forgotten, or it is the root: it is known again with its next element */
+    priv->types = 1;
+    priv->flags = TFSJSON_FLAG_NEED_COMMA | TFSJSON_FLAG_NO_TYPE;
 }
 
 /* Skip the value of the announced element */
@@ -672,11 +751,14 @@ static int tfsjson_skip_value(tfsjson_parser* priv) {
             result = tfsjson_value(priv, &v);
             if (priv->flags & TFSJSON_RESUME_MASK) {
                 /* Not complete, what is already checked is not needed, except the last character of a number */
-                priv->flags &= ~TFSJSON_RESUME_MASK;
                 if (c == '"') {
-                    priv->flags |= TFSJSON_FLAG_IS_IN_STRING;
+                    priv->flags = (priv->flags & ~TFSJSON_RESUME_MASK) | TFSJSON_FLAG_IS_IN_STRING;
+                    tfsjson_move(priv, priv->buf + (unsigned)priv->known);
                 }
-                tfsjson_move(priv, c == '"' ? priv->buf + (unsigned)priv->known : priv->buf + priv->len - 1);
+                else {
+                    tfsjson_move(priv, priv->buf + priv->len - 1);
+                    priv->known = 1;
+                }
             }
             return result;
         }
@@ -688,7 +770,11 @@ static int tfsjson_skip_value(tfsjson_parser* priv) {
     if (result) {
         return result;
     }
+    tfsjson_forget(priv);
     priv->flags = (priv->flags & TFSJSON_FLAG_NO_TYPE) | TFSJSON_FLAG_NEED_COMMA;
+    if (priv->depth < TFSJSON_DEPTH_ONE) {
+        priv->flags |= TFSJSON_FLAG_NO_TYPE;
+    }
     return 0;
 }
 
@@ -773,7 +859,11 @@ int tfsjson_init(tfsjson_parser* priv, const void* buf, unsigned len, unsigned v
     if (!priv->len) {
         return 1;
     }
-    return tfsjson_type_from_char(*priv->buf) == TFSJSON_NONE ? -1 : 0;
+    i = tfsjson_type_from_char(*priv->buf);
+    if (i == TFSJSON_OBJECT || i == TFSJSON_ARRAY) {
+        priv->flags = 0;
+    }
+    return i == TFSJSON_NONE ? -1 : 0;
 }
 
 int tfsjson_feed(tfsjson_parser* priv, const void* buf, unsigned len) {
@@ -906,9 +996,33 @@ static TFSJSON_GENERIC int tfsjson_next_generic(tfsjson_parser* priv, tfsjson_st
 }
 
 #ifdef TFSJSON_WORD
+/* Place of the first byte which is found, found is not 0 and has this count of bits for each byte
+ * The length of a name or of an indentation is usually predicted by the processor, so jumps are used: what follows does not wait for this length. The empty
+ * assembly instruction prevents the compiler from replacing a jump by a conditional move, this is not possible with MSVC and WebAssembly */
+static TFSJSON_INLINE size_t tfsjson_first_jump(uint64_t found, int bits) {
+#if defined(__GNUC__) && !defined(__wasm__)
+    size_t i = 0;
+    #define TFSJSON_JUMP(count) \
+        if (!(found & (((uint64_t)1 << (count) * bits) - 1))) { \
+            __asm__("" : "+r"(i)); \
+            i += count; \
+            found >>= (count) * bits; \
+        }
+    if (bits == 1) {
+        TFSJSON_JUMP(8)
+    }
+    TFSJSON_JUMP(4)
+    TFSJSON_JUMP(2)
+    TFSJSON_JUMP(1)
+    return i;
+#else
+    return tfsjson_first_bit(found) / (unsigned)bits;
+#endif
+}
+
 /* Short string: its end, or its first backslash, is searched in the 16 bytes at p (they must be available). Return 0 if it is not there, else len is its
  * place. Words are faster than NEON for that, because it has no instruction for having a mask */
-static TFSJSON_INLINE int tfsjson_short_string(const char* p, size_t* len) {
+static TFSJSON_INLINE int tfsjson_short_string(const char* p, size_t* len, int is_name) {
 #if defined(TFSJSON_BLOCK_16) && !defined(TFSJSON_NEON)
     tfsjson_block x;
     tfsjson_mask found;
@@ -917,7 +1031,7 @@ static TFSJSON_INLINE int tfsjson_short_string(const char* p, size_t* len) {
     if (!found) {
         return 0;
     }
-    *len = TFSJSON_FIRST(found);
+    *len = is_name ? tfsjson_first_jump(found, 1) : TFSJSON_FIRST(found);
     return 1;
 #else
     size_t i;
@@ -926,7 +1040,7 @@ static TFSJSON_INLINE int tfsjson_short_string(const char* p, size_t* len) {
         memcpy(&x, p + i, 8);
         x = TFSJSON_EQUAL_2(x, '"', '\\');
         if (TFSJSON_LIKELY(x)) {
-            *len = i + (tfsjson_first_bit(x) >> 3);
+            *len = i + (is_name ? tfsjson_first_jump(x, 8) : tfsjson_first_bit(x) >> 3);
             return 1;
         }
     }
@@ -934,55 +1048,53 @@ static TFSJSON_INLINE int tfsjson_short_string(const char* p, size_t* len) {
 #endif
 }
 
-#ifdef TFSJSON_NEON
-/* Same for a name, with one jump per byte: the names are usually repeated, so the ARM64 processors predict the length and do not wait for it */
-static TFSJSON_INLINE int tfsjson_short_name(const char* p, size_t* len) {
-    uint64_t x;
-    memcpy(&x, p, 8);
-    x = TFSJSON_EQUAL_2(x, '"', '\\');
-    if (!TFSJSON_LIKELY(x)) {
-        return tfsjson_short_string(p, len);
-    }
-    if (x & 0x80) *len = 0;
-    else if (x & 0x8000) *len = 1;
-    else if (x & 0x800000) *len = 2;
-    else if (x & 0x80000000) *len = 3;
-    else if (x & (uint64_t)0x80 << 32) *len = 4;
-    else if (x & (uint64_t)0x80 << 40) *len = 5;
-    else if (x & (uint64_t)0x80 << 48) *len = 6;
-    else *len = 7;
-    return 1;
-}
-#else
-#define tfsjson_short_name tfsjson_short_string
-#endif
-
-/* First character which is not a space in the 16 bytes at p, else p + 16 */
-static TFSJSON_INLINE const char* tfsjson_short_spaces(const char* p) {
-    uint64_t x; /* 0 for a byte which is a space */
-    memcpy(&x, p, 8);
-    x ^= TFSJSON_ALL(' ');
-    if (!x) {
-        p += 8;
-        memcpy(&x, p, 8);
-        x ^= TFSJSON_ALL(' ');
-    }
-    return p + (x ? tfsjson_first_bit(x) >> 3 : 8);
-}
-
-/* What is after the previous element is not a comma */
-static TFSJSON_GENERIC int tfsjson_next_end(tfsjson_parser* priv, tfsjson_string* n) {
-    const char* end = priv->buf + priv->len;
-    const char* p = priv->buf;
-    if ((unsigned char)*p <= ' ') {
-        if (*p == '\n' && priv->len >= 17) {
-            p = tfsjson_short_spaces(p + 1);
+/* First character which is not a whitespace from p, which is a line feed or not a space, at least 28 bytes are available
+ * If it is not a whitespace, it is followed by at least 19 bytes, else less than 28 bytes are available or it is a control character */
+static TFSJSON_INLINE const char* tfsjson_short_spaces(const tfsjson_parser* priv, const char* p) {
+    for (;;) {
+        if (TFSJSON_LIKELY(*p == '\n')) {
+            uint64_t x; /* 0 for a byte which is a space */
+            p++;
+            for (;;) {
+                memcpy(&x, p, 8);
+                x ^= TFSJSON_ALL(' ');
+                if (TFSJSON_LIKELY(x)) {
+                    break;
+                }
+                p += 8;
+                if (priv->buf + priv->len - p < 28) {
+                    return p - 1;
+                }
+            }
+            p += tfsjson_first_jump(x, 8);
+        }
+        else if (tfsjson_is_space(*p)) {
+            p++;
         }
         else {
-            p = tfsjson_skip_spaces(p, end);
+            return p;
+        }
+        if (TFSJSON_LIKELY((unsigned char)*p > ' ') || priv->buf + priv->len - p < 28) {
+            return p;
         }
     }
-    if (p == end || (*p | 0x20) != '}') { /* 0x20: also "]" */
+}
+
+/* What is after the previous element is not a comma, at least 1 byte is available */
+static TFSJSON_INLINE int tfsjson_next_end(tfsjson_parser* priv, tfsjson_string* n) {
+    const char* p = priv->buf;
+    if ((unsigned char)*p <= ' ') {
+        if (TFSJSON_LIKELY(priv->len >= 28)) {
+            p = tfsjson_short_spaces(priv, p);
+        }
+        else {
+            const char* const last = p + priv->len - 1;
+            while (p < last && tfsjson_is_space(*p)) {
+                p++;
+            }
+        }
+    }
+    if ((*p | 0x20) != '}') { /* 0x20: also "]" */
         return tfsjson_next_generic(priv, n);
     }
     n->buf = p;
@@ -996,40 +1108,52 @@ static TFSJSON_GENERIC int tfsjson_next_end(tfsjson_parser* priv, tfsjson_string
 
 #ifdef TFSJSON_AVX2
 /* Member of an object, p is after the comma or after the opening bracket. One load of 64 bytes for finding the name and the end of a short string:
- * this is faster than several searches because each one must wait for the position found by the previous one */
+ * this is faster than several searches because each one must wait for the position found by the previous one. The quotes of the previous member are used if
+ * they contain the whole member */
 TFSJSON_AVX2 static int tfsjson_next_avx2(tfsjson_parser* priv, tfsjson_string* n, const char* p) {
-    const __m256i quote_table = _mm256_setr_epi8(-1,-1,'"',-1,-1,-1,-1,-1,-1,-1,-1,-1,'\\',-1,-1,-1, -1,-1,'"',-1,-1,-1,-1,-1,-1,-1,-1,-1,'\\',-1,-1,-1);
-    const __m256i space_table = _mm256_setr_epi8(' ',-1,-1,-1,-1,-1,-1,-1,-1,'\t','\n',-1,-1,'\r',-1,-1, ' ',-1,-1,-1,-1,-1,-1,-1,-1,'\t','\n',-1,-1,'\r',-1,-1);
-    const __m256i x = TFSJSON_LOAD_32(p), y = TFSJSON_LOAD_32(p + 32);
-    const unsigned first = TFSJSON_FIND_32(x, _mm256_shuffle_epi8(quote_table, x));
-    uint64_t quotes = first | (uint64_t)TFSJSON_FIND_32(y, _mm256_shuffle_epi8(quote_table, y)) << 32;
-    const uint64_t start = _tzcnt_u32(~TFSJSON_FIND_32(x, _mm256_shuffle_epi8(space_table, x)));
-    uint64_t stops = first & (first - 1);
-    if (!TFSJSON_LIKELY(stops)) {
-        stops = quotes & (quotes - 1);
+    uint64_t quotes, stop;
+    unsigned short end;
+    unsigned type;
+    if (*p == '"') { /* No whitespace: the quotes after the previous value are maybe enough */
+        quotes = priv->known >> 1;
+        stop = quotes & (quotes - 1);
+        n->buf = p + 1;
+        if (_blsr_u64(_blsr_u64(stop))) {
+            goto end_of_name;
+        }
     }
-    if (TFSJSON_LIKELY(p[start] == '"' && stops)) {
-        const uint64_t stop = _tzcnt_u64(stops);
-        unsigned short end;
-        memcpy(&end, p + stop, 2);
-        if (TFSJSON_LIKELY(end == ('"' | ':' << 8))) {
-            unsigned type;
-            n->buf = p + start + 1;
-            n->len = (unsigned)(stop - start) - 1;
-            p += stop + 2;
-            quotes = quotes >> stop >> 2;
-            if (*p == ' ') {
-                p++;
-                quotes >>= 1;
-            }
-            type = tfsjson_type_from_char(*p);
-            if (TFSJSON_LIKELY(type != TFSJSON_NONE)) {
-                n->flags = type << TFSJSON_TYPE_OFFSET;
-                tfsjson_move(priv, p);
-                priv->flags = TFSJSON_FLAG_IS_PENDING;
-                priv->known = quotes;
-                return 0;
-            }
+    {
+        const __m256i quote_table = _mm256_setr_epi8(-1,-1,'"',-1,-1,-1,-1,-1,-1,-1,-1,-1,'\\',-1,-1,-1, -1,-1,'"',-1,-1,-1,-1,-1,-1,-1,-1,-1,'\\',-1,-1,-1);
+        const __m256i space_table = _mm256_setr_epi8(' ',-1,-1,-1,-1,-1,-1,-1,-1,'\t','\n',-1,-1,'\r',-1,-1, ' ',-1,-1,-1,-1,-1,-1,-1,-1,'\t','\n',-1,-1,'\r',-1,-1);
+        const __m256i x = TFSJSON_LOAD_32(p), y = TFSJSON_LOAD_32(p + 32);
+        const uint64_t first = TFSJSON_FIND_32(x, _mm256_shuffle_epi8(quote_table, x));
+        const uint64_t start = _tzcnt_u64(~(uint64_t)TFSJSON_FIND_32(x, _mm256_shuffle_epi8(space_table, x)));
+        quotes = first | (uint64_t)TFSJSON_FIND_32(y, _mm256_shuffle_epi8(quote_table, y)) << 32;
+        stop = first & (first - 1);
+        if (!TFSJSON_LIKELY(p[start] == '"' && (stop || (stop = quotes & (quotes - 1)) != 0))) {
+            return tfsjson_next_generic(priv, n);
+        }
+        n->buf = p + start + 1;
+    }
+end_of_name:
+    stop = _tzcnt_u64(stop);
+    p += stop;
+    memcpy(&end, p, 2);
+    if (TFSJSON_LIKELY(end == ('"' | ':' << 8))) {
+        n->len = (unsigned)(p - n->buf);
+        p += 2;
+        quotes = quotes >> stop >> 2;
+        if (*p == ' ') {
+            p++;
+            quotes >>= 1;
+        }
+        type = tfsjson_type_from_char(*p);
+        if (TFSJSON_LIKELY(type != TFSJSON_NONE)) {
+            n->flags = type << TFSJSON_TYPE_OFFSET;
+            tfsjson_move(priv, p);
+            priv->flags = TFSJSON_FLAG_IS_PENDING;
+            priv->known = quotes;
+            return 0;
         }
     }
     return tfsjson_next_generic(priv, n);
@@ -1037,60 +1161,80 @@ TFSJSON_AVX2 static int tfsjson_next_avx2(tfsjson_parser* priv, tfsjson_string* 
 #endif
 
 #ifdef TFSJSON_WORD
-/* Most usual case without AVX2 or in an array: short indentation, short name without escape sequence. p is after the comma or after the opening bracket */
+/* Most usual case: name without escape sequence. p is after the comma or after the opening bracket, at least 40 bytes are available */
 #ifdef TFSJSON_AVX2
 TFSJSON_GENERIC
 #endif
 static int tfsjson_next_short(tfsjson_parser* priv, tfsjson_string* n, const char* p) {
-    unsigned type;
-    if ((unsigned char)*p <= ' ') {
-        if (*p == '\n') {
-            p = tfsjson_short_spaces(p + 1);
-        }
-        else if (*p == ' ') {
-            p++;
-        }
+    unsigned c = (unsigned char)*p, type;
+    if (c == ' ') {
+        p++; /* Usual in an array on a single line */
+        c = (unsigned char)*p;
     }
-    n->buf = NULL;
-    n->len = 0;
-    if (!(priv->types & 1)) {
-        unsigned short end;
-        size_t len;
-        if (*p != '"' || !tfsjson_short_name(++p, &len)) {
+    if (c <= ' ') {
+        p = tfsjson_short_spaces(priv, p);
+        c = (unsigned char)*p;
+        if (c <= ' ') {
             return tfsjson_next_generic(priv, n);
         }
-        n->buf = p;
-        n->len = (unsigned)len;
+    }
+    if (priv->types & 1) {
+        n->buf = NULL;
+        n->len = 0;
+    }
+    else {
+        unsigned short end;
+        size_t len;
+        if (c != '"') {
+            return tfsjson_next_generic(priv, n);
+        }
+        n->buf = ++p;
+        while (!TFSJSON_LIKELY(tfsjson_short_string(p, &len, 1))) {
+            p += 16;
+            if (priv->buf + priv->len - p < 20) {
+                return tfsjson_next_generic(priv, n);
+            }
+        }
         p += len;
+        n->len = (unsigned)(p - n->buf);
         memcpy(&end, p, 2);
         if (end != ('"' | ':' << 8)) {
             return tfsjson_next_generic(priv, n);
         }
         p += 2;
-        if (*p == ' ') {
+        c = (unsigned char)*p;
+        if (c == ' ') {
             p++;
+            c = (unsigned char)*p;
         }
     }
-    type = tfsjson_type_from_char(*p);
+    type = tfsjson_type_from_char((char)c);
     if (type == TFSJSON_NONE) {
         return tfsjson_next_generic(priv, n);
     }
     n->flags = type << TFSJSON_TYPE_OFFSET;
     tfsjson_move(priv, p);
     priv->flags = TFSJSON_FLAG_IS_PENDING;
+#ifdef TFSJSON_AVX2
     priv->known = 0;
+#endif
     return 0;
 }
 #endif
 
+#ifdef TFSJSON_AVX2
+    #define TFSJSON_NEXT_MIN 72
+#else
+    #define TFSJSON_NEXT_MIN 40
+#endif
 int tfsjson_next(tfsjson_parser* priv, tfsjson_string* n) {
 #ifdef TFSJSON_WORD
     /* Most usual case: the previous element is consumed */
     const char* p = priv->buf;
-    if (TFSJSON_LIKELY(priv->len >= 40)) {
+    if (TFSJSON_LIKELY(priv->len >= TFSJSON_NEXT_MIN)) {
         if (TFSJSON_LIKELY(priv->flags == TFSJSON_FLAG_NEED_COMMA)) {
             if (!TFSJSON_LIKELY(*p == ',')) {
-                return tfsjson_next_end(priv, n);
+                goto level_end;
             }
             p++;
         }
@@ -1098,17 +1242,35 @@ int tfsjson_next(tfsjson_parser* priv, tfsjson_string* n) {
             return tfsjson_next_generic(priv, n);
         }
 #ifdef TFSJSON_AVX2
-        if (TFSJSON_LIKELY(priv->len >= 72 && !(priv->types & 1) && tfsjson_has_avx2())) {
+        if (TFSJSON_LIKELY(!(priv->types & 1) && tfsjson_has_avx2())) {
             return tfsjson_next_avx2(priv, n, p);
         }
 #endif
         return tfsjson_next_short(priv, n, p);
     }
-    if (priv->flags == TFSJSON_FLAG_NEED_COMMA && priv->len && *p != ',') {
-        return tfsjson_next_end(priv, n);
+
+    /* Same for the last bytes */
+    if (priv->flags == TFSJSON_FLAG_NEED_COMMA && priv->len) {
+        if (*p != ',') {
+            goto level_end;
+        }
+        p++;
+    }
+    else if (priv->flags) {
+        return tfsjson_next_generic(priv, n);
+    }
+#ifdef TFSJSON_AVX2
+    if (priv->len >= 40) {
+        return tfsjson_next_short(priv, n, p);
     }
 #endif
     return tfsjson_next_generic(priv, n);
+
+level_end:
+    return tfsjson_next_end(priv, n);
+#else
+    return tfsjson_next_generic(priv, n);
+#endif
 }
 
 static TFSJSON_GENERIC int tfsjson_value_generic(tfsjson_parser* priv, tfsjson_string* v) {
@@ -1184,6 +1346,7 @@ static TFSJSON_GENERIC int tfsjson_value_generic(tfsjson_parser* priv, tfsjson_s
     }
 
     v->flags = flags | type << TFSJSON_TYPE_OFFSET;
+    tfsjson_forget(priv);
     tfsjson_move(priv, p);
     priv->flags = (priv->flags & TFSJSON_FLAG_NO_TYPE) | TFSJSON_FLAG_NEED_COMMA;
     return 0;
@@ -1208,6 +1371,7 @@ TFSJSON_AVX2 static int tfsjson_value_avx2(tfsjson_parser* priv, tfsjson_string*
             v->len = (unsigned)(p - priv->buf) - 1;
             v->flags = (unsigned)TFSJSON_STRING << TFSJSON_TYPE_OFFSET | (all ? TFSJSON_FLAG_MUST_BE_DECODED : 0);
             tfsjson_move(priv, p + 1);
+            tfsjson_forget(priv);
             priv->flags = TFSJSON_FLAG_NEED_COMMA;
             return 0;
         }
@@ -1219,127 +1383,137 @@ TFSJSON_AVX2 static int tfsjson_value_avx2(tfsjson_parser* priv, tfsjson_string*
 }
 #endif
 
+#if defined(TFSJSON_WORD) && !defined(TFSJSON_AVX2)
+/* String which is not short */
+static TFSJSON_GENERIC int tfsjson_value_long(tfsjson_parser* priv, tfsjson_string* v) {
+    const char* p = priv->buf + 1;
+    unsigned flags = 0;
+    if (!tfsjson_string_end(&p, priv->buf + priv->len, &flags)) {
+        return tfsjson_suspend(priv, tfsjson_resume_value, p, 0, flags);
+    }
+    v->buf = priv->buf + 1;
+    v->len = (unsigned)(p - priv->buf) - 1;
+    v->flags = (unsigned)TFSJSON_STRING << TFSJSON_TYPE_OFFSET | flags;
+    tfsjson_move(priv, p + 1);
+    priv->flags = TFSJSON_FLAG_NEED_COMMA;
+    return 0;
+}
+#endif
+
 int tfsjson_value(tfsjson_parser* priv, tfsjson_string* v) {
 #ifdef TFSJSON_WORD
     /* Most usual cases: string, short number, boolean or null */
     if (TFSJSON_LIKELY(priv->flags == TFSJSON_FLAG_IS_PENDING && priv->len > 16)) {
         const char* p = priv->buf;
-        const char c = *p;
+        const unsigned c = (unsigned char)*p;
+        unsigned flags;
+        size_t len;
         if (c == '"') {
-            size_t len;
 #ifdef TFSJSON_AVX2
-            if (priv->known) {
-                const uint64_t quotes = priv->known & (priv->known - 1);
-                if (TFSJSON_LIKELY(quotes)) {
-                    const uint64_t stop = tfsjson_first_bit(quotes);
-                    if (TFSJSON_LIKELY(p[stop] == '"')) {
-                        v->buf = p + 1;
-                        v->len = (unsigned)stop - 1;
-                        v->flags = (unsigned)TFSJSON_STRING << TFSJSON_TYPE_OFFSET;
-                        tfsjson_move(priv, p + stop + 1);
-                        priv->flags = TFSJSON_FLAG_NEED_COMMA;
-                        return 0;
-                    }
-                }
-                return priv->len > 64 ? tfsjson_value_avx2(priv, v) : tfsjson_value_generic(priv, v);
+            /* Its end is maybe already known */
+            const uint64_t quotes = priv->known & (priv->known - 1);
+            if (TFSJSON_LIKELY(quotes)) {
+                len = tfsjson_first_bit(quotes) - 1;
+            }
+            else if (priv->known || !tfsjson_short_string(p + 1, &len, 0)) {
+                goto not_short;
+            }
+#else
+            if (!TFSJSON_LIKELY(tfsjson_short_string(p + 1, &len, 0))) {
+                return tfsjson_value_long(priv, v);
             }
 #endif
-            p++;
-            if (tfsjson_short_string(p, &len) && p[len] == '"') {
-                v->buf = p;
+            if (TFSJSON_LIKELY(p[len + 1] == '"')) {
+                v->buf = p + 1;
                 v->len = (unsigned)len;
                 v->flags = (unsigned)TFSJSON_STRING << TFSJSON_TYPE_OFFSET;
-                tfsjson_move(priv, p + len + 1);
+                priv->buf = p + len + 2;
+                priv->len -= (unsigned)len + 2;
+#ifdef TFSJSON_AVX2
+                priv->known = quotes >> len >> 2;
+#endif
                 priv->flags = TFSJSON_FLAG_NEED_COMMA;
                 return 0;
             }
 #ifdef TFSJSON_AVX2
+        not_short:
             if (priv->len > 64 && tfsjson_has_avx2()) {
                 return tfsjson_value_avx2(priv, v);
             }
-#endif
             return tfsjson_value_generic(priv, v);
+#else
+            return tfsjson_value_long(priv, v);
+#endif
         }
+        if (TFSJSON_LIKELY(c <= '9')) {
+            /* Number, the first character is a digit or the sign (it is checked by tfsjson_next) */
 #ifdef TFSJSON_BLOCK_16
-        if (tfsjson_type_from_char(c) == TFSJSON_NUMBER) {
-            /* The first character is a digit or the sign */
-            tfsjson_mask others;
-#ifdef TFSJSON_NEON
-            /* Short number: a word is faster than NEON. A byte is 0 if it is a digit */
-            uint64_t x;
-            memcpy(&x, p + 1, 8);
-            x = ((x & TFSJSON_ALL(0xF0)) | ((x + TFSJSON_ALL(6)) & TFSJSON_ALL(0xF0)) >> 4) ^ TFSJSON_ALL(0x33);
-            if (x) {
-                size_t len = 1 + (size_t)(tfsjson_first_bit(x) >> 3);
-                unsigned layout = 1;
-                if (p[len] == '.') {
-                    layout -= (unsigned)len;
-                    x = x >> (8 * len - 1) >> 1;
-                    /* 1 or 2 decimals are usual, there is no wait for the count if it is predicted */
-                    if (!(x & 0xFF) && (x & 0xFF00)) {
-                        len += 2;
+            unsigned next;
+            flags = (unsigned)TFSJSON_NUMBER << TFSJSON_TYPE_OFFSET | TFSJSON_LAYOUT_ONE;
+            if (TFSJSON_LIKELY(tfsjson_short_number(p + 1, &len, &flags))) {
+                next = (unsigned char)p[len + 1];
+            }
+            else
+            {
+                tfsjson_mask others = tfsjson_find_not_digit(p + 1);
+                if (!TFSJSON_LIKELY(others)) {
+                    if (priv->len <= 33 || !(others = tfsjson_find_not_digit(p + 17))) {
+                        return tfsjson_value_generic(priv, v);
                     }
-                    else if (!(x & 0xFFFF) && (x & 0xFF0000)) {
-                        len += 3;
+                    len = TFSJSON_FIRST(others) + 16;
+                    next = (unsigned char)p[len + 1];
+                    goto number_end;
+                }
+                len = TFSJSON_FIRST(others); /* Digits after the first character */
+                next = (unsigned char)p[len + 1];
+                if (next == '.') {
+                    const size_t dot = len;
+                    others &= others - 1;
+                    if (TFSJSON_LIKELY(others)) {
+                        len = TFSJSON_FIRST(others);
                     }
                     else {
-                        len = x ? len + 1 + (tfsjson_first_bit(x) >> 3) : 0;
+                        if (priv->len <= 33 || !(others = tfsjson_find_not_digit(p + 17))) {
+                            return tfsjson_value_generic(priv, v);
+                        }
+                        len = TFSJSON_FIRST(others) + 16;
                     }
-                    layout += (unsigned)len;
-                }
-                if (TFSJSON_LIKELY(len && !tfsjson_is_exponent(p[len]))) {
-                    v->buf = p;
-                    v->len = (unsigned)len;
-                    v->flags = (unsigned)TFSJSON_NUMBER << TFSJSON_TYPE_OFFSET | layout * TFSJSON_LAYOUT_ONE;
-                    tfsjson_move(priv, p + len);
-                    priv->flags = TFSJSON_FLAG_NEED_COMMA;
-                    return 0;
+                    flags += (unsigned)(len - dot) * TFSJSON_LAYOUT_ONE;
+                    next = (unsigned char)p[len + 1];
                 }
             }
-#endif
-            others = tfsjson_find_not_digit(p + 1);
-            if (TFSJSON_LIKELY(others)) {
-                unsigned len = 1 + TFSJSON_FIRST(others), layout = 1;
-                if (p[len] == '.') {
-                    layout -= len;
-                    others &= others - 1;
-                    len = 1;
-                    if (!others && priv->len > 33) {
-                        others = tfsjson_find_not_digit(p + 17);
-                        len = 17;
-                    }
-                    len = others ? len + TFSJSON_FIRST(others) : 0;
-                    layout += len;
-                }
-                if (TFSJSON_LIKELY(len && !tfsjson_is_exponent(p[len]))) {
-                    v->buf = p;
-                    v->len = len;
-                    v->flags = (unsigned)TFSJSON_NUMBER << TFSJSON_TYPE_OFFSET | layout * TFSJSON_LAYOUT_ONE;
-                    tfsjson_move(priv, p + len);
-                    priv->flags = TFSJSON_FLAG_NEED_COMMA;
-                    return 0;
-                }
+        number_end:
+            if (tfsjson_is_exponent(next)) {
+                return tfsjson_value_generic(priv, v);
             }
+#else
             return tfsjson_value_generic(priv, v);
-        }
 #endif
-        {
+        }
+        else {
             /* "false", "null" or "true" without branch on the first letter, which can not be predicted. The last one is not possible: "{" or "[" */
             static const char texts[4][5] = { "alse", "null", "true", "" };
             static const unsigned char types[4] = { TFSJSON_BOOLEAN << TFSJSON_TYPE_OFFSET, TFSJSON_NULL << TFSJSON_TYPE_OFFSET, TFSJSON_BOOLEAN << TFSJSON_TYPE_OFFSET, 0 };
-            const unsigned i = (unsigned)c >> 3 & 3, len = 4 + !i;
+            const size_t i = c >> 3 & 3, is_false = !i;
             unsigned x, y;
-            memcpy(&x, p + !i, 4);
+            memcpy(&x, p + is_false, 4);
             memcpy(&y, texts[i], 4);
-            if (TFSJSON_LIKELY(x == y)) {
-                v->buf = p;
-                v->len = len;
-                v->flags = types[i];
-                tfsjson_move(priv, p + len);
-                priv->flags = TFSJSON_FLAG_NEED_COMMA;
-                return 0;
+            if (!TFSJSON_LIKELY(x == y)) {
+                return tfsjson_value_generic(priv, v);
             }
+            len = 3 + is_false;
+            flags = types[i];
         }
+        v->buf = p;
+        v->len = (unsigned)len + 1;
+        v->flags = flags;
+        priv->buf = p + len + 1;
+        priv->len -= (unsigned)len + 1;
+#ifdef TFSJSON_AVX2
+        priv->known = priv->known >> len >> 1;
+#endif
+        priv->flags = TFSJSON_FLAG_NEED_COMMA;
+        return 0;
     }
 #endif
     return tfsjson_value_generic(priv, v);
@@ -1347,18 +1521,20 @@ int tfsjson_value(tfsjson_parser* priv, tfsjson_string* v) {
 
 int tfsjson_enter(tfsjson_parser* priv) {
     const unsigned types = priv->types;
+    unsigned c;
 
     /* Previous element must not be consumed, even partially */
     if ((priv->flags & ~TFSJSON_FLAG_NO_TYPE) != TFSJSON_FLAG_IS_PENDING
-        || (*priv->buf | 0x20) != '{' /* 0x20: also "[" */
+        || ((c = (unsigned char)*priv->buf) | 0x20) != '{' /* 0x20: also "[" */
         || priv->depth >= TFSJSON_DEPTH_MAX) {
         return -1;
     }
 
-    /* The oldest type is forgotten if there are too many ones */
-    priv->types = (types & TFSJSON_TYPES_LAST) | ((types * 2 | (*priv->buf == '[')) & (TFSJSON_TYPES_LAST * 2 - 1));
+    /* The lowest bit is set for "[". The oldest type is forgotten if there are too many ones */
+    priv->types = (types & TFSJSON_TYPES_LAST) | ((types * 2 + ('{' >> 5) - (c >> 5)) & (TFSJSON_TYPES_LAST * 2 - 1));
     priv->flags = 0;
     priv->depth += TFSJSON_DEPTH_ONE;
+    tfsjson_forget(priv);
     tfsjson_next_char(priv);
     return 0;
 }
@@ -1625,13 +1801,17 @@ static unsigned tfsjson_decode_direct(char* out, const char* p, unsigned len) {
 #endif
     while (p < end) {
         unsigned escape_len;
-        tfsjson_block x, y;
-        for (; end - p >= 2 * TFSJSON_BLOCK_SIZE; p += 2 * TFSJSON_BLOCK_SIZE, out += 2 * TFSJSON_BLOCK_SIZE) {
+        tfsjson_block x, y, z, w;
+        for (; end - p >= 4 * TFSJSON_BLOCK_SIZE; p += 4 * TFSJSON_BLOCK_SIZE, out += 4 * TFSJSON_BLOCK_SIZE) {
             TFSJSON_LOAD(x, p);
             TFSJSON_LOAD(y, p + TFSJSON_BLOCK_SIZE);
+            TFSJSON_LOAD(z, p + 2 * TFSJSON_BLOCK_SIZE);
+            TFSJSON_LOAD(w, p + 3 * TFSJSON_BLOCK_SIZE);
             memcpy(out, &x, sizeof(x));
             memcpy(out + TFSJSON_BLOCK_SIZE, &y, sizeof(y));
-            if (TFSJSON_FIND(x, '\\') | TFSJSON_FIND(y, '\\')) {
+            memcpy(out + 2 * TFSJSON_BLOCK_SIZE, &z, sizeof(z));
+            memcpy(out + 3 * TFSJSON_BLOCK_SIZE, &w, sizeof(w));
+            if (TFSJSON_MASK(TFSJSON_OR(TFSJSON_OR(TFSJSON_SAME(x, '\\'), TFSJSON_SAME(y, '\\')), TFSJSON_OR(TFSJSON_SAME(z, '\\'), TFSJSON_SAME(w, '\\'))))) {
                 break;
             }
         }
@@ -2039,70 +2219,111 @@ static TFSJSON_GENERIC int tfsjson_to_double_generic(const tfsjson_string* v, do
     return 0;
 }
 
-#if TFSJSON_EXACT_DOUBLE && defined(TFSJSON_WORD)
-/* More than 16 characters: usually at most 8 digits before the decimal separator, 9 to 16 digits after it */
-static TFSJSON_GENERIC int tfsjson_to_double_long(const tfsjson_string* v, double* result, unsigned negative, unsigned before, unsigned after) {
-    if (before - 1 <= 7 && after - 9 <= 7 && before + after <= 19 && v->buf[negative + before] == '.') {
-        const char* p = v->buf;
-        const unsigned shift = 128 - 8 * after;
-        uint64_t a, b, c;
-        memcpy(&a, p + negative, 8);
-        memcpy(&b, p + v->len - 16, 8);
-        memcpy(&c, p + v->len - 8, 8);
-        a = (a ^ TFSJSON_ALL('0')) << (64 - 8 * before);
-        b = (b ^ TFSJSON_ALL('0')) >> shift << shift;
-        a = tfsjson_16_digits(0, a) * (uint64_t)tfsjson_powers[after] + tfsjson_16_digits(b, c ^ TFSJSON_ALL('0'));
-        if (tfsjson_divide(a, after, result)) {
-            *result = negative ? -*result : *result;
+#if TFSJSON_EXACT_DOUBLE
+/* In the 3 next functions, tfsjson_value found only digits and at most one decimal separator, their count is in the flags (the decimal separator is checked,
+ * in case of the caller changed the length). after is the count of digits after the decimal separator + 1, 0 if there is no separator */
+
+/* At most 16 characters: the integer is an exact double, so there is only one rounding */
+static int tfsjson_to_double_short(const tfsjson_string* v, double* result) {
+    static const double signs[] = { 1, -1 };
+    const char* p = v->buf;
+    const char* const end = p + v->len;
+    const size_t negative = *p == '-', after = v->flags / TFSJSON_LAYOUT_ONE - 1;
+    const char* const dot = end - after;
+    uint64_t mantissa = 0;
+    p += negative;
+    if (TFSJSON_LIKELY(p < dot)) {
+        do {
+            mantissa = mantissa * 10 + (unsigned char)*p - '0';
+        } while (++p < dot);
+        if (!after) {
+            *result = (double)(int64_t)mantissa * signs[negative];
+            return 0;
+        }
+        if (*p == '.') {
+            while (++p < end) {
+                mantissa = mantissa * 10 + (unsigned char)*p - '0';
+            }
+            *result = (double)(int64_t)mantissa / tfsjson_powers[after - 1] * signs[negative];
             return 0;
         }
     }
     return tfsjson_to_double_generic(v, result);
 }
-#endif
 
-int tfsjson_to_double(const tfsjson_string* v, double* result) {
-#if TFSJSON_EXACT_DOUBLE
-    /* Most of numbers: tfsjson_value found digits and at most one decimal separator. With at most 16 characters, the integer is an exact double, so there is only one rounding */
-    if (TFSJSON_LIKELY(v->flags >= TFSJSON_LAYOUT_ONE)) {
-        static const double signs[] = { 1, -1 };
-        const char* p = v->buf;
-        const unsigned negative = *p == '-';
-        const unsigned after = (v->flags / TFSJSON_LAYOUT_ONE - 1) & 31; /* Digits after the decimal separator, + 1, 0 if there is no separator */
-        unsigned count = v->len - negative - after; /* Digits before it */
 #ifdef TFSJSON_WORD
-        if (v->len > 16) {
-            return tfsjson_to_double_long(v, result, negative, count, after - 1);
+/* More than 16 characters: usually at most 8 digits before the decimal separator (a, the first one is in the lowest byte), 9 to 16 digits after it */
+static TFSJSON_GENERIC int tfsjson_to_double_long(const tfsjson_string* v, double* result, uint64_t a, size_t before, size_t after) {
+    if (after >= 10 && before + after <= 20) {
+        const char* const end = v->buf + v->len;
+        const unsigned shift = 136 - 8 * (unsigned)after;
+        uint64_t b, c;
+        memcpy(&b, end - 16, 8);
+        memcpy(&c, end - 8, 8);
+        b = (b ^ TFSJSON_ALL('0')) >> shift << shift;
+        a = tfsjson_16_digits(0, a) * (uint64_t)tfsjson_powers[after - 1] + tfsjson_16_digits(b, c ^ TFSJSON_ALL('0'));
+        if (tfsjson_divide(a, (unsigned)after - 1, result)) {
+            *result = *v->buf == '-' ? -*result : *result;
+            return 0;
         }
-        if (v->len > 8 && after - 2 <= 7 && count - 1 <= 7 && p[negative + count] == '.') {
+    }
+    return tfsjson_to_double_generic(v, result);
+}
+
+/* More than 8 characters: usually at most 8 digits on each side of the decimal separator */
+static TFSJSON_GENERIC int tfsjson_to_double_medium(const tfsjson_string* v, double* result) {
+    const char* p = v->buf;
+    const size_t len = v->len, negative = *p == '-', after = v->flags / TFSJSON_LAYOUT_ONE - 1;
+    const size_t before = len - negative - after;
+    if (before - 1 <= 7 && after - 2 <= 15 && p[negative + before] == '.') {
+        uint64_t a, b;
+        memcpy(&a, p + negative, 8);
+        a = (a ^ TFSJSON_ALL('0')) << (64 - 8 * before);
+        if (len > 16) {
+            return tfsjson_to_double_long(v, result, a, before, after);
+        }
+        if (after <= 9) {
             static const double divisors[] = { 1e8, -1e8 };
-            uint64_t a, b;
-            memcpy(&a, p + negative, 8);
-            memcpy(&b, p + v->len - 8, 8);
-            a = (a ^ TFSJSON_ALL('0')) << (64 - 8 * count);
+            memcpy(&b, p + len - 8, 8);
             b = (b ^ TFSJSON_ALL('0')) >> (72 - 8 * after);
             *result = (double)(int64_t)tfsjson_16_digits(a, b) / divisors[negative];
             return 0;
         }
-#endif
-        if (TFSJSON_LIKELY(count - 1 <= 14)) {
-            uint64_t mantissa = 0;
-            p += negative;
-            do {
-                mantissa = mantissa * 10 + (unsigned char)*p++ - '0';
-            } while (--count);
-            if (!after) {
-                *result = (double)(int64_t)mantissa * signs[negative];
-                return 0;
-            }
-            if (*p == '.') {
-                for (count = after - 1; count; count--) {
-                    mantissa = mantissa * 10 + (unsigned char)*++p - '0';
-                }
-                *result = (double)(int64_t)mantissa / tfsjson_powers[after - 1] * signs[negative];
-                return 0;
-            }
+    }
+    if (!after && before - 9 <= 10) {
+        /* Integer of 9 to 19 digits (identifier, timestamp...) */
+        const char* const end = p + len;
+        uint64_t a, b, high = 0;
+        for (p += negative; end - p > 16; p++) {
+            high = high * 10 + (unsigned char)*p - '0';
         }
+        memcpy(&a, p, 8);
+        memcpy(&b, end - 8, 8);
+        a = (a ^ TFSJSON_ALL('0')) << 8 * (16 - (end - p));
+        a = high * 10000000000000000 + tfsjson_16_digits(a, b ^ TFSJSON_ALL('0'));
+        if (!(a >> 63)) {
+            *result = negative ? -(double)(int64_t)a : (double)(int64_t)a;
+            return 0;
+        }
+    }
+    return len > 16 ? tfsjson_to_double_generic(v, result) : tfsjson_to_double_short(v, result);
+}
+#endif
+#endif
+
+int tfsjson_to_double(const tfsjson_string* v, double* result) {
+#if TFSJSON_EXACT_DOUBLE
+    if (TFSJSON_LIKELY(v->flags >= TFSJSON_LAYOUT_ONE)) {
+#ifdef TFSJSON_WORD
+        if (TFSJSON_LIKELY(v->len <= 8)) {
+            return tfsjson_to_double_short(v, result);
+        }
+        return tfsjson_to_double_medium(v, result);
+#else
+        if (v->len <= 16) {
+            return tfsjson_to_double_short(v, result);
+        }
+#endif
     }
 #endif
     return tfsjson_to_double_generic(v, result);

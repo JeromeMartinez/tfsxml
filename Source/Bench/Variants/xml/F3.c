@@ -302,9 +302,34 @@ static const char* tfsxml_find(const char* p, const char* end, char c) {
     return NULL;
 }
 
+#ifdef TFSXML_AVX2
+/* Same as tfsxml_find_content by 64 bytes, stops at the 64 bytes in which c is, or if less than 64 bytes remain */
+TFSXML_AVX2 static const char* tfsxml_find_content_avx2(const char* p, const char* end, char c, unsigned* flags) {
+    const __m256i all_c = _mm256_set1_epi8(c), all_reference = _mm256_set1_epi8('&');
+    int found;
+    do {
+        const __m256i x = TFSXML_LOAD_32(p), y = TFSXML_LOAD_32(p + 32);
+        found = _mm256_movemask_epi8(_mm256_or_si256(_mm256_cmpeq_epi8(x, all_c), _mm256_cmpeq_epi8(y, all_c)));
+        if (found) {
+            break;
+        }
+        if (_mm256_movemask_epi8(_mm256_or_si256(_mm256_cmpeq_epi8(x, all_reference), _mm256_cmpeq_epi8(y, all_reference)))) {
+            *flags = TFSXML_REFERENCE;
+        }
+        p += 64;
+    } while (end - p >= 64);
+    return p;
+}
+#endif
+
 /* First c in [p, end), NULL if not found. flags is set to TFSXML_REFERENCE if there is a "&" before it */
 static const char* tfsxml_find_content(const char* p, const char* end, char c, unsigned* flags) {
     const char* q;
+#ifdef TFSXML_AVX2
+    if (end - p >= 64 && tfsxml_has_avx2()) {
+        p = tfsxml_find_content_avx2(p, end, c, flags);
+    }
+#endif
 #ifdef TFSXML_WORD
     while (end - p >= TFSXML_BLOCK_SIZE) {
         tfsxml_block x;
@@ -461,7 +486,7 @@ static TFSXML_INLINE const char* tfsxml_short_attr(const char* p) {
 
 /* Text until c, flags is set to flag if there is a "&" in it */
 static TFSXML_INLINE int tfsxml_short_text(const char* p, char c, size_t* len, unsigned* flags, unsigned flag) {
-#if defined(TFSXML_BLOCK_16)
+#if defined(TFSXML_BLOCK_16) && !defined(TFSXML_NEON)
     tfsxml_block x;
     tfsxml_mask found;
     TFSXML_LOAD(x, p);

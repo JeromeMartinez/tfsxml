@@ -13,7 +13,8 @@ if [ -n "$6" ]; then
     for v in $6; do g++ -std=c++17 -O2 -DLIBRARY=$v -DFORMAT="\"$F.h\"" -DBENCH_OTHERS -DNDEBUG -I.. -I. -Ibuild/others -Ibuild/others/pugixml/src Variants/one.cpp $([ $F = json ] && echo build/others/{simdjson,yyjson,cjson}.o || echo build/others/{tinyxml2,pugixml}.o) -Wl,--gc-sections -o $B/$v.x & done; wait
 fi
 for v in $2; do for k in 0 1 2 3; do ( b=$B/$v.$k
-    { echo "__asm__(\".section .text.a_pad,\\\"ax\\\"\\n.globl ${L}_pad\\n${L}_pad:\\n.skip $((16*k+16)), 0\\n.text\");"; cat $V/$v.c; } > $b.c
-    $CC -O2 -ffunction-sections -fdata-sections $CF -I$V -c $b.c -o $b.o && g++ -std=c++17 -O2 -DLIBRARY=0 -DFORMAT="\"$F.h\"" -I.. -I. Variants/one.cpp $b.o -Wl,-u,${L}_pad -o $b ) & done; wait; done
+    O=; [ "${v%@na}" = $v ] || O="-DTFSJSON_NO_AVX2 -DTFSXML_NO_AVX2"
+    { echo "__asm__(\".section .text.a_pad,\\\"ax\\\"\\n.globl ${L}_pad\\n${L}_pad:\\n.skip $((16*k+16)), 0\\n.text\");"; cat $V/${v%@na}.c; } > $b.c
+    $CC -O2 -ffunction-sections -fdata-sections $CF $O -I$V -c $b.c -o $b.o && g++ -std=c++17 -O2 -DLIBRARY=0 -DFORMAT="\"$F.h\"" -I.. -I. Variants/one.cpp $b.o -Wl,-u,${L}_pad -o $b ) & done; wait; done
 A="$3"; for f in $4; do A="$A $B/f/$f.$F"; done
 for r in $(seq ${5:-3}); do for c in $A; do for k in 0 1 2 3; do for v in $2; do echo "$c $v $k $($B/$v.$k $c ${T:-0.06})"; done; done; for v in $6; do echo "$c other$v 0 $($B/$v.x $c 0.15)"; done; done; done | awk '{sub(/^.*\/f\//,""); sub(/\.(json|xml) /," "); k=$1" "$2; if(!(k in n)){o[++m]=k; n[k]=0} if(!((k,$3) in b))n[k]++; if($4>b[k,$3])b[k,$3]=$4; if($2 !~ /other/){if(!($1 in sum))sum[$1]=$5; else if(sum[$1]!=$5)bad=bad" "k}} END {for(i=1;i<=m;i++){k=o[i]; s=0; for(x=0;x<4;x++)s+=b[k,x]; s/=n[k]; split(k,t," "); if(t[1]!=last){printf "%sREF %-12s",(last==""?"":"\n"),t[1]; last=t[1]; b0=s; nf++} printf "  %s %.0f (%+.1f%%)", t[2], s, (s/b0-1)*100; g[t[2]]+=log(s/b0)} printf "\nREF %-12s","mean"; for(i=1;i<=m;i++){split(o[i],t," "); if(!(t[2] in w)){w[t[2]]=1; printf "  %s %+.1f%%", t[2], (exp(g[t[2]]/nf)-1)*100}} print ""; if(bad!="")print "REF DIFFERENT RESULTS:"bad}'

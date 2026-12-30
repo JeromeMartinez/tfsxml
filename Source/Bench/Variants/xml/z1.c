@@ -427,35 +427,24 @@ static TFSXML_INLINE int tfsxml_short_name_jump(const char* p, size_t* len) {
 
 /* End of the attribute name at p, NULL if it is not in the first 2 * TFSXML_SHORT bytes */
 static TFSXML_INLINE const char* tfsxml_short_attr(const char* p) {
+    size_t i = 0;
+    do {
+        if (tfsxml_is_attr_name_end(p[i])) {
+            return p + i;
+        }
+    } while (++i < TFSXML_SHORT);
 #ifdef TFSXML_BLOCK_16
-    tfsxml_block x;
-    tfsxml_mask found;
-    if ((unsigned char)*p > '?') { /* Names of 1 or 2 characters are faster without block */
-        if (p[1] == '=') {
-            return p + 1;
-        }
-        if (p[2] == '=' && (unsigned char)p[1] > '?') {
-            return p + 2;
-        }
-    }
-    #define TFSXML_ATTR_END(x) TFSXML_MASK(TFSXML_OR(TFSXML_OR(TFSXML_CONTROL(x), TFSXML_SAME(x, '=')), TFSXML_OR(TFSXML_SAME(x, '/'), TFSXML_SAME(x, '>'))))
-    TFSXML_LOAD(x, p);
-    found = TFSXML_ATTR_END(x);
-    if (!TFSXML_LIKELY(found)) {
+    {
+        tfsxml_block x;
+        tfsxml_mask found;
+        #define TFSXML_ATTR_END(x) TFSXML_MASK(TFSXML_OR(TFSXML_OR(TFSXML_CONTROL(x), TFSXML_SAME(x, '=')), TFSXML_OR(TFSXML_SAME(x, '/'), TFSXML_SAME(x, '>'))))
         p += TFSXML_SHORT;
         TFSXML_LOAD(x, p);
         found = TFSXML_ATTR_END(x);
-        if (!found) {
-            return NULL;
-        }
+        return found ? p + TFSXML_FIRST(found) : NULL;
     }
-    return p + tfsxml_first_jump(found);
 #else
-    size_t i = 0;
-    while (i < 2 * TFSXML_SHORT && !tfsxml_is_attr_name_end(p[i])) {
-        i++;
-    }
-    return i < 2 * TFSXML_SHORT ? p + i : NULL;
+    return NULL;
 #endif
 }
 
@@ -1389,17 +1378,15 @@ int tfsxml_attr(tfsxml_parser* priv, tfsxml_string* n, tfsxml_string* v) {
                 n->flags = 0;
                 q += 2;
                 v->buf = q;
-                {
-                    size_t len;
-                    unsigned flags;
-                    (void)x; (void)quote; (void)found;
-                    if (!TFSXML_LIKELY(tfsxml_short_text(q, q[-1], &len, &flags, TFSXML_DECODE | TFSXML_NO_CDATA))) {
-                        return tfsxml_attr_long(priv, n, v);
-                    }
-                    v->len = (unsigned)len;
-                    v->flags = flags;
-                    tfsxml_move(priv, q + len + 1);
+                TFSXML_LOAD(x, q);
+                found = TFSXML_MASK(TFSXML_SAME_16(x, quote));
+                if (!TFSXML_LIKELY(found)) {
+                    return tfsxml_attr_long(priv, n, v);
                 }
+                p = q + TFSXML_FIRST(found);
+                v->len = (unsigned)(p - q);
+                v->flags = TFSXML_FIND(x, '&') & TFSXML_BEFORE(found) ? TFSXML_DECODE | TFSXML_NO_CDATA : 0;
+                tfsxml_move(priv, p + 1);
                 return 0;
             }
         }

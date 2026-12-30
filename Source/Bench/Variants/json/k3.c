@@ -1013,39 +1013,42 @@ static TFSJSON_INLINE int tfsjson_short_string(const char* p, size_t* len) {
 #endif
 #define TFSJSON_KEEP(x) __asm__("" : "+r"(x)) /* The compiler must keep the jump */
 static TFSJSON_INLINE int tfsjson_short_name(const char* p, size_t* len) {
-#ifdef TFSJSON_BLOCK_16
-    tfsjson_block x;
-    tfsjson_mask found;
-    size_t i = 0;
-    TFSJSON_LOAD(x, p);
-    found = TFSJSON_FIND_2(x, '"', '\\');
-    if (!TFSJSON_LIKELY(found)) {
-        return 0;
+    uint64_t x;
+    memcpy(&x, p, 8);
+    x = TFSJSON_EQUAL_2(x, '"', '\\');
+    if (!TFSJSON_LIKELY(x)) {
+        size_t i = 8;
+        memcpy(&x, p + 8, 8);
+        x = TFSJSON_EQUAL_2(x, '"', '\\');
+        if (!x) {
+            return 0;
+        }
+        if (!(unsigned)x) {
+            TFSJSON_KEEP(i);
+            i += 4;
+            x >>= 32;
+        }
+        if (!(x & 0xFFFF)) {
+            TFSJSON_KEEP(i);
+            i += 2;
+            x >>= 16;
+        }
+        if (!(x & 0xFF)) {
+            TFSJSON_KEEP(i);
+            i++;
+        }
+        *len = i;
+        return 1;
     }
-    if (!(found & (TFSJSON_BIT(8) - 1))) {
-        TFSJSON_KEEP(i);
-        i = 8;
-        found /= TFSJSON_BIT(8);
-    }
-    if (!(found & (TFSJSON_BIT(4) - 1))) {
-        TFSJSON_KEEP(i);
-        i += 4;
-        found /= TFSJSON_BIT(4);
-    }
-    if (!(found & (TFSJSON_BIT(2) - 1))) {
-        TFSJSON_KEEP(i);
-        i += 2;
-        found /= TFSJSON_BIT(2);
-    }
-    if (!(found & (TFSJSON_BIT(1) - 1))) {
-        TFSJSON_KEEP(i);
-        i++;
-    }
-    *len = i;
+    if (x & 0x80) *len = 0;
+    else if (x & 0x8000) *len = 1;
+    else if (x & 0x800000) *len = 2;
+    else if (x & 0x80000000) *len = 3;
+    else if (x & (uint64_t)0x80 << 32) *len = 4;
+    else if (x & (uint64_t)0x80 << 40) *len = 5;
+    else if (x & (uint64_t)0x80 << 48) *len = 6;
+    else *len = 7;
     return 1;
-#else
-    return tfsjson_short_string(p, len);
-#endif
 }
 
 /* First character which is not a whitespace from p, or a whitespace if it is not followed by at least "after" bytes
@@ -1063,7 +1066,20 @@ static TFSJSON_INLINE const char* tfsjson_short_spaces(const tfsjson_parser* pri
                 x ^= TFSJSON_ALL(' ');
             }
             if (TFSJSON_LIKELY(x)) {
-                p += tfsjson_first_bit(x) >> 3;
+                if (!(unsigned)x) {
+                    TFSJSON_KEEP(p);
+                    p += 4;
+                    x >>= 32;
+                }
+                if (!(x & 0xFFFF)) {
+                    TFSJSON_KEEP(p);
+                    p += 2;
+                    x >>= 16;
+                }
+                if (!(x & 0xFF)) {
+                    TFSJSON_KEEP(p);
+                    p++;
+                }
             }
             else {
                 p += 7;
@@ -1180,7 +1196,7 @@ static int tfsjson_next_short(tfsjson_parser* priv, tfsjson_string* n, const cha
             return tfsjson_next_generic(priv, n);
         }
         n->buf = ++p;
-        while (!TFSJSON_LIKELY(tfsjson_short_string(p, &len))) {
+        while (!TFSJSON_LIKELY(tfsjson_short_name(p, &len))) {
             p += 16;
             if (priv->buf + priv->len - p < 20) {
                 return tfsjson_next_generic(priv, n);

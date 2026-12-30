@@ -414,7 +414,16 @@ static TFSJSON_INLINE int tfsjson_short_number(const char* p, size_t* len, unsig
         unsigned decimals; /* With the separator */
         x = x >> (8 * *len) >> 8;
         if (!x) {
-            return 0;
+            memcpy(&x, p + 8, 8);
+            x ^= TFSJSON_ALL('0');
+            x = (x | (x + TFSJSON_ALL(6))) & TFSJSON_ALL(0xF0);
+            if (!x) {
+                return 0;
+            }
+            decimals = 8 - (unsigned)*len + (unsigned)(tfsjson_first_bit(x) >> 3);
+            *len += decimals;
+            *flags += decimals * TFSJSON_LAYOUT_ONE;
+            return 1;
         }
         /* 1 or 2 decimals are usual, there is no wait for the count if it is predicted */
         if (!(x & 0xFF) && (x & 0xFF00)) {
@@ -1013,39 +1022,23 @@ static TFSJSON_INLINE int tfsjson_short_string(const char* p, size_t* len) {
 #endif
 #define TFSJSON_KEEP(x) __asm__("" : "+r"(x)) /* The compiler must keep the jump */
 static TFSJSON_INLINE int tfsjson_short_name(const char* p, size_t* len) {
-#ifdef TFSJSON_BLOCK_16
     tfsjson_block x;
     tfsjson_mask found;
-    size_t i = 0;
     TFSJSON_LOAD(x, p);
     found = TFSJSON_FIND_2(x, '"', '\\');
-    if (!TFSJSON_LIKELY(found)) {
-        return 0;
+    if (found & 1) *len = 0;
+    else if (found & 0x10) *len = 1;
+    else if (found & 0x100) *len = 2;
+    else if (found & 0x1000) *len = 3;
+    else if (found & 0x10000) *len = 4;
+    else if (found & 0x100000) *len = 5;
+    else if (found & 0x1000000) *len = 6;
+    else if (found & 0x10000000) *len = 7;
+    else {
+        *len = TFSJSON_FIRST(found);
+        return found != 0;
     }
-    if (!(found & (TFSJSON_BIT(8) - 1))) {
-        TFSJSON_KEEP(i);
-        i = 8;
-        found /= TFSJSON_BIT(8);
-    }
-    if (!(found & (TFSJSON_BIT(4) - 1))) {
-        TFSJSON_KEEP(i);
-        i += 4;
-        found /= TFSJSON_BIT(4);
-    }
-    if (!(found & (TFSJSON_BIT(2) - 1))) {
-        TFSJSON_KEEP(i);
-        i += 2;
-        found /= TFSJSON_BIT(2);
-    }
-    if (!(found & (TFSJSON_BIT(1) - 1))) {
-        TFSJSON_KEEP(i);
-        i++;
-    }
-    *len = i;
     return 1;
-#else
-    return tfsjson_short_string(p, len);
-#endif
 }
 
 /* First character which is not a whitespace from p, or a whitespace if it is not followed by at least "after" bytes

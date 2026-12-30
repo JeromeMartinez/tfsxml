@@ -2,7 +2,7 @@
 
 Tiny Fast Streamable XML parser
 
-- **Tiny**: 1 C file and 1 header, C89, no allocation, no dependency
+- **Tiny**: 1 C file and 1 header (with a [C++ interface](#c) too), C89, no allocation, no dependency
   (`memchr()` from the C library is used for speed, `TFSXML_NO_LIBC` removes it, `TFSXML_NO_WORD`
   removes the search by blocks of 8 to 64 bytes, `TFSXML_NO_SSE2` removes only SSE2 and AVX2,
   `TFSXML_NO_NEON` removes only NEON, `TFSXML_NO_AVX2` removes only AVX2, which is used for long content if the processor has it)
@@ -88,11 +88,11 @@ See [HowToUse_Stream.c](Source/Example/HowToUse_Stream.c) for a complete example
 
 ## C++
 
-`tfsxml.hpp` and `tfsjson.hpp` (C++11, header only, optional) provide the same
-parsers as loops, without tree in memory. What is not read is skipped:
+With C++11 or later, `tfsxml.h` and `tfsjson.h` also provide the parsers as
+loops, without tree in memory. What is not read is skipped:
 
 ```cpp
-#include "tfsxml/tfsxml.hpp"
+#include "tfsxml/tfsxml.h"
 
 tfsxml::document doc(buf, len);
 for (auto library : doc) {
@@ -421,7 +421,7 @@ XML:
 
 | Library | Pros | Cons |
 |---|---|---|
-| **tfsxml** | No allocation, the content can be provided in several chunks: it does not need to be whole in memory<br>Fastest with all the tested contents (1.00 to 1.17 GB/s with mixed content), for reading everything or only a part<br>Smallest (17 KB), C89, 1 file and 1 header<br>What is before an error is provided | Few errors are reported<br>Content is read only once and in order, no tree (except with the tinyxml2 layer)<br>No custom entities, no writing |
+| **tfsxml** | No allocation, the content can be provided in several chunks: it does not need to be whole in memory<br>Fastest with all the tested contents (1.00 to 1.17 GB/s with mixed content), for reading everything or only a part<br>Smallest (17 KB), C89 with a C++11 interface, 1 file and 1 header<br>What is before an error is provided | Few errors are reported<br>Content is read only once and in order, no tree (except with the tinyxml2 layer)<br>No custom entities, no writing |
 | [pugixml](https://github.com/zeux/pugixml) | Fast (0.33 to 0.62 GB/s with mixed content)<br>Tree which can be modified, XPath, writing<br>UTF-16 and UTF-32 | Whole content in memory, plus 1.1 to 4.8 times its size<br>Some errors are not reported (attribute twice, 2 roots) |
 | [tinyxml2](https://github.com/leethomason/tinyxml2) | Simple interface, tree which can be modified, writing<br>1 file and 1 header | Slow (0.11 to 0.16 GB/s with mixed content)<br>Whole content in memory, plus 1.3 to 8.5 times its size<br>Text after a CDATA section must be read separately |
 | [expat](https://github.com/libexpat/libexpat) | Reports all the tested errors<br>Low memory, content in several chunks<br>Custom entities, several encodings | Slow (0.08 to 0.14 GB/s with mixed content)<br>Callbacks: the caller must keep the context<br>Big (158 KB) |
@@ -431,7 +431,7 @@ JSON:
 
 | Library | Pros | Cons |
 |---|---|---|
-| **tfsjson** | No allocation, the content can be provided in several chunks: it does not need to be whole in memory<br>Fastest with most of the tested contents (1.31 to 1.52 GB/s with mixed content), and by far when only a part of the content is needed<br>Small (20 KB), C89, 1 file and 1 header<br>What is before an error is provided | Slower than simdjson with a mixed content of 1 KB if the processor has AVX-512 (simdjson is 5% faster), same speed as simdjson and yyjson with small objects<br>Slower than yyjson (in place) with mixed content up to 100 KB on some recent ARM64 processors (Neoverse-V3, yyjson is 3 to 8% faster), and than RapidJSON (events, in place) with long texts and WebAssembly (6%)<br>Few errors are reported<br>Content is read only once and in order, no tree<br>No writing |
+| **tfsjson** | No allocation, the content can be provided in several chunks: it does not need to be whole in memory<br>Fastest with most of the tested contents (1.31 to 1.52 GB/s with mixed content), and by far when only a part of the content is needed<br>Small (20 KB), C89 with a C++11 interface, 1 file and 1 header<br>What is before an error is provided | Slower than simdjson with a mixed content of 1 KB if the processor has AVX-512 (simdjson is 5% faster), same speed as simdjson and yyjson with small objects<br>Slower than yyjson (in place) with mixed content up to 100 KB on some recent ARM64 processors (Neoverse-V3, yyjson is 3 to 8% faster), and than RapidJSON (events, in place) with long texts and WebAssembly (6%)<br>Few errors are reported<br>Content is read only once and in order, no tree<br>No writing |
 | [simdjson](https://github.com/simdjson/simdjson) | Fast (1.09 to 1.53 GB/s with mixed content), fastest with a content of 1 KB if the processor has AVX-512, among the fastest with small objects<br>Reports errors, in the part which is read | Biggest (544 KB), C++ only<br>Whole content in memory, plus 5.7 times its size, and it must be followed by 64 bytes |
 | [yyjson](https://github.com/ibireme/yyjson) | Fast (0.58 to 1.36 GB/s with mixed content, 0.70 to 1.41 GB/s if it is decoded in place), without SIMD code, among the fastest with small objects, fastest with mixed content up to 100 KB on some recent ARM64 processors<br>C89, 1 file and 1 header<br>Reports errors, tree, writing | Big (105 KB)<br>Whole content in memory, plus 3.7 times its size (2.7 times if it is decoded in place) |
 | [RapidJSON](https://github.com/Tencent/rapidjson) | Tree (DOM, 0.42 to 0.66 GB/s with mixed content) or events (SAX, 0.65 to 0.81 GB/s), faster if it is decoded in place (0.62 to 1.11 and 0.88 to 1.32 GB/s)<br>Among the fastest with long texts if they are decoded in place, fastest with them and WebAssembly<br>Events are without allocation of the content<br>Reports errors, writing | C++ only<br>Whole content in memory, plus 1.0 to 3.4 times its size with a tree<br>Crashes with a very deep content, except with an option<br>No release since 2016 |

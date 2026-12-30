@@ -216,8 +216,8 @@
     <ClCompile Include="..\..\..\Source\RegressionTest\RegressionTest_Cpp.cpp" />
   </ItemGroup>
   <ItemGroup>
-    <ClInclude Include="..\..\..\Source\tfsjson\tfsjson.hpp" />
-    <ClInclude Include="..\..\..\Source\tfsxml\tfsxml.hpp" />
+    <ClInclude Include="..\..\..\Source\tfsjson\tfsjson.h" />
+    <ClInclude Include="..\..\..\Source\tfsxml\tfsxml.h" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\Library\tfsxml.vcxproj">

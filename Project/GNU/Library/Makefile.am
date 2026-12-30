@@ -12,13 +12,11 @@ libtfsjson_la_LDFLAGS    = -no-undefined -version-info 0:0:0
 
 tfsxmlincludedir = $(includedir)/tfsxml
 tfsxmlinclude_HEADERS = \
- ../../../Source/tfsxml/tfsxml.h \
- ../../../Source/tfsxml/tfsxml.hpp
+ ../../../Source/tfsxml/tfsxml.h
 
 tfsjsonincludedir = $(includedir)/tfsjson
 tfsjsoninclude_HEADERS = \
- ../../../Source/tfsjson/tfsjson.h \
- ../../../Source/tfsjson/tfsjson.hpp
+ ../../../Source/tfsjson/tfsjson.h
 
 pkgconfigdir = $(libdir)/pkgconfig
 pkgconfig_DATA = libtfsxml.pc libtfsjson.pc

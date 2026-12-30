@@ -92,7 +92,6 @@ endif()
 
 set(tfsxml_HDRS
   ${tfsxml_SOURCES_PATH}/tfsxml/tfsxml.h
-  ${tfsxml_SOURCES_PATH}/tfsxml/tfsxml.hpp
   )
 
 set(tfsxml_SRCS
@@ -124,7 +123,6 @@ install(TARGETS tfsxml EXPORT tfsxml-export
 
 set(tfsjson_HDRS
   ${tfsxml_SOURCES_PATH}/tfsjson/tfsjson.h
-  ${tfsxml_SOURCES_PATH}/tfsjson/tfsjson.hpp
   )
 add_library(tfsjson ${tfsxml_SOURCES_PATH}/tfsjson/tfsjson.c ${tfsjson_HDRS})
 target_compile_options(tfsjson PRIVATE ${tfsxml_WARNINGS})

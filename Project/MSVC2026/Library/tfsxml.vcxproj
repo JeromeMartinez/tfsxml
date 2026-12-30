@@ -190,7 +190,6 @@
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="..\..\..\Source\tfsxml\tfsxml.h" />
-    <ClInclude Include="..\..\..\Source\tfsxml\tfsxml.hpp" />
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
   <ImportGroup Label="ExtensionTargets">

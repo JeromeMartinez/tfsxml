@@ -19,8 +19,5 @@
     <ClInclude Include="..\..\..\Source\tfsxml\tfsxml.h">
       <Filter>Header Files</Filter>
     </ClInclude>
-    <ClInclude Include="..\..\..\Source\tfsxml\tfsxml.hpp">
-      <Filter>Header Files</Filter>
-    </ClInclude>
   </ItemGroup>
 </Project>

@@ -16,10 +16,10 @@
     </ClCompile>
   </ItemGroup>
   <ItemGroup>
-    <ClInclude Include="..\..\..\Source\tfsjson\tfsjson.hpp">
+    <ClInclude Include="..\..\..\Source\tfsjson\tfsjson.h">
       <Filter>Header Files</Filter>
     </ClInclude>
-    <ClInclude Include="..\..\..\Source\tfsxml\tfsxml.hpp">
+    <ClInclude Include="..\..\..\Source\tfsxml\tfsxml.h">
       <Filter>Header Files</Filter>
     </ClInclude>
   </ItemGroup>

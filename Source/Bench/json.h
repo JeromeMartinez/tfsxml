@@ -207,7 +207,7 @@ namespace lib0
 #endif
 
 #if WITH(1)
-#include "tfsjson/tfsjson.hpp"
+#include "tfsjson/tfsjson.h"
 namespace lib1
 {
     static std::string Decoded; /* Memory is kept between the calls, as with C */

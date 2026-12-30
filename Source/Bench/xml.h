@@ -192,7 +192,7 @@ namespace lib0
 #endif
 
 #if WITH(1)
-#include "tfsxml/tfsxml.hpp"
+#include "tfsxml/tfsxml.h"
 namespace lib1
 {
     /* The interface provides either the value or the sub-elements, so the names of the elements with sub-elements must be known */

@@ -19,8 +19,5 @@
     <ClInclude Include="..\..\..\Source\tfsjson\tfsjson.h">
       <Filter>Header Files</Filter>
     </ClInclude>
-    <ClInclude Include="..\..\..\Source\tfsjson\tfsjson.hpp">
-      <Filter>Header Files</Filter>
-    </ClInclude>
   </ItemGroup>
 </Project>

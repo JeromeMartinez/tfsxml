@@ -312,6 +312,7 @@ static unsigned tfsjson_type_from_char(char c) {
 static TFSJSON_COLD int tfsjson_suspend(tfsjson_parser* priv, unsigned kind, const char* p, unsigned len, unsigned flags) {
     priv->flags = (priv->flags & ~TFSJSON_RESUME_MASK) | kind * TFSJSON_RESUME_ONE | flags * TFSJSON_RESUME_ENCODED;
     priv->known = (uint64_t)len << 32 | (unsigned)(p - priv->buf);
+    priv->known_len = 0;
     return 1;
 }
 
@@ -399,7 +400,7 @@ static TFSJSON_INLINE tfsjson_mask tfsjson_find_not_digit(const char* p) {
 #endif
 }
 #endif
-#ifdef TFSJSON_WORD
+#ifdef TFSJSON_NEON
 /* A byte is 0 if it is a digit, in the 8 bytes at p. Bytes after the first one which is not a digit may be wrong */
 static TFSJSON_INLINE uint64_t tfsjson_find_not_digit_8(const char* p) {
     uint64_t x;
@@ -718,19 +719,11 @@ static int tfsjson_skip_content(tfsjson_parser* priv) {
     return result;
 }
 
-/* The quotes after the current position are no longer known */
-#ifdef TFSJSON_AVX2
-    #define tfsjson_forget(priv) ((priv)->known = 0)
-#else
-    #define tfsjson_forget(priv)
-#endif
-
 /* The current level is finished */
 static void tfsjson_leave_level(tfsjson_parser* priv) {
     const unsigned types = priv->types >> 1;
     priv->flags = TFSJSON_FLAG_NEED_COMMA;
     priv->depth -= TFSJSON_DEPTH_ONE;
-    tfsjson_forget(priv);
     if (TFSJSON_LIKELY(types > 1)) {
         priv->types = types;
         return;
@@ -770,7 +763,6 @@ static int tfsjson_skip_value(tfsjson_parser* priv) {
     if (result) {
         return result;
     }
-    tfsjson_forget(priv);
     priv->flags = (priv->flags & TFSJSON_FLAG_NO_TYPE) | TFSJSON_FLAG_NEED_COMMA;
     if (priv->depth < TFSJSON_DEPTH_ONE) {
         priv->flags |= TFSJSON_FLAG_NO_TYPE;
@@ -839,6 +831,7 @@ int tfsjson_init(tfsjson_parser* priv, const void* buf, unsigned len, unsigned v
     priv->depth = 0;
     priv->types = 1;
     priv->known = 0;
+    priv->known_len = 0;
 #ifdef TFSJSON_AVX2
     tfsjson_detect();
 #endif
@@ -872,6 +865,7 @@ int tfsjson_feed(tfsjson_parser* priv, const void* buf, unsigned len) {
     }
     priv->buf = (const char*)buf;
     priv->len = len;
+    priv->known_len = 0;
     priv->depth &= ~TFSJSON_FINISHED;
     return 0;
 }
@@ -1115,10 +1109,11 @@ TFSJSON_AVX2 static int tfsjson_next_avx2(tfsjson_parser* priv, tfsjson_string* 
     unsigned short end;
     unsigned type;
     if (*p == '"') { /* No whitespace: the quotes after the previous value are maybe enough */
-        quotes = priv->known >> 1;
+        const unsigned shift = priv->known_len - priv->len + (unsigned)(p - priv->buf);
+        quotes = priv->known >> (shift & 63);
         stop = quotes & (quotes - 1);
         n->buf = p + 1;
-        if (_blsr_u64(_blsr_u64(stop))) {
+        if (shift < 64 && _blsr_u64(_blsr_u64(stop))) {
             goto end_of_name;
         }
     }
@@ -1153,6 +1148,7 @@ end_of_name:
             tfsjson_move(priv, p);
             priv->flags = TFSJSON_FLAG_IS_PENDING;
             priv->known = quotes;
+            priv->known_len = priv->len;
             return 0;
         }
     }
@@ -1346,7 +1342,6 @@ static TFSJSON_GENERIC int tfsjson_value_generic(tfsjson_parser* priv, tfsjson_s
     }
 
     v->flags = flags | type << TFSJSON_TYPE_OFFSET;
-    tfsjson_forget(priv);
     tfsjson_move(priv, p);
     priv->flags = (priv->flags & TFSJSON_FLAG_NO_TYPE) | TFSJSON_FLAG_NEED_COMMA;
     return 0;
@@ -1371,7 +1366,6 @@ TFSJSON_AVX2 static int tfsjson_value_avx2(tfsjson_parser* priv, tfsjson_string*
             v->len = (unsigned)(p - priv->buf) - 1;
             v->flags = (unsigned)TFSJSON_STRING << TFSJSON_TYPE_OFFSET | (all ? TFSJSON_FLAG_MUST_BE_DECODED : 0);
             tfsjson_move(priv, p + 1);
-            tfsjson_forget(priv);
             priv->flags = TFSJSON_FLAG_NEED_COMMA;
             return 0;
         }
@@ -1429,9 +1423,6 @@ int tfsjson_value(tfsjson_parser* priv, tfsjson_string* v) {
                 v->flags = (unsigned)TFSJSON_STRING << TFSJSON_TYPE_OFFSET;
                 priv->buf = p + len + 2;
                 priv->len -= (unsigned)len + 2;
-#ifdef TFSJSON_AVX2
-                priv->known = quotes >> len >> 2;
-#endif
                 priv->flags = TFSJSON_FLAG_NEED_COMMA;
                 return 0;
             }
@@ -1450,10 +1441,12 @@ int tfsjson_value(tfsjson_parser* priv, tfsjson_string* v) {
 #ifdef TFSJSON_BLOCK_16
             unsigned next;
             flags = (unsigned)TFSJSON_NUMBER << TFSJSON_TYPE_OFFSET | TFSJSON_LAYOUT_ONE;
+#ifdef TFSJSON_NEON
             if (TFSJSON_LIKELY(tfsjson_short_number(p + 1, &len, &flags))) {
                 next = (unsigned char)p[len + 1];
             }
             else
+#endif
             {
                 tfsjson_mask others = tfsjson_find_not_digit(p + 1);
                 if (!TFSJSON_LIKELY(others)) {
@@ -1509,9 +1502,6 @@ int tfsjson_value(tfsjson_parser* priv, tfsjson_string* v) {
         v->flags = flags;
         priv->buf = p + len + 1;
         priv->len -= (unsigned)len + 1;
-#ifdef TFSJSON_AVX2
-        priv->known = priv->known >> len >> 1;
-#endif
         priv->flags = TFSJSON_FLAG_NEED_COMMA;
         return 0;
     }
@@ -1534,7 +1524,6 @@ int tfsjson_enter(tfsjson_parser* priv) {
     priv->types = (types & TFSJSON_TYPES_LAST) | ((types * 2 + ('{' >> 5) - (c >> 5)) & (TFSJSON_TYPES_LAST * 2 - 1));
     priv->flags = 0;
     priv->depth += TFSJSON_DEPTH_ONE;
-    tfsjson_forget(priv);
     tfsjson_next_char(priv);
     return 0;
 }

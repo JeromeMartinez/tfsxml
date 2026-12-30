@@ -73,7 +73,6 @@ typedef struct tfsjson_parser {
     unsigned    depth;
     unsigned    types;
     uint64_t    known;
-    unsigned    known_len;
 } tfsjson_parser;
 
 /** Part of the content (name, value), it points to the buffer of the caller

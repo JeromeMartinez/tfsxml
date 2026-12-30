@@ -124,8 +124,8 @@ enum tfsxml_state {
 #endif
 
 /* Words of 8 bytes: several characters are searched in 8 bytes at once, without branch on each byte
- * Used only if it is fast: 64-bit little endian processors, and a compiler known for replacing memcpy() by a single load */
-#if !defined(TFSXML_NO_WORD) && !defined(TFSXML_NO_LIBC) && ((defined(__GNUC__) && defined(__LP64__) && defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__) \
+ * Used only if it is fast: 64-bit little endian processors or WebAssembly, and a compiler known for replacing memcpy() by a single load */
+#if !defined(TFSXML_NO_WORD) && !defined(TFSXML_NO_LIBC) && ((defined(__GNUC__) && (defined(__LP64__) || defined(__wasm__)) && defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__) \
     || (defined(__GNUC__) && defined(_WIN64)) || (defined(_MSC_VER) && (defined(_M_X64) || defined(_M_ARM64))))
     #define TFSXML_WORD
     #if defined(__GNUC__)
@@ -145,10 +145,20 @@ enum tfsxml_state {
     #define TFSXML_LESS(x, c)  (((x) - TFSXML_ALL(c)) & ~(x) & TFSXML_ALL(0x80))
 #endif
 
-/* Blocks: 16 bytes with SSE2 or NEON, available with all the x86-64 or ARM64 processors, else words of 8 bytes
+/* Blocks: 16 bytes with SSE2 or NEON, available with all the x86-64 or ARM64 processors, or with WebAssembly SIMD, else words of 8 bytes
  * A mask is not 0 if a byte is found, TFSXML_FIRST() is the position of the first one, TFSXML_BEFORE() is the mask of the bytes before it (the mask
  * of another character can not have the bits of the found bytes) */
-#if defined(TFSXML_WORD) && !defined(TFSXML_NO_SSE2) && (defined(__SSE2__) || (defined(_M_X64) && !defined(_M_ARM64EC)))
+#if defined(TFSXML_WORD) && defined(__wasm_simd128__)
+    #define TFSXML_SIMD128
+    #include <wasm_simd128.h>
+    typedef v128_t tfsxml_block;
+    typedef unsigned tfsxml_mask;
+    #define TFSXML_LOAD(x, p)        ((x) = wasm_v128_load(p))
+    #define TFSXML_FIND(x, c)        ((unsigned)wasm_i8x16_bitmask(wasm_i8x16_eq(x, wasm_i8x16_splat(c))))
+    #define TFSXML_FIND_CONTROL(x)   ((unsigned)wasm_i8x16_bitmask(wasm_i8x16_eq(wasm_u8x16_min(x, wasm_i8x16_splat(' ')), x))) /* Or a space */
+    #define TFSXML_FIRST(mask)       tfsxml_first_bit(mask)
+    #define TFSXML_BEFORE(mask)      ((mask) - 1)
+#elif defined(TFSXML_WORD) && !defined(TFSXML_NO_SSE2) && (defined(__SSE2__) || (defined(_M_X64) && !defined(_M_ARM64EC)))
     #define TFSXML_SSE2
     #include <emmintrin.h>
     typedef __m128i tfsxml_block;
@@ -176,7 +186,7 @@ enum tfsxml_state {
     #define TFSXML_FIRST(mask)       (tfsxml_first_bit(mask) >> 3)
     #define TFSXML_BEFORE(mask)      ((mask) ^ ((mask) - 1)) /* Only the first bit is sure */
 #endif
-#if defined(TFSXML_SSE2) || defined(TFSXML_NEON)
+#if defined(TFSXML_SSE2) || defined(TFSXML_NEON) || defined(TFSXML_SIMD128)
     #define TFSXML_BLOCK_16
 #endif
 #ifdef TFSXML_WORD

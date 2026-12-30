@@ -233,6 +233,12 @@ make check
 Visual Studio: `Project/MSVC2026/tfsxml.slnx` (Visual Studio 2026) or
 `Project/MSVC2022/tfsxml.sln` (Visual Studio 2022)
 
+WebAssembly with Emscripten, `-msimd128` permits the use of the SIMD instructions:
+```sh
+emcmake cmake -S Project/CMake -B Build -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_FLAGS=-msimd128 -DCMAKE_CXX_FLAGS=-msimd128
+cmake --build Build
+```
+
 The library can also be used by adding `Source/tfsxml/tfsxml.c` and
 `Source/tfsxml/tfsxml.h` (or the same files of `Source/tfsjson`) to a project.
 

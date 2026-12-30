@@ -119,8 +119,8 @@ static void tfsjson_move(tfsjson_parser* priv, const char* p) {
 #endif
 
 /* Words of 8 bytes: several characters are searched in 8 bytes at once, without branch on each byte
- * Used only if it is fast: 64-bit little endian processors, and a compiler known for replacing memcpy() by a single load */
-#if !defined(TFSJSON_NO_WORD) && !defined(TFSJSON_NO_LIBC) && ((defined(__GNUC__) && defined(__LP64__) && defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__) \
+ * Used only if it is fast: 64-bit little endian processors or WebAssembly, and a compiler known for replacing memcpy() by a single load */
+#if !defined(TFSJSON_NO_WORD) && !defined(TFSJSON_NO_LIBC) && ((defined(__GNUC__) && (defined(__LP64__) || defined(__wasm__)) && defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__) \
     || (defined(__GNUC__) && defined(_WIN64)) || (defined(_MSC_VER) && (defined(_M_X64) || defined(_M_ARM64))))
     #define TFSJSON_WORD
     #if defined(__GNUC__)
@@ -139,9 +139,19 @@ static void tfsjson_move(tfsjson_parser* priv, const char* p) {
     #define TFSJSON_EQUAL(x, c) TFSJSON_ZERO((x) ^ TFSJSON_ALL(c))
 #endif
 
-/* Blocks: 16 bytes with SSE2 or NEON, available with all the x86-64 or ARM64 processors, else words of 8 bytes
+/* Blocks: 16 bytes with SSE2 or NEON, available with all the x86-64 or ARM64 processors, or with WebAssembly SIMD, else words of 8 bytes
  * A mask is not 0 if a byte is found, TFSJSON_FIRST() is the position of the first one */
-#if defined(TFSJSON_WORD) && !defined(TFSJSON_NO_SSE2) && (defined(__SSE2__) || (defined(_M_X64) && !defined(_M_ARM64EC)))
+#if defined(TFSJSON_WORD) && defined(__wasm_simd128__)
+    #define TFSJSON_SIMD128
+    #include <wasm_simd128.h>
+    typedef v128_t tfsjson_block;
+    typedef unsigned tfsjson_mask;
+    #define TFSJSON_LOAD(x, p)        ((x) = wasm_v128_load(p))
+    #define TFSJSON_FIND(x, c)        ((unsigned)wasm_i8x16_bitmask(wasm_i8x16_eq(x, wasm_i8x16_splat(c))))
+    #define TFSJSON_FIND_2(x, a, b)   ((unsigned)wasm_i8x16_bitmask(wasm_v128_or(wasm_i8x16_eq(x, wasm_i8x16_splat(a)), wasm_i8x16_eq(x, wasm_i8x16_splat(b)))))
+    #define TFSJSON_FOLD(x)           wasm_v128_or(x, wasm_i8x16_splat(0x20))
+    #define TFSJSON_FIRST(mask)       tfsjson_first_bit(mask)
+#elif defined(TFSJSON_WORD) && !defined(TFSJSON_NO_SSE2) && (defined(__SSE2__) || (defined(_M_X64) && !defined(_M_ARM64EC)))
     #define TFSJSON_SSE2
     #include <emmintrin.h>
     typedef __m128i tfsjson_block;
@@ -169,7 +179,7 @@ static void tfsjson_move(tfsjson_parser* priv, const char* p) {
     #define TFSJSON_FIND_2(x, a, b)   (TFSJSON_EQUAL(x, a) | TFSJSON_EQUAL(x, b))
     #define TFSJSON_FIRST(mask)       (tfsjson_first_bit(mask) >> 3)
 #endif
-#if defined(TFSJSON_SSE2) || defined(TFSJSON_NEON)
+#if defined(TFSJSON_SSE2) || defined(TFSJSON_NEON) || defined(TFSJSON_SIMD128)
     #define TFSJSON_BLOCK_16
 #endif
 #ifdef TFSJSON_WORD
@@ -342,6 +352,8 @@ static int tfsjson_string_end(const char** position, const char* end, unsigned* 
 static TFSJSON_INLINE tfsjson_mask tfsjson_find_not_digit(const char* p) {
 #ifdef TFSJSON_NEON
     return TFSJSON_MASK(vcgtq_u8(vsubq_u8(vld1q_u8((const unsigned char*)p), vdupq_n_u8('0')), vdupq_n_u8(9))) & TFSJSON_ALL(0x11);
+#elif defined(TFSJSON_SIMD128)
+    return (unsigned)wasm_i8x16_bitmask(wasm_i8x16_gt(wasm_i8x16_add(wasm_v128_load(p), wasm_i8x16_splat(128 - '0')), wasm_i8x16_splat(-128 + 9)));
 #else
     const __m128i x = _mm_add_epi8(_mm_loadu_si128((const __m128i*)(const void*)p), _mm_set1_epi8(128 - '0'));
     return (unsigned)_mm_movemask_epi8(_mm_cmpgt_epi8(x, _mm_set1_epi8(-128 + 9)));

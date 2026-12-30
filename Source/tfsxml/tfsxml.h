@@ -550,15 +550,22 @@ public:
         if (!is_encoded()) {
             return View(buf, len);
         }
-        decoded.resize(static_cast<std::size_t>(len) + 1);
-        decoded.resize(tfsxml_decode_buffer(&decoded[0], len + 1, this));
+        resize(decoded, static_cast<std::size_t>(len) + 1, 0);
+        resize(decoded, tfsxml_decode_buffer(&decoded[0], len + 1, this), 0);
         return View(decoded.data(), decoded.size());
     }
     template<typename View = string_view>
     View view(const std::string&&) const = delete; /* The decoded content would not be kept */
 
     /** Decoded content, as a copy */
-    std::string str() const { return buf ? tfsxml_decode(*this) : std::string(); }
+    std::string str() const {
+        if (!is_encoded()) {
+            return buf ? std::string(buf, len) : std::string();
+        }
+        std::string decoded;
+        view(decoded);
+        return decoded;
+    }
 
     /** Content as is, without decoding */
     template<typename View = string_view>
@@ -577,6 +584,12 @@ public:
 
 private:
     bool is_same(const char* s, std::size_t size) const { return buf && len == size && (!size || !std::memcmp(buf, s, size)); }
+
+    /* Same as resize(), without filling the new characters with zeros if the standard library has a function for that (libc++) */
+    template<typename T>
+    static auto resize(T& s, std::size_t size, int) -> decltype(s.__resize_default_init(size)) { s.__resize_default_init(size); }
+    template<typename T>
+    static void resize(T& s, std::size_t size, long) { s.resize(size); }
 
     enum { is_bool, is_signed, is_unsigned, is_float };
     template<typename T>

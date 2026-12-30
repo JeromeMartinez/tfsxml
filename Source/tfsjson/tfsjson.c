@@ -1538,8 +1538,17 @@ static unsigned tfsjson_decode_direct(char* out, const char* p, unsigned len) {
 #endif
     while (p < end) {
         unsigned escape_len;
+        tfsjson_block x, y;
+        for (; end - p >= 2 * TFSJSON_BLOCK_SIZE; p += 2 * TFSJSON_BLOCK_SIZE, out += 2 * TFSJSON_BLOCK_SIZE) {
+            TFSJSON_LOAD(x, p);
+            TFSJSON_LOAD(y, p + TFSJSON_BLOCK_SIZE);
+            memcpy(out, &x, sizeof(x));
+            memcpy(out + TFSJSON_BLOCK_SIZE, &y, sizeof(y));
+            if (TFSJSON_FIND(x, '\\') | TFSJSON_FIND(y, '\\')) {
+                break;
+            }
+        }
         while (end - p >= TFSJSON_BLOCK_SIZE) {
-            tfsjson_block x;
             tfsjson_mask found;
             TFSJSON_LOAD(x, p);
             memcpy(out, &x, sizeof(x));

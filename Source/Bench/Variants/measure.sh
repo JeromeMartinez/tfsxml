@@ -3,7 +3,7 @@
 cd "$(dirname "$0")"; CC=$1; f=$2; [ $CC = gcc ] && CX=g++ || CX=clang++; LAY=${LAY:-6}; B=..; T=$(mktemp -d)
 shuffle() { awk -v seed=$1 'BEGIN{srand(seed)} /^\t\.type\t.*[@%]function/{n=int(rand()*4); if(n) printf "\t.p2align 4\n\t.skip %d\n", 16*n} {print}' $2 > $3; }
 U=$(echo tfs$f | tr a-z A-Z)
-V=("before:q3v:" "decode2:s2:" "both2:s3:" "words2:s2:-D${U}_NO_NEON")
+V=("before:q3v:" "decode2:s2:" "both2:s7:" "both2b:s8:")
 for v in "${V[@]}"; do IFS=: read n d o <<< "$v"; $CC -O2 $o -I$d -S $d/tfs$f/tfs$f.c -o $T/$n.l.s && $CX -std=c++17 -O2 $o -DLIBRARY=0 -DFORMAT="\"$f.h\"" -I$d -I$B -S loop.cpp -o $T/$n.p.s || exit 1
  for i in $(seq $LAY); do shuffle $((i*7+1)) $T/$n.l.s $T/$n.l.$i.s; shuffle $((i*13+5)) $T/$n.p.s $T/$n.p.$i.s; $CX $T/$n.l.$i.s $T/$n.p.$i.s -o $T/$n.$i || exit 1; done; done
 printf '%-10s' "$CC $f"; for v in "${V[@]}"; do printf ' %10s' ${v%%:*}; done; echo

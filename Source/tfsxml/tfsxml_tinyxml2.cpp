@@ -100,6 +100,24 @@ static bool tfsxml_is_name(const char* p, size_t len)
     return true;
 }
 
+/* Return true if there is a CR in [p, end) */
+static bool tfsxml_has_cr(const char* p, const char* end)
+{
+    const unsigned long long ones = ~0ULL / 0xFF;
+    unsigned long long found = 0;
+    for (; end - p >= 8; p += 8) {
+        unsigned long long x;
+        memcpy(&x, p, 8);
+        x ^= ones * '\r';
+        found |= (x - ones) & ~x;
+    }
+    found &= ones * 0x80;
+    for (; p < end; p++) {
+        found |= *p == '\r';
+    }
+    return found != 0;
+}
+
 /* Raw name compared to a string ended by NUL */
 static bool tfsxml_name_is(const char* p, const char* end, const char* name)
 {
@@ -533,7 +551,8 @@ bool TfsxmlParser::Tail(char* p)
 bool TfsxmlParser::SplitText(char* p, char* e, unsigned flags)
 {
     for (;;) {
-        char* lt = (char*)memchr(p, '<', (size_t)(e - p));
+        /* tfsxml indicates if there may be a CDATA section */
+        char* lt = flags >> TFSXML_PARSED_SHIFT & TFSXML_ENCODED ? (char*)memchr(p, '<', (size_t)(e - p)) : 0;
         char* textEnd = lt ? lt : e;
         char* q = p;
         while (q < textEnd && XMLUtil::IsWhiteSpace(*q)) {
@@ -1547,13 +1566,26 @@ void XMLDocument::FreeAll()
 /* Copy of raw content, decoded as tinyxml2 does */
 const char* XMLDocument::Decode(const char* start, const char* end, unsigned flags) const
 {
+    if (!(flags & TFSXML_COLLAPSE) && *end != '\n'
+        && (!(flags & TFSXML_ENTITIES) || ((flags & TFSXML_PARSED) && !(flags >> TFSXML_PARSED_SHIFT & TFSXML_ENCODED)))
+        && (!(flags & TFSXML_NEWLINES) || !tfsxml_has_cr(start, end))) {
+        /* Nothing to decode: used directly in _charBuffer, which is a copy of the content provided by the caller
+         * The byte after a value is a delimiter no longer used after the parsing, except LF which is used by LineNum() */
+        *(char*)end = '\0';
+        return start;
+    }
+    return DecodeCopy(start, end, flags);
+}
+
+const char* XMLDocument::DecodeCopy(const char* start, const char* end, unsigned flags) const
+{
     bool hasCR = false;
     if ((flags & TFSXML_ENTITIES) && (flags & TFSXML_PARSED) && tfsxml_is_standard(start, end, hasCR)) {
         char* s;
         tfsxml_string v;
         if (hasCR) {
             /* Line endings first, "&#13;" is not a line ending */
-            s = (char*)Decode(start, end, flags & TFSXML_NEWLINES);
+            s = (char*)DecodeCopy(start, end, flags & TFSXML_NEWLINES);
             v.buf = s;
             v.len = (unsigned)strlen(s);
         }

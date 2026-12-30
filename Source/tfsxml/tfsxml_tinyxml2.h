@@ -499,6 +499,7 @@ private:
     void* Alloc(size_t size) const;
     void FreeAll();
     const char* Decode(const char* start, const char* end, unsigned flags) const;
+    const char* DecodeCopy(const char* start, const char* end, unsigned flags) const;
     int LineNum(const char* pos) const;
 
     bool                        _writeBOM;

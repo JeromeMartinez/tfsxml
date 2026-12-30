@@ -7,9 +7,13 @@
 set -e
 Directory="$1"; Count="$2"; shift 2
 
+# With ARM64, the linker may add 4 KB for avoiding a bug of the Cortex-A53 processors, depending on the position of the code
+Option=-mno-fix-cortex-a53-843419
+$CXX $Option -E -x c++ /dev/null > /dev/null 2>&1 || Option=
+
 build() { # index, options...
     Index=$1; shift
-    $CXX -std=c++17 $CXXFLAGS -ffunction-sections -fdata-sections -DLIBRARY="$Index" size.cpp "$@" -Wl,--gc-sections -o "$Directory/size$Index"
+    $CXX -std=c++17 $CXXFLAGS $Option -ffunction-sections -fdata-sections -DLIBRARY="$Index" size.cpp "$@" -Wl,--gc-sections -o "$Directory/size$Index"
     ${SIZE:-size} "$Directory/size$Index$SUFFIX" | awk 'NR == 2 { print $1 + $2 }'
 }
 Empty=$(build -1 "$@")

@@ -6,17 +6,17 @@ on:
 
 jobs:
 
-  # Speed of several versions of the C++ layer
-  Variants:
+  Speed:
     runs-on: ${{ matrix.os }}
     strategy:
       matrix:
-        os: [ubuntu-26.04-arm, ubuntu-26.04]
-        Copy: [1, 2, 3, 4]
+        os: [ubuntu-26.04, ubuntu-24.04]
+        Copy: [1, 2, 3, 4, 5, 6, 7]
       fail-fast: false
     steps:
       - uses: actions/checkout@v6
       - name: Speed
         run: |
-          echo "REF $(lscpu | grep -E 'Model name' | head -1)"
-          Source/Bench/Variants/measure.sh "h0 c h1 h2 h4" 4
+          export CF=-march=x86-64 TAG=x86-64
+          bash Source/Bench/Variants/measure.sh json "v0 M7 M7@na" "1000 100000 num small long" "twitter citm_catalog recipe_book twitter_c tab crlf quatre ligne geo" 3 "7 10 11"
+          bash Source/Bench/Variants/measure.sh xml "v0 N11" "1000 100000 num small long" "adm comps nvdcve rng docbook spec att4 svg3 dream nes96 recset wordnet" 2 "5"

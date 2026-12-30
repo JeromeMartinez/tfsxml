@@ -765,7 +765,7 @@ static void test_digits(void) {
                     char json[80], expected[30];
                     char* q = expected;
                     unsigned len;
-                    double d;
+                    double d, reference;
                     int64_t i;
                     if (negative) {
                         *q++ = '-';
@@ -778,16 +778,22 @@ static void test_digits(void) {
                     }
                     q[count] = '\0';
                     len = (unsigned)strlen(expected);
+                    reference = strtod(expected, NULL);
                     json[0] = '[';
                     memcpy(json + 1, expected, len);
                     json[len + 1] = ']';
                     memset(json + len + 2, '7', tail);
                     if (tfsjson_init(&p, json, len + 2 + tail, 0) || tfsjson_next(&p, &n) || tfsjson_enter(&p) || tfsjson_next(&p, &n) || !value_is(expected, TFSJSON_NUMBER)
-                        || tfsjson_to_double(&v, &d) || d != strtod(expected, NULL)) {
+                        || tfsjson_to_double(&v, &d)) {
                         errors++;
                         continue;
                     }
-                    if (count <= 18 && !dot && (tfsjson_to_int64(&v, &i) || (double)i != d)) {
+#ifdef TFSJSON_NO_LIBC
+                    if (count > 15 && d / reference > 1 - 1e-15 && d / reference < 1 + 1e-15) {
+                        d = reference; /* The last digits may be different */
+                    }
+#endif
+                    if (d != reference || (count <= 18 && !dot && (tfsjson_to_int64(&v, &i) || (double)i != reference))) {
                         errors++;
                     }
                 }

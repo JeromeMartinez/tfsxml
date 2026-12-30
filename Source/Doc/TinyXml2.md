@@ -108,8 +108,9 @@ accepts or decodes content differently than the XML specification:
 No difference with tinyxml2 is known.
 
 Other differences (no impact on the results):
-- the parsed content is copied (as tinyxml2 does) but not modified, decoded
-  values are written in a separate memory; nodes, attributes and decoded
+- the parsed content is copied (as tinyxml2 does), the one provided by the caller
+  is never modified; values having nothing to decode are used directly in this
+  copy, decoded values are written in a separate memory; nodes, attributes and decoded
   values are freed with the document
 - about 2 times faster than tinyxml2 for parsing, about 1.6 times for parsing
   and reading all names and values (ARM64, GCC 15 -O2, ADM-like, subtitle-like

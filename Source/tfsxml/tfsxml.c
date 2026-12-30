@@ -933,12 +933,117 @@ static TFSXML_NOINLINE void tfsxml_skip_item_start(const char** pp, const char* 
     tfsxml_skip_item(pp, end, state, level);
 }
 
+#ifdef TFSXML_SSE2
+/* Skip of the content by 64 bytes, without test of each character, only for the most usual markups: end tag, and start tag with attributes having
+ * a value between double quotes just after the equal sign. Stops before other markups, to be handled by the caller, or at the end of the last level
+ * FIND(c) is the place of c in the 64 bytes at p, bit i is for byte i */
+#define TFSXML_SKIP_BLOCKS(FIND) \
+    while (end - p >= 64) { \
+        uint64_t lower = FIND('<'); \
+        const uint64_t greater = FIND('>'), slash = FIND('/'), equal = FIND('='); \
+        unsigned done = 64; \
+        while (lower) { \
+            const unsigned begin = tfsxml_first_bit(lower); \
+            const uint64_t after = ~(uint64_t)1 << (begin & 63); \
+            uint64_t last = greater & after, tag; \
+            if (!last || (tag = after & (last ^ (last - 1)), begin >= 61 || p[begin + 1] == '!' || p[begin + 1] == '?')) { \
+                done = begin; \
+                break; \
+            } \
+            if (p[begin + 1] == '/') { \
+                *level -= 1; \
+            } \
+            else if (!(equal & tag)) { \
+                *level += !(slash & tag); \
+            } \
+            else { \
+                last = tfsxml_attributes_end(FIND('"'), FIND(' '), greater, slash, equal, begin); \
+                if (!last) { \
+                    done = begin; \
+                    break; \
+                } \
+                *level += !(slash & last >> 1); \
+            } \
+            done = tfsxml_first_bit(last) + 1; \
+            if (!*level) { \
+                return p + done; \
+            } \
+            if (done == 64) { \
+                break; \
+            } \
+            lower &= ~(uint64_t)0 << done; \
+            done = 64; \
+        } \
+        if (!done) { \
+            break; \
+        } \
+        p += done; \
+    } \
+    return p;
+
+/* Place of the end of a start tag having attributes, 0 if it is not in the 64 bytes or if it is not an usual tag */
+static TFSXML_INLINE uint64_t tfsxml_attributes_end(uint64_t quote, uint64_t space, uint64_t greater, uint64_t slash, uint64_t equal, unsigned begin) {
+    const uint64_t after = ~(uint64_t)1 << begin;
+    uint64_t outside, last, tag;
+
+    /* Bytes after an even count of quotes, quotes before the tag are not counted */
+    outside = quote & after;
+    outside ^= outside << 1;
+    outside ^= outside << 2;
+    outside ^= outside << 4;
+    outside ^= outside << 8;
+    outside ^= outside << 16;
+    outside ^= outside << 32;
+    outside = ~outside;
+
+    greater &= outside & after;
+    last = greater & (~greater + 1);
+    tag = after & (last | (last - 1));
+    equal &= outside & tag;
+    if (!last || !equal
+        || ((equal << 1 ^ (quote & ~outside)) & tag) /* A quote is only the start or the end of a value, and there is no other kind of value */
+        || (slash & outside & tag & ~(last >> 1)) /* Something after the slash */
+        || !(space & tag & ((equal & (~equal + 1)) - 1))) { /* No space after the name */
+        return 0;
+    }
+    return last;
+}
+
+static uint64_t tfsxml_find_in_64(const char* p, char c) {
+    uint64_t result = 0;
+    int i;
+    for (i = 48; i >= 0; i -= 16) {
+        tfsxml_block x;
+        TFSXML_LOAD(x, p + i);
+        result = result << 16 | TFSXML_FIND(x, c);
+    }
+    return result;
+}
+
+static const char* tfsxml_skip_blocks(const char* p, const char* end, unsigned* level) {
+    #define TFSXML_FIND_64(c) tfsxml_find_in_64(p, c)
+    TFSXML_SKIP_BLOCKS(TFSXML_FIND_64)
+    #undef TFSXML_FIND_64
+}
+
+#ifdef TFSXML_AVX2
+TFSXML_AVX2 static const char* tfsxml_skip_avx2(const char* p, const char* end, unsigned* level) {
+    #define TFSXML_FIND_64(c) ((uint64_t)TFSXML_FIND_32(TFSXML_LOAD_32(p + 32), _mm256_set1_epi8(c)) << 32 | TFSXML_FIND_32(TFSXML_LOAD_32(p), _mm256_set1_epi8(c)))
+    TFSXML_SKIP_BLOCKS(TFSXML_FIND_64)
+    #undef TFSXML_FIND_64
+}
+#endif
+#endif
+
 /* Skip content until the end of level count of elements
  * return 0 when done, 1 if more data is needed (count of levels and state are kept for resuming) */
 static int tfsxml_skip(tfsxml_parser* priv, unsigned level) {
     const char* p = priv->buf;
     const char* end = p + priv->len;
     int state = (int)((priv->flags & TFSXML_STATE_MAX) >> TFSXML_STATE);
+#ifdef TFSXML_SSE2
+    unsigned wait = 0;
+#endif
     if (state) {
         const int result = tfsxml_skip_item(&p, end, &state, &level);
         if (result || !level) {
@@ -951,8 +1056,31 @@ static int tfsxml_skip(tfsxml_parser* priv, unsigned level) {
         }
     }
     for (;;) {
-        const char* q = tfsxml_find(p, end, '<');
+        const char* q;
         int type;
+#ifdef TFSXML_SSE2
+        if (!wait) {
+            q = p;
+#ifdef TFSXML_AVX2
+            if (tfsxml_has_avx2()) {
+                p = tfsxml_skip_avx2(p, end, &level);
+            }
+            else
+#endif
+            p = tfsxml_skip_blocks(p, end, &level);
+            if (!level) {
+                tfsxml_move(priv, p);
+                tfsxml_set_state(priv, tfsxml_state_none, 0);
+                priv->flags &= ~TFSXML_LEAVING;
+                return 0;
+            }
+            wait = p == q ? 8 : 0; /* Not tried again immediately if it is not useful with this content */
+        }
+        else {
+            wait--;
+        }
+#endif
+        q = tfsxml_find(p, end, '<');
         if (!q) {
             p = end;
             break;

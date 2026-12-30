@@ -950,6 +950,58 @@ static void test_finish(void) {
         Long contents, their code depends on the processor
 ------------------------------------------------------------------------- **/
 
+/* Skip of elements: the content is skipped by blocks if the processor permits it, so each markup must be tested at each place of a block */
+static void test_skip(void) {
+    static const char* const items[] = {
+        "<b></b>", "<b/>", "<b />", "<b><c/></b >", "<b c=\"1\"></b>", "<b c=\"1\"/>", "<b c=\"1\" d=\"2\" />",
+        "<b c=\"/>\"></b>", "<b c=\"</a>\" d=\"<b>\"/>", "<b c='\"'></b>", "<b c='>' d=\"'\"/>", "<b c=\"'\"></b>", "<b c = \">\"></b>",
+        "<b c=1></b>", "<b c=/>", "<b c=\"1\"d=\"/>\"/>", "<b c></b>", "<b c d=\"=\"/>", "<b/ c=\">\"/>", "<b c=\"1\"/ >",
+        "<b=\"></b>", "<b\"c></b>", "<b\nc=\"</a>\"></b>", "<!--</a>\"-->", "<![CDATA[</a>]]>", "<?b </a> ?>", "<!b \">", "\" > / = '", "<b>\"</b>",
+        "<b c=\"1\">d=\"</b>", "<b c=1\"><b c=2\"/></b>", "<b=\"><b=\"/></b>", "<?b <c> ?>", "<!--<c>-->", "<![CDATA[<c>]]>"
+    };
+    static const char tail[] = "<b f=\"2\">text</b><b>text</b></a><z g=\"3\"/><y><b/><b/><b/><b/><b/><b/><b/><b/><b/><b/><b/><b/></y>";
+    static char xml[400];
+    unsigned kind, place, size, errors = 0;
+    for (kind = 0; kind < sizeof(items) / sizeof(items[0]); kind++) {
+        for (place = 0; place < 140; place++) {
+            const unsigned len = (unsigned)strlen(items[kind]);
+            char* q = xml;
+            memcpy(q, "<a>", 3);
+            q += 3;
+            if (place & 1) {
+                *q++ = ' ';
+            }
+            while ((unsigned)(q - xml) < 3 + place) { /* Always other markups before, else the blocks are not used in the same way */
+                const unsigned left = 3 + place - (unsigned)(q - xml);
+                memcpy(q, left >= 14 ? "<b e=\"1\"></b> " : "              ", left >= 14 ? 14 : left);
+                q += left >= 14 ? 14 : left;
+            }
+            memcpy(q, items[kind], len);
+            q += len;
+            memcpy(q, tail, sizeof(tail) - 1);
+            q += sizeof(tail) - 1;
+            for (size = 0; size < 2; size++) { /* Whole content, then byte by byte */
+                tfsxml_parser p;
+                tfsxml_string n;
+                unsigned avail = size ? 3 : (unsigned)(q - xml);
+                int result;
+                if (tfsxml_init(&p, xml, avail, 0) || tfsxml_next(&p, &n) || n.len != 1 || n.buf[0] != 'a') {
+                    errors++;
+                    continue;
+                }
+                while ((result = tfsxml_next(&p, &n)) == TFSXML_MORE && avail < (unsigned)(q - xml)) {
+                    avail++;
+                    tfsxml_feed(&p, p.buf, (unsigned)(xml + avail - p.buf));
+                }
+                if (result || n.len != 1 || n.buf[0] != 'z') {
+                    errors++;
+                }
+            }
+        }
+    }
+    CHECK(!errors);
+}
+
 static void test_long_contents(void) {
     static char xml[400], expected[400], decoded[400];
     static const char* const items[4] = { "", "&amp;", "<![CDATA[&]]>", "&" };
@@ -1019,5 +1071,6 @@ int test_api(void) {
     test_depth();
     test_finish();
     test_long_contents();
+    test_skip();
     return failures;
 }

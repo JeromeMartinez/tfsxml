@@ -6,19 +6,23 @@ on:
 
 jobs:
 
+  # Comparison with the other libraries
   Speed:
-    runs-on: ${{ matrix.os }}
+    runs-on: ubuntu-26.04-arm
     strategy:
       matrix:
-        os: [ubuntu-26.04, ubuntu-26.04-arm]
-        Copy: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14]
+        Format: [xml, json]
+        Copy: [1, 2, 3, 4]
       fail-fast: false
     steps:
       - uses: actions/checkout@v6
       - name: Speed
         run: |
-          [ "$(uname -m)" = x86_64 ] && export CF=-march=x86-64 TAG=x86-64
-          bash Source/Bench/Variants/measure.sh json "M7" "1000 100000 num small long" "twitter citm_catalog recipe_book twitter_c tab crlf quatre ligne geo" 1 "7 10 11"
-          bash Source/Bench/Variants/measure.sh xml "N11" "1000 100000 num small long" "adm comps nvdcve rng docbook spec att4 svg3 dream nes96 recset wordnet" 1 "5"
-          bash Source/Bench/Variants/learn.sh json "M7" "7 10 11" "1000 10000 100000 small num"
-          bash Source/Bench/Variants/learn.sh xml "N11" "3 4 5" "1000 10000 100000 small num"
+          lscpu | grep -E 'Model name'
+          free -g
+          gcc --version | head -1
+          cd Source/Bench
+          make bench-${{ matrix.Format }} > table.txt 2> errors.txt || true
+          tail -20 errors.txt
+          cat table.txt
+          cat build/${{ matrix.Format }}/huge.txt

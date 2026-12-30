@@ -1324,7 +1324,7 @@ int tfsxml_attr(tfsxml_parser* priv, tfsxml_string* n, tfsxml_string* v) {
                 p++;
             }
             q = tfsxml_short_attr(p);
-            if (TFSXML_LIKELY(q && *q == '=' && q != p)) {
+            if (TFSXML_LIKELY(q && *q == '=')) {
                 size_t len = 0;
                 unsigned flags = 0;
                 n->buf = p;

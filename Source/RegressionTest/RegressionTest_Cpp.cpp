@@ -22,11 +22,11 @@ SOFTWARE.
 
 */
 /*
- * Unit tests of the C++ layers (tfsxml.hpp and tfsjson.hpp)
+ * Unit tests of the C++ layers (C++11 part of tfsxml.h and tfsjson.h)
  */
 
-#include "tfsxml/tfsxml.hpp"
-#include "tfsjson/tfsjson.hpp"
+#include "tfsxml/tfsxml.h"
+#include "tfsjson/tfsjson.h"
 #include <algorithm>
 #include <cstdio>
 #include <string>

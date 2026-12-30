@@ -19,7 +19,7 @@ x tfsxml_enter: at most 1023 levels can be entered, -1 is returned for a deeper 
 + tfsxml: elements not read are skipped by blocks of 64 bytes, finding a value is 2 times faster
 + tinyxml2 compatibility layer: values and names having nothing to decode are no longer copied
 + TFSXML_OK, TFSXML_END, TFSXML_MORE: names of the returned values
-+ tfsxml.hpp, tfsjson.hpp: C++11 layers, loops on elements and attributes, values without copy (view(), std::string_view or
++ tfsxml.h, tfsjson.h: C++11 layers, loops on elements and attributes, values without copy (view(), std::string_view or
   its replacement before C++17)
 + TFSXML_ENCODED, TFSJSON_ENCODED: know if a content must be decoded
 x tfsxml_leave: works at any depth (the count of entered elements was unknown after 31 levels)

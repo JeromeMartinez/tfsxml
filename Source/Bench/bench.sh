@@ -1,7 +1,7 @@
 #!/bin/sh
 # Speed (GB per second) and memory of each library, as a table in Markdown format
 # Usage: bench.sh <directory of the programs> <count of libraries> <name of the content with values> <name of the content with small items> <file with the sizes of the code or empty> <options, objects and libraries...>
-#        HUGE=1 in the environment: also with 1 GB (12 GB of memory needed by some libraries, "-" if there is not enough memory)
+#        HUGE=1 in the environment: also with 1 GB (11 GB of memory needed by some libraries, "-" if there is not enough memory)
 #        RUN in the environment: command running the programs, e.g. node with WebAssembly
 set -e
 Directory="$1"; Count="$2"; Values="$3"; Small="$4"; Sizes="$5"; shift 5
@@ -81,7 +81,7 @@ awk -F '\t' -v count="$Count" -v values="$Values" -v small="$Small" -v sizes="$S
             split(memories[l], used, "\t")
             printf " %s | %s |", times(used[1] + 0), times(used[2] + 0)
             if (sizes != "")
-                printf " %.1f KB |", code[l] / 1000
+                printf " %.0f KB |", code[l] / 1000
             print ""
         }
         print ""

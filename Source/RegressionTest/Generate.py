@@ -8,7 +8,7 @@ Usage: Generate.py xml|malformed|json DIR [COUNT [SEED]]
            Python json module for all JSON files of the directories
 
 xml: well-formed XML, with all kinds of markup, references, whitespaces and line endings
-malformed: same with some random changes
+malformed: same with some random changes and invalid references
 json: valid JSON
 The expected result of XML documents is the one of tinyxml2 (RegressionTest_TinyXml2_Reference --reference DIR).
 """
@@ -26,6 +26,7 @@ class XmlGenerator:
     CDATA = ['', 'c', '<a>', '</r>', ']', ']]', '&amp;', '\r\n', '>', ' ', '<![CDATA[', '-->', '\u00e9']
     REFERENCES = ['&lt;', '&gt;', '&amp;', '&quot;', '&apos;', '&#65;', '&#x41;', '&#xe9;', '&#x20AC;', '&#x1F600;', '&#10;', '&#13;', '&#32;']
     TEXT = ['t', '\u00e9', '\U0001F600', ' ', '\n', '\r', '\r\n', '\n\r', '>', '/', '/>', '?>', '-->', ']]', '=', '--', '!', '?', '\t', ';', '#', ']', '"', "'"]
+    PARTS = ['&', '&#', '&#x', '&b;', '#', 'x', ';', '1', 'a', ' ', '\n', '\n', '\r', '&lt;', '&amp;', '&#10;', '&#13;', '&#233;']
     TOKENS = ['<', '>', '/', '=', '"', "'", '&', '&#', ';', '<!--', '-->', '<![CDATA[', ']]>', '<!', '<?', '?>', '<!DOCTYPE', ' ', 'a', '</', '/>', '\0', '\n',
               '</a>', '<a>', 'x', '-', '!', '?', '[', ']', '']
 
@@ -43,6 +44,8 @@ class XmlGenerator:
         return self.one('a', 'b', 'r', 'x:y', '_z', 'a-b', 'a.1', '\u00e9', 'CDATA', 'xml')
 
     def text(self, quote=None):
+        if self.malformed and self.random.random() < .1:
+            return ''.join(self.random.choice(self.PARTS) for _ in range(self.random.randrange(16))) # Mix of references and line endings
         items = [c for c in self.TEXT if c != quote]
         return ''.join(self.random.choice(self.REFERENCES if self.random.random() < .15 else items) for _ in range(self.random.randrange(4)))
 

@@ -6,31 +6,14 @@ on:
 
 jobs:
 
-  # tinyxml2 layer before and after the change
-  Layer:
+  # Sizes with and without the workaround of the linker for Cortex-A53
+  Sizes:
     runs-on: ubuntu-26.04-arm
-    strategy:
-      matrix:
-        Copy: [1, 2]
-      fail-fast: false
     steps:
       - uses: actions/checkout@v6
-      - name: Speed
+      - name: Sizes
         run: |
           lscpu | grep -E 'Model name'
           gcc --version | head -1
           cd Source/Bench
-          sh Layer/measure.sh
-
-  # Comparison with the other libraries
-  Speed:
-    runs-on: ubuntu-26.04-arm
-    steps:
-      - uses: actions/checkout@v6
-      - name: Speed
-        run: |
-          lscpu | grep -E 'Model name'
-          cd Source/Bench
-          make bench-xml > table.txt 2> errors.txt || true
-          tail -20 errors.txt
-          cat table.txt
+          sh Layer/sizes.sh

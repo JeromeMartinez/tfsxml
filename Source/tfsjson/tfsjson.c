@@ -312,26 +312,40 @@ static TFSJSON_INLINE uint64_t tfsjson_find_escaped(uint64_t backslashes, uint64
 }
 #endif
 
+/* First quote or backslash in [p, end), end if not found */
+static const char* tfsjson_find_quote_or_backslash(const char* p, const char* end) {
+#ifdef TFSJSON_WORD
+    tfsjson_block x;
+    tfsjson_mask found, next;
+    for (; end - p >= 2 * TFSJSON_BLOCK_SIZE; p += 2 * TFSJSON_BLOCK_SIZE) {
+        TFSJSON_LOAD(x, p);
+        found = TFSJSON_FIND_2(x, '"', '\\');
+        TFSJSON_LOAD(x, p + TFSJSON_BLOCK_SIZE);
+        next = TFSJSON_FIND_2(x, '"', '\\');
+        if (found | next) {
+            return p + (found ? TFSJSON_FIRST(found) : TFSJSON_BLOCK_SIZE + TFSJSON_FIRST(next));
+        }
+    }
+    if (end - p >= TFSJSON_BLOCK_SIZE) {
+        TFSJSON_LOAD(x, p);
+        found = TFSJSON_FIND_2(x, '"', '\\');
+        if (found) {
+            return p + TFSJSON_FIRST(found);
+        }
+        p += TFSJSON_BLOCK_SIZE;
+    }
+#endif
+    while (p < end && *p != '"' && *p != '\\') {
+        p++;
+    }
+    return p;
+}
+
 /* Move *position, which is in a string and not escaped, to the closing quote. Return 0 if it is not found, *position is then the place to resume from.
  * TFSJSON_FLAG_MUST_BE_DECODED is set in flags if there is an escape sequence */
 static int tfsjson_string_end(const char** position, const char* end, unsigned* flags) {
-    const char* p = *position;
     for (;;) {
-#ifdef TFSJSON_WORD
-        for (; end - p >= TFSJSON_BLOCK_SIZE; p += TFSJSON_BLOCK_SIZE) {
-            tfsjson_block x;
-            tfsjson_mask found;
-            TFSJSON_LOAD(x, p);
-            found = TFSJSON_FIND_2(x, '"', '\\');
-            if (found) {
-                p += TFSJSON_FIRST(found);
-                break;
-            }
-        }
-#endif
-        while (p < end && *p != '"' && *p != '\\') {
-            p++;
-        }
+        const char* p = tfsjson_find_quote_or_backslash(*position, end);
         *position = p;
         if (p == end) {
             return 0;
@@ -343,7 +357,7 @@ static int tfsjson_string_end(const char** position, const char* end, unsigned* 
         if (end - p < 2) {
             return 0; /* The escaped character is not yet available */
         }
-        p += 2;
+        *position = p + 2;
     }
 }
 
@@ -1538,8 +1552,17 @@ static unsigned tfsjson_decode_direct(char* out, const char* p, unsigned len) {
 #endif
     while (p < end) {
         unsigned escape_len;
+        tfsjson_block x, y;
+        for (; end - p >= 2 * TFSJSON_BLOCK_SIZE; p += 2 * TFSJSON_BLOCK_SIZE, out += 2 * TFSJSON_BLOCK_SIZE) {
+            TFSJSON_LOAD(x, p);
+            TFSJSON_LOAD(y, p + TFSJSON_BLOCK_SIZE);
+            memcpy(out, &x, sizeof(x));
+            memcpy(out + TFSJSON_BLOCK_SIZE, &y, sizeof(y));
+            if (TFSJSON_FIND(x, '\\') | TFSJSON_FIND(y, '\\')) {
+                break;
+            }
+        }
         while (end - p >= TFSJSON_BLOCK_SIZE) {
-            tfsjson_block x;
             tfsjson_mask found;
             TFSJSON_LOAD(x, p);
             memcpy(out, &x, sizeof(x));

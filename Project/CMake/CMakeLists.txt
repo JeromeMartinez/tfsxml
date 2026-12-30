@@ -10,7 +10,9 @@ set(tfsxml_VERSION ${tfsxml_MAJOR_VERSION}.${tfsxml_MINOR_VERSION}.${tfsxml_PATC
 if(WIN32)
   set(BUILD_SHARED_LIBS OFF)
 elseif(NOT DEFINED BUILD_SHARED_LIBS)
-  option(BUILD_SHARED_LIBS "Build shared libs" ON)
+  # Not supported by some platforms, e.g. WebAssembly
+  get_property(tfsxml_SHARED_SUPPORTED GLOBAL PROPERTY TARGET_SUPPORTS_SHARED_LIBS)
+  option(BUILD_SHARED_LIBS "Build shared libs" ${tfsxml_SHARED_SUPPORTED})
 endif()
 
 if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)

@@ -6,29 +6,22 @@ on:
 
 jobs:
 
-  # Speed of several variants of the library
-  Variants:
+  # Comparison with the other libraries
+  Speed:
     runs-on: ubuntu-26.04-arm
     strategy:
       matrix:
-        CC: [gcc, clang]
+        Format: [xml, json]
       fail-fast: false
     steps:
       - uses: actions/checkout@v6
       - name: Speed
         run: |
-          lscpu | grep -E 'Model name|Vendor|L1d|L2|L3'
-          Source/Bench/Variants/measure.sh ${{ matrix.CC }} json
-
-  # Comparison with the other libraries
-  Speed:
-    runs-on: ubuntu-26.04-arm
-    steps:
-      - uses: actions/checkout@v6
-      - name: Speed
-        run: |
-          lscpu | grep -E 'Model name|Vendor|L1d|L2|L3'
+          lscpu | grep -E 'Model name'
+          free -g
           gcc --version | head -1
           cd Source/Bench
-          make bench-json HUGE= > table.txt 2> errors.txt || tail -20 errors.txt
+          make bench-${{ matrix.Format }} > table.txt 2> errors.txt || true
+          tail -20 errors.txt
           cat table.txt
+          cat build/${{ matrix.Format }}/huge.txt

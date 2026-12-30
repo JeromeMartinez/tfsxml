@@ -3,13 +3,14 @@
 # compared to the same program which does nothing. Unused functions are removed by the linker.
 # 1 line per library, in the same order as in xml.h and json.h
 # Usage: size.sh <directory of the programs> <count of libraries> <options, objects and libraries...>
+#        SIZE and SUFFIX in the environment: command and suffix of the file with the code, e.g. llvm-size and .wasm with WebAssembly
 set -e
 Directory="$1"; Count="$2"; shift 2
 
 build() { # index, options...
     Index=$1; shift
     $CXX -std=c++17 $CXXFLAGS -ffunction-sections -fdata-sections -DLIBRARY="$Index" size.cpp "$@" -Wl,--gc-sections -o "$Directory/size$Index"
-    size "$Directory/size$Index" | awk 'NR == 2 { print $1 + $2 }'
+    ${SIZE:-size} "$Directory/size$Index$SUFFIX" | awk 'NR == 2 { print $1 + $2 }'
 }
 Empty=$(build -1 "$@")
 Index=0

@@ -4,11 +4,19 @@
 #include <algorithm>
 #include <chrono>
 
-/* Memory allocated by the libraries, with the interposition supported by glibc */
+/* Memory allocated by the libraries, with the interposition supported by glibc and Emscripten */
 static size_t Memory_Current, Memory_Peak;
-#ifdef __GLIBC__
+#if defined(__GLIBC__) || defined(__EMSCRIPTEN__)
 #include <errno.h>
 #include <malloc.h>
+#ifdef __EMSCRIPTEN__
+#include <emscripten/heap.h>
+#define __libc_malloc   emscripten_builtin_malloc
+#define __libc_calloc   emscripten_builtin_calloc
+#define __libc_realloc  emscripten_builtin_realloc
+#define __libc_memalign emscripten_builtin_memalign
+#define __libc_free     emscripten_builtin_free
+#else
 extern "C"
 {
     void* __libc_malloc(size_t);
@@ -17,6 +25,7 @@ extern "C"
     void* __libc_memalign(size_t, size_t);
     void  __libc_free(void*);
 }
+#endif
 static void* allocated(void* Pointer)
 {
     Memory_Current += malloc_usable_size(Pointer);

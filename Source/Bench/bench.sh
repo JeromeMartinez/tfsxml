@@ -1,7 +1,8 @@
 #!/bin/sh
-# Speed and memory of each library, as a table in Markdown format
+# Speed (GB per second) and memory of each library, as a table in Markdown format
 # Usage: bench.sh <directory of the programs> <count of libraries> <name of the content with values> <name of the content with small items> <file with the sizes of the code or empty> <options, objects and libraries...>
-#        HUGE=1 in the environment: also with 1 GB (12 GB of memory needed by some libraries)
+#        HUGE=1 in the environment: also with 1 GB (12 GB of memory needed by some libraries, "-" if there is not enough memory)
+#        RUN in the environment: command running the programs, e.g. node with WebAssembly
 set -e
 Directory="$1"; Count="$2"; Values="$3"; Small="$4"; Sizes="$5"; shift 5
 
@@ -18,7 +19,7 @@ done
 for Keep in 0 1 0 1; do
     Index=0
     while [ $Index -lt "$Count" ]; do
-        Result=$("$Directory/bench$Index" $Keep)
+        Result=$($RUN "$Directory/bench$Index" $Keep)
         printf '%s\t%s\n' "$Index" "$Result" >> "$Directory/results.txt"
         Index=$((Index + 1))
     done
@@ -28,8 +29,8 @@ done
 : > "$Directory/memory.txt"
 Index=0
 while [ $Index -lt "$Count" ]; do
-    Texts=$("$Directory/bench$Index" memory 0)
-    Result=$("$Directory/bench$Index" memory 1)
+    Texts=$($RUN "$Directory/bench$Index" memory 0)
+    Result=$($RUN "$Directory/bench$Index" memory 1)
     printf '%s\t%s\n' "$Texts" "$Result" >> "$Directory/memory.txt"
     Index=$((Index + 1))
 done
@@ -39,7 +40,7 @@ if [ "$HUGE" = 1 ]; then
     for Round in 1 2; do
         Index=0
         while [ $Index -lt "$Count" ]; do
-            Result=$("$Directory/bench$Index" huge)
+            Result=$($RUN "$Directory/bench$Index" huge) || Result=0
             printf '%s\t%s\n' "$Index" "$Result" >> "$Directory/huge.txt"
             Index=$((Index + 1))
         done
@@ -73,9 +74,9 @@ awk -F '\t' -v count="$Count" -v values="$Values" -v small="$Small" -v sizes="$S
             done[l] = 1
             printf "| %s |", name[l]
             for (i = 3; i <= 9; i++) {
-                printf " %d |", best[l, i]
+                printf " %.2f |", best[l, i] / 1000
                 if (i == 5 && huge == 1)
-                    printf " %d |", best[l, "huge"]
+                    printf best[l, "huge"] ? " %.2f |" : " - |", best[l, "huge"] / 1000
             }
             split(memories[l], used, "\t")
             printf " %s | %s |", times(used[1] + 0), times(used[2] + 0)

@@ -1306,6 +1306,7 @@ int tfsxml_finish(tfsxml_parser* priv) {
     const char* p = priv->buf;
     const char* end = p + priv->len;
     priv->depth |= TFSXML_FINISHED;
+    tfsxml_mark_clear(priv);
     if (priv->depth != TFSXML_FINISHED || priv->flags) {
         return 1; /* An element is not finished */
     }
@@ -1346,8 +1347,8 @@ static TFSXML_NOINLINE int tfsxml_next_resume(tfsxml_parser* priv, tfsxml_string
     tfsxml_mark mark;
 
     tfsxml_mark_get(priv, &mark, tfsxml_state_resume_markup, tfsxml_state_resume_subset_pi, 0);
-    if (priv->flags & (TFSXML_STATE_MAX | TFSXML_HEADER | TFSXML_OPEN)) {
-        return 2; /* A skip is in progress */
+    if ((priv->flags & (TFSXML_STATE_MAX | TFSXML_HEADER | TFSXML_OPEN)) || p == end || *p != '<') {
+        return 2; /* A skip is in progress, or another function was called before */
     }
     type = tfsxml_markup_type(p, end);
     if (type == tfsxml_incomplete) {

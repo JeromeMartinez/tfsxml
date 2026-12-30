@@ -909,6 +909,7 @@ static void test_finish(void) {
     static const char xml[] = "<a>b</a> c &amp; ";
     tfsxml_parser p;
     tfsxml_string n, v;
+    trace t;
     char buf[64];
 
     /* Type */
@@ -944,6 +945,28 @@ static void test_finish(void) {
 
     /* More data after the end */
     CHECK(!tfsxml_feed(&p, "<d/>", 4) && !tfsxml_next(&p, &n) && tfsxml_equal(n, "d") && tfsxml_next(&p, &n) == TFSXML_MORE);
+
+    /* Another function is called after a long text without its end */
+    trace_init(&t);
+    trace_puts(&t, "<a><b/>");
+    while (t.len < 3 * 4096) {
+        trace_puts(&t, " \nc/");
+    }
+    trace_puts(&t, "</a>");
+    CHECK(!tfsxml_init(&p, t.buf, (unsigned)t.len - 4, 0) && !tfsxml_next(&p, &n) && !tfsxml_enter(&p) && !tfsxml_next(&p, &n) && tfsxml_text(&p, &v) == TFSXML_MORE);
+    p.len += 4;
+    CHECK(tfsxml_next(&p, &n) == TFSXML_END && tfsxml_equal(n, "a") && !p.len);
+    trace_free(&t);
+
+    /* Long whitespaces after the end */
+    trace_init(&t);
+    trace_puts(&t, "<a/>");
+    while (t.len < 3 * 4096) {
+        trace_puts(&t, " \n");
+    }
+    CHECK(!tfsxml_init(&p, t.buf, (unsigned)t.len, 0) && !tfsxml_next(&p, &n) && tfsxml_text(&p, &v) == TFSXML_MORE && !tfsxml_finish(&p));
+    CHECK(!tfsxml_text(&p, &v) && v.len == t.len - 4 && !p.len && !tfsxml_finish(&p));
+    trace_free(&t);
 }
 
 /** -------------------------------------------------------------------------

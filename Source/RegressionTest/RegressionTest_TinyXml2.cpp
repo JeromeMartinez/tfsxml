@@ -317,7 +317,7 @@ const struct time_pattern {
     { "unquoted attributes",        "<r>", "<a b=c>", "</r>" }
 };
 
-unsigned long time_sink;
+size_t time_sink;
 
 template<class Node>
 void time_visit(const Node* node)

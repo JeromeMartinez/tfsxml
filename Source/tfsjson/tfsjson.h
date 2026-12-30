@@ -48,8 +48,7 @@ extern "C"
  *
  * @param buf    pointer to the part of the buffer not yet consumed by the parser
  * @param len    length of this part
- * @param flags  private data, can change between versions of the library
- * @param depth  private data, can change between versions of the library
+ * @param flags, depth, types, known  private data, can change between versions of the library
  *
  * @note use tfsjson_feed for providing more data
  *
@@ -69,6 +68,8 @@ typedef struct tfsjson_parser {
     unsigned    len;
     unsigned    flags;
     unsigned    depth;
+    unsigned    types;
+    uint64_t    known;
 } tfsjson_parser;
 
 /** Part of the content (name, value), it points to the buffer of the caller
@@ -211,6 +212,7 @@ int tfsjson_leave(tfsjson_parser* priv);
  * @return  type of the corresponding value
  */
 tfsjson_type_t tfsjson_type(const tfsjson_string* v);
+#define tfsjson_type(v) ((tfsjson_type_t)(((v)->flags >> TFSJSON_TYPE_OFFSET) & TFSJSON_TYPE_MASK)) /* Without call */
 
 /** -------------------------------------------------------------------------
         Handling the encoded JSON block

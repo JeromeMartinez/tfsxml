@@ -131,8 +131,9 @@ have a non linear time, add it in `time_patterns`.
 `Source/Fuzz/Fuzz_Json.dict`, seed corpus in `Json`) does the same with tfsjson,
 without reference implementation.
 
-The fuzzers are built with blocks of 4 bytes instead of 4 KiB (`TFSXML_BLOCK`,
-`TFSJSON_RESUME_LOG`), so the resume of long items is also tested with small contents.
+The fuzzers are built with blocks of 4 bytes instead of 4 KiB (`TFSXML_BLOCK`), so the resume of
+long items is also tested with small contents, and with only 2 types of upper levels kept by
+tfsjson instead of 31 (`TFSJSON_TYPES_LAST`), so this limit is also tested with a small depth.
 
 The seed corpus is the test files, with the dictionary `Source/Fuzz/Fuzz.dict`.
 The first directory given to the fuzzer receives the new inputs (libFuzzer

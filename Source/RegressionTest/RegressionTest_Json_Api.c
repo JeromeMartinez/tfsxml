@@ -380,7 +380,8 @@ static void test_long_names(void) {
             for (pass = 0; pass < 6; pass++) {
                 CHECK(results[0][pass] == results[1][pass]);
                 if (!results[0][pass]) {
-                    CHECK(strings[0][pass].buf == strings[1][pass].buf && strings[0][pass].len == strings[1][pass].len && strings[0][pass].flags == strings[1][pass].flags);
+                    CHECK(strings[0][pass].buf == strings[1][pass].buf && strings[0][pass].len == strings[1][pass].len);
+                    CHECK(tfsjson_type(&strings[0][pass]) == tfsjson_type(&strings[1][pass]) && !((strings[0][pass].flags ^ strings[1][pass].flags) & TFSJSON_ENCODED));
                 }
             }
         }

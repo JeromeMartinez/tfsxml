@@ -25,6 +25,9 @@ jobs:
           - name: Linux (signed char)
             os: ubuntu-26.04-arm
             CFLAGS: -O2 -fsigned-char -Wall -Wextra -Werror
+          - name: Linux ARM (without NEON)
+            os: ubuntu-26.04-arm
+            CFLAGS: -O2 -Wall -Wextra -Werror -DTFSXML_NO_NEON -DTFSJSON_NO_NEON
           - name: Linux (without C library functions)
             os: ubuntu-26.04
             configure: --enable-no_libc

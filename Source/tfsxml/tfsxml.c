@@ -152,7 +152,7 @@ enum tfsxml_state {
     #define TFSXML_LESS(x, c)  (((x) - TFSXML_ALL(c)) & ~(x) & TFSXML_ALL(0x80))
 #endif
 
-/* Blocks: 16 bytes with SSE2, available with all the x86-64 processors, else words of 8 bytes
+/* Blocks: 16 bytes with SSE2 or NEON, available with all the x86-64 or ARM64 processors, else words of 8 bytes
  * A mask is not 0 if a byte is found, TFSXML_FIRST() is the position of the first one */
 #if defined(TFSXML_WORD) && !defined(TFSXML_NO_SSE2) && (defined(__SSE2__) || (defined(_M_X64) && !defined(_M_ARM64EC)))
     #define TFSXML_SSE2
@@ -164,6 +164,17 @@ enum tfsxml_state {
     #define TFSXML_FIND_OTHER(x, c)  (TFSXML_FIND(x, c) ^ 0xFFFF)
     #define TFSXML_FIND_CONTROL(x)   ((unsigned)_mm_movemask_epi8(_mm_cmpeq_epi8(_mm_min_epu8(x, _mm_set1_epi8(' ')), x))) /* Or a space */
     #define TFSXML_FIRST(mask)       tfsxml_first_bit(mask)
+#elif defined(TFSXML_WORD) && !defined(TFSXML_NO_NEON) && ((defined(__aarch64__) && defined(__ARM_NEON)) || (defined(_MSC_VER) && defined(_M_ARM64)))
+    #define TFSXML_NEON
+    #include <arm_neon.h>
+    typedef uint8x16_t tfsxml_block;
+    typedef uint64_t tfsxml_mask; /* 4 bits per byte */
+    #define TFSXML_MASK(x)           vget_lane_u64(vreinterpret_u64_u8(vshrn_n_u16(vreinterpretq_u16_u8(x), 4)), 0)
+    #define TFSXML_LOAD(x, p)        ((x) = vld1q_u8((const unsigned char*)(p)))
+    #define TFSXML_FIND(x, c)        TFSXML_MASK(vceqq_u8(x, vdupq_n_u8((unsigned char)(c))))
+    #define TFSXML_FIND_OTHER(x, c)  (~TFSXML_FIND(x, c))
+    #define TFSXML_FIND_CONTROL(x)   TFSXML_MASK(vcleq_u8(x, vdupq_n_u8(' '))) /* Or a space */
+    #define TFSXML_FIRST(mask)       (tfsxml_first_bit(mask) >> 2)
 #elif defined(TFSXML_WORD)
     typedef uint64_t tfsxml_block;
     typedef uint64_t tfsxml_mask;
@@ -172,6 +183,9 @@ enum tfsxml_state {
     #define TFSXML_FIND_OTHER(x, c)  ((x) ^ TFSXML_ALL(c))
     #define TFSXML_FIND_CONTROL(x)   TFSXML_LESS(x, ' ' + 1)
     #define TFSXML_FIRST(mask)       (tfsxml_first_bit(mask) >> 3)
+#endif
+#if defined(TFSXML_SSE2) || defined(TFSXML_NEON)
+    #define TFSXML_BLOCK_16
 #endif
 #ifdef TFSXML_WORD
     #define TFSXML_BLOCK_SIZE        ((int)sizeof(tfsxml_block))
@@ -933,7 +947,7 @@ static TFSXML_NOINLINE void tfsxml_skip_item_start(const char** pp, const char* 
     tfsxml_skip_item(pp, end, state, level);
 }
 
-#ifdef TFSXML_SSE2
+#ifdef TFSXML_BLOCK_16
 /* Skip of the content by 64 bytes, without test of each character, only for the most usual markups: end tag, and start tag with attributes having
  * a value between double quotes just after the equal sign. Stops before other markups, to be handled by the caller, or at the end of the last level
  * FIND(c) is the place of c in the 64 bytes at p, bit i is for byte i */
@@ -1009,7 +1023,18 @@ static TFSXML_INLINE uint64_t tfsxml_attributes_end(uint64_t quote, uint64_t spa
     return last;
 }
 
+/* Bit i is set if byte i of the 64 ones is c */
 static uint64_t tfsxml_find_in_64(const char* p, char c) {
+#ifdef TFSXML_NEON
+    static const unsigned char bits[16] = { 1, 2, 4, 8, 16, 32, 64, 128, 1, 2, 4, 8, 16, 32, 64, 128 };
+    const uint8x16_t all = vdupq_n_u8((unsigned char)c), bit = vld1q_u8(bits);
+    const uint8x16_t x0 = vandq_u8(vceqq_u8(vld1q_u8((const unsigned char*)p), all), bit);
+    const uint8x16_t x1 = vandq_u8(vceqq_u8(vld1q_u8((const unsigned char*)p + 16), all), bit);
+    const uint8x16_t x2 = vandq_u8(vceqq_u8(vld1q_u8((const unsigned char*)p + 32), all), bit);
+    const uint8x16_t x3 = vandq_u8(vceqq_u8(vld1q_u8((const unsigned char*)p + 48), all), bit);
+    const uint8x16_t sum = vpaddq_u8(vpaddq_u8(x0, x1), vpaddq_u8(x2, x3));
+    return vgetq_lane_u64(vreinterpretq_u64_u8(vpaddq_u8(sum, sum)), 0);
+#else
     uint64_t result = 0;
     int i;
     for (i = 48; i >= 0; i -= 16) {
@@ -1018,6 +1043,7 @@ static uint64_t tfsxml_find_in_64(const char* p, char c) {
         result = result << 16 | TFSXML_FIND(x, c);
     }
     return result;
+#endif
 }
 
 static const char* tfsxml_skip_blocks(const char* p, const char* end, unsigned* level) {
@@ -1041,7 +1067,7 @@ static int tfsxml_skip(tfsxml_parser* priv, unsigned level) {
     const char* p = priv->buf;
     const char* end = p + priv->len;
     int state = (int)((priv->flags & TFSXML_STATE_MAX) >> TFSXML_STATE);
-#ifdef TFSXML_SSE2
+#ifdef TFSXML_BLOCK_16
     unsigned wait = 0;
 #endif
     if (state) {
@@ -1058,7 +1084,7 @@ static int tfsxml_skip(tfsxml_parser* priv, unsigned level) {
     for (;;) {
         const char* q;
         int type;
-#ifdef TFSXML_SSE2
+#ifdef TFSXML_BLOCK_16
         if (!wait) {
             q = p;
 #ifdef TFSXML_AVX2

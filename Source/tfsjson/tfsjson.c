@@ -133,7 +133,7 @@ static void tfsjson_move(tfsjson_parser* priv, const char* p) {
     #define TFSJSON_LESS(x, c)  (((x) - TFSJSON_ALL(c)) & ~(x) & TFSJSON_ALL(0x80))
 #endif
 
-/* Blocks: 16 bytes with SSE2, available with all the x86-64 processors, else words of 8 bytes
+/* Blocks: 16 bytes with SSE2 or NEON, available with all the x86-64 or ARM64 processors, else words of 8 bytes
  * A mask is not 0 if a byte is found, TFSJSON_FIRST() is the position of the first one */
 #if defined(TFSJSON_WORD) && !defined(TFSJSON_NO_SSE2) && (defined(__SSE2__) || (defined(_M_X64) && !defined(_M_ARM64EC)))
     #define TFSJSON_SSE2
@@ -145,6 +145,17 @@ static void tfsjson_move(tfsjson_parser* priv, const char* p) {
     #define TFSJSON_FIND_OTHER(x, c)  (TFSJSON_FIND(x, c) ^ 0xFFFF)
     #define TFSJSON_FIND_CONTROL(x)   ((unsigned)_mm_movemask_epi8(_mm_cmpeq_epi8(_mm_min_epu8(x, _mm_set1_epi8(' ')), x))) /* Or a space */
     #define TFSJSON_FIRST(mask)       tfsjson_first_bit(mask)
+#elif defined(TFSJSON_WORD) && !defined(TFSJSON_NO_NEON) && ((defined(__aarch64__) && defined(__ARM_NEON)) || (defined(_MSC_VER) && defined(_M_ARM64)))
+    #define TFSJSON_NEON
+    #include <arm_neon.h>
+    typedef uint8x16_t tfsjson_block;
+    typedef uint64_t tfsjson_mask; /* 4 bits per byte */
+    #define TFSJSON_MASK(x)           vget_lane_u64(vreinterpret_u64_u8(vshrn_n_u16(vreinterpretq_u16_u8(x), 4)), 0)
+    #define TFSJSON_LOAD(x, p)        ((x) = vld1q_u8((const unsigned char*)(p)))
+    #define TFSJSON_FIND(x, c)        TFSJSON_MASK(vceqq_u8(x, vdupq_n_u8((unsigned char)(c))))
+    #define TFSJSON_FIND_OTHER(x, c)  (~TFSJSON_FIND(x, c))
+    #define TFSJSON_FIND_CONTROL(x)   TFSJSON_MASK(vcleq_u8(x, vdupq_n_u8(' '))) /* Or a space */
+    #define TFSJSON_FIRST(mask)       (tfsjson_first_bit(mask) >> 2)
 #elif defined(TFSJSON_WORD)
     typedef uint64_t tfsjson_block;
     typedef uint64_t tfsjson_mask;
@@ -153,6 +164,9 @@ static void tfsjson_move(tfsjson_parser* priv, const char* p) {
     #define TFSJSON_FIND_OTHER(x, c)  ((x) ^ TFSJSON_ALL(c))
     #define TFSJSON_FIND_CONTROL(x)   TFSJSON_LESS(x, ' ' + 1)
     #define TFSJSON_FIRST(mask)       (tfsjson_first_bit(mask) >> 3)
+#endif
+#if defined(TFSJSON_SSE2) || defined(TFSJSON_NEON)
+    #define TFSJSON_BLOCK_16
 #endif
 #ifdef TFSJSON_WORD
     #define TFSJSON_BLOCK_SIZE        ((int)sizeof(tfsjson_block))
@@ -532,15 +546,23 @@ static const char* tfsjson_string_end(const char* begin, const char* end, const 
     return q;
 }
 
-#ifdef TFSJSON_SSE2
+#ifdef TFSJSON_BLOCK_16
 /* Mask of the bytes which can not be in a number, in 16 bytes */
-static unsigned tfsjson_find_not_number(const char* p) {
+static TFSJSON_INLINE tfsjson_mask tfsjson_find_not_number(const char* p) {
     /* From "+" to "9", except "," and "/", or "e" or "E" */
+#ifdef TFSJSON_NEON
+    const uint8x16_t x = vld1q_u8((const unsigned char*)p);
+    const uint8x16_t in_range = vcleq_u8(vsubq_u8(x, vdupq_n_u8('+')), vdupq_n_u8('9' - '+'));
+    const uint8x16_t exponent = vceqq_u8(vorrq_u8(x, vdupq_n_u8(0x20)), vdupq_n_u8('e'));
+    const uint8x16_t other = vorrq_u8(vceqq_u8(x, vdupq_n_u8(',')), vceqq_u8(x, vdupq_n_u8('/')));
+    return ~TFSJSON_MASK(vbicq_u8(vorrq_u8(in_range, exponent), other));
+#else
     const __m128i x = _mm_loadu_si128((const __m128i*)(const void*)p);
     const __m128i offset = _mm_sub_epi8(x, _mm_set1_epi8('+'));
     const unsigned in_range = (unsigned)_mm_movemask_epi8(_mm_cmpeq_epi8(_mm_min_epu8(offset, _mm_set1_epi8('9' - '+')), offset));
     const unsigned exponent = TFSJSON_FIND(_mm_or_si128(x, _mm_set1_epi8(0x20)), 'e');
     return ((in_range | exponent) & ~(TFSJSON_FIND(x, ',') | TFSJSON_FIND(x, '/'))) ^ 0xFFFF;
+#endif
 }
 #endif
 
@@ -570,9 +592,9 @@ static int tfsjson_get_literal(tfsjson_parser* priv, tfsjson_string* v, unsigned
     }
     else {
         p += checked;
-#ifdef TFSJSON_SSE2
+#ifdef TFSJSON_BLOCK_16
         while (end - p >= 16) {
-            const unsigned found = tfsjson_find_not_number(p);
+            const tfsjson_mask found = tfsjson_find_not_number(p);
             if (found) {
                 p += TFSJSON_FIRST(found);
                 break;
@@ -594,9 +616,19 @@ static int tfsjson_get_literal(tfsjson_parser* priv, tfsjson_string* v, unsigned
     return 0;
 }
 
-#if defined(TFSJSON_SSE2)
+#ifdef TFSJSON_BLOCK_16
 /* Bit i is set if byte i of the 64 ones is c. fold is 0x20 if the case bit is ignored, else 0 */
 static uint64_t tfsjson_find_in_64(const char* p, char c, char fold) {
+#ifdef TFSJSON_NEON
+    static const unsigned char bits[16] = { 1, 2, 4, 8, 16, 32, 64, 128, 1, 2, 4, 8, 16, 32, 64, 128 };
+    const uint8x16_t all = vdupq_n_u8((unsigned char)c), folds = vdupq_n_u8((unsigned char)fold), bit = vld1q_u8(bits);
+    const uint8x16_t x0 = vandq_u8(vceqq_u8(vorrq_u8(vld1q_u8((const unsigned char*)p), folds), all), bit);
+    const uint8x16_t x1 = vandq_u8(vceqq_u8(vorrq_u8(vld1q_u8((const unsigned char*)p + 16), folds), all), bit);
+    const uint8x16_t x2 = vandq_u8(vceqq_u8(vorrq_u8(vld1q_u8((const unsigned char*)p + 32), folds), all), bit);
+    const uint8x16_t x3 = vandq_u8(vceqq_u8(vorrq_u8(vld1q_u8((const unsigned char*)p + 48), folds), all), bit);
+    const uint8x16_t sum = vpaddq_u8(vpaddq_u8(x0, x1), vpaddq_u8(x2, x3));
+    return vgetq_lane_u64(vreinterpretq_u64_u8(vpaddq_u8(sum, sum)), 0);
+#else
     uint64_t result = 0;
     int i;
     for (i = 48; i >= 0; i -= 16) {
@@ -605,6 +637,7 @@ static uint64_t tfsjson_find_in_64(const char* p, char c, char fold) {
         result = result << 16 | (unsigned)_mm_movemask_epi8(_mm_cmpeq_epi8(x, _mm_set1_epi8(c)));
     }
     return result;
+#endif
 }
 
 static unsigned tfsjson_count_bits(uint64_t x) {
@@ -1231,9 +1264,9 @@ int tfsjson_value(tfsjson_parser* priv, tfsjson_string* v) {
                 }
             }
         }
-#ifdef TFSJSON_SSE2
+#ifdef TFSJSON_BLOCK_16
         else if ((c >= '0' && c <= '9') || c == '-') {
-            const unsigned found = tfsjson_find_not_number(p);
+            const tfsjson_mask found = tfsjson_find_not_number(p);
             if (found) {
                 v->buf = p;
                 v->len = TFSJSON_FIRST(found);

@@ -5,7 +5,7 @@ Tiny Fast Streamable XML parser
 - **Tiny**: 1 C file and 1 header, C89, no allocation, no dependency
   (`memchr()` from the C library is used for speed, `TFSXML_NO_LIBC` removes it, `TFSXML_NO_WORD`
   removes the search by blocks of 8 to 32 bytes, `TFSXML_NO_SSE2` removes only SSE2 and AVX2,
-  `TFSXML_NO_AVX2` removes only AVX2, which is used for long content if the processor has it)
+  `TFSXML_NO_NEON` removes only NEON, `TFSXML_NO_AVX2` removes only AVX2, which is used for long content if the processor has it)
 - **Fast**: no copy, no tree, the content is decoded only on request,
   long content is scanned with `memchr()`
 - **Streamable**: the content can be provided in several chunks, the parser
@@ -177,8 +177,8 @@ comma (`[1,]`). A member of an object without name or without value (`{1}`,
 elements, other errors are refused: missing comma (`[1 2]`), missing value
 (`{"a":}`, `[1,,2]`), name in an array (`["a":1]`), incorrect literal. Skipped
 content is not checked. `TFSJSON_NO_WORD` removes the search by blocks of 8 to 32
-bytes, `TFSJSON_NO_SSE2` removes only SSE2 and AVX2, `TFSJSON_NO_AVX2` removes only
-AVX2 (used for long or skipped content if the processor has it),
+bytes, `TFSJSON_NO_SSE2` removes only SSE2 and AVX2, `TFSJSON_NO_NEON` removes
+only NEON, `TFSJSON_NO_AVX2` removes only AVX2 (used for long or skipped content if the processor has it),
 `TFSJSON_NO_LIBC` removes the use of the C library
 (`memchr()` and `strtod()`).
 
@@ -334,7 +334,7 @@ JSON:
 - RapidJSON, DOM: a tree with all the values is created, then read. SAX: no tree, a function of the caller is
   called for each value ("events"). Its option for SSE2 is used.
 - tfsxml and tfsjson use SSE2, which is available with all the x86-64 processors, and AVX2 for long
-  or skipped content if the processor has it, chosen at runtime.
+  or skipped content if the processor has it, chosen at runtime. NEON is used with ARM64 processors (not tested here).
 - jsmn provides only the position of the values, they are decoded by the benchmark.
 - simdjson uses the SIMD instructions of the processor, chosen at runtime (AVX-512 for this test). Its size
   includes the versions for several processors. Its parser is kept between the contents, as recommended.

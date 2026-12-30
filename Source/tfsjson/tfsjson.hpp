@@ -67,6 +67,15 @@ SOFTWARE.
     #include <string_view>
 #endif
 
+/* The most usual case has no jump */
+#ifndef TFSJSON_LIKELY
+    #if defined(__GNUC__)
+        #define TFSJSON_LIKELY(x) __builtin_expect(!!(x), 1)
+    #else
+        #define TFSJSON_LIKELY(x) (x)
+    #endif
+#endif
+
 namespace tfsjson
 {
 
@@ -137,17 +146,11 @@ public:
      */
     template<typename View = string_view>
     View view(std::string& decoded) const {
-        if (!is_encoded()) {
+        if (TFSJSON_LIKELY(!is_encoded())) {
             return View(buf, len);
         }
-        char small[256];
-        if (len < sizeof(small)) {
-            decoded.assign(small, tfsjson_decode_buffer(small, sizeof(small), this));
-        }
-        else {
-            decoded.resize(static_cast<std::size_t>(len) + 1);
-            decoded.resize(tfsjson_decode_buffer(&decoded[0], len + 1, this));
-        }
+        decoded.resize(static_cast<std::size_t>(len) + 1);
+        decoded.resize(tfsjson_decode_buffer(&decoded[0], len + 1, this));
         return View(decoded.data(), decoded.size());
     }
     template<typename View = string_view>
@@ -228,7 +231,7 @@ class iterator;
 /** Element provided by a loop on a document or on an element. A loop on an element provides its sub-elements */
 class element {
 public:
-    element() : doc(nullptr), id(0) {}
+    element() : doc(nullptr), position(nullptr) {}
 
     /** Name, without content (see string::operator bool) if it is not a member of an object */
     const string& name() const { return n; }
@@ -243,9 +246,9 @@ public:
 
 private:
     friend class iterator;
-    document* doc;
-    unsigned  id; /* The parser is on this element if it is the same as the one of the document */
-    string    n;
+    document*   doc;
+    const char* position; /* The parser is on this element if it is still at this position */
+    string      n;
 };
 
 /** Iterator on elements having the same parent, or on the root ones */
@@ -286,7 +289,7 @@ public:
     /** true if the whole content was parsed, false if it is truncated, if malformed content was found in the entered elements or if the loop on the document was not done until its end */
     bool is_complete() { return !init_result && !is_malformed && !tfsjson_finish(&p); }
 
-    iterator begin() { return init_result ? iterator() : iterator(this, 0); }
+    iterator begin() { return init_result ? iterator() : iterator(this, p.depth); }
     iterator end() { return iterator(); }
 
     /** Access to the parser, for using the functions of tfsjson.h */
@@ -297,8 +300,6 @@ private:
     friend class iterator;
 
     void init(const void* data, std::size_t size) {
-        depth = 0;
-        id = 0;
         is_malformed = false;
         init_result = size > (std::numeric_limits<unsigned>::max)() ? TFSJSON_END : tfsjson_init(&p, data, static_cast<unsigned>(size), 0);
         if (!init_result) {
@@ -308,57 +309,46 @@ private:
 
     /* Next element at a level, the deeper ones are left */
     bool next(unsigned level, string& n) {
-        id++;
-        const int result = depth == level ? tfsjson_next(&p, &n) : next_after_leave(level, n);
-        return !result || end_of_level(result, n);
+        const int result = TFSJSON_LIKELY(p.depth == level) ? tfsjson_next(&p, &n) : next_after_leave(level, n);
+        return TFSJSON_LIKELY(!result) || end_of_level(result, level, n);
     }
 
     /* The level is not the current one */
     int next_after_leave(unsigned level, string& n) {
-        for (; depth > level; depth--) {
+        while (p.depth > level) {
             if (tfsjson_leave(&p)) {
                 return TFSJSON_MORE;
             }
         }
-        return depth < level ? TFSJSON_MORE : tfsjson_next(&p, &n);
+        return p.depth < level ? TFSJSON_MORE : tfsjson_next(&p, &n);
     }
 
     /* No more element, always false */
-    bool end_of_level(int result, const string& n) {
-        if (result == TFSJSON_END) {
-            if (!n.buf) {
-                is_malformed = is_malformed || p.len; /* The level is not left */
-            }
-            else if (depth) {
-                depth--;
-            }
-            else {
-                is_malformed = true;
-            }
+    bool end_of_level(int result, unsigned level, const string& n) {
+        if (result == TFSJSON_END && (n.buf ? p.depth == level : p.len != 0)) {
+            is_malformed = true; /* The level is not left */
         }
         return false;
     }
 
     tfsjson_parser p;
-    unsigned      depth; /* Count of entered elements */
-    unsigned      id;    /* Current element */
     int           init_result;
     bool          is_malformed;
 };
 
 inline string element::value() const {
     string v;
-    if (doc && doc->id == id && tfsjson_value(&doc->p, &v)) {
+    if (TFSJSON_LIKELY(doc && doc->p.buf == position) && !TFSJSON_LIKELY(!tfsjson_value(&doc->p, &v))) {
         v = string();
     }
     return v;
 }
 
 inline iterator element::begin() const {
-    if (!doc || doc->id != id || tfsjson_enter(&doc->p)) {
+    if (!TFSJSON_LIKELY(doc && doc->p.buf == position && !tfsjson_enter(&doc->p))) {
         return iterator();
     }
-    return iterator(doc, ++doc->depth);
+    return iterator(doc, doc->p.depth);
 }
 
 inline iterator element::end() const { return iterator(); }
@@ -371,7 +361,7 @@ inline iterator::iterator(document* doc, unsigned level_) : level(level_) {
 inline iterator& iterator::operator++() {
     document* doc = e.doc;
     if (doc->next(level, e.n)) {
-        e.id = doc->id;
+        e.position = doc->p.buf;
     }
     else {
         e.doc = nullptr;

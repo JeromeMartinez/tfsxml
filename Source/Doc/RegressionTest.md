@@ -92,6 +92,15 @@ The same content is also parsed with `tfsxml_finish` called at the start and wit
 `tfsxml_feed` then `tfsxml_finish` when more data is needed (`walk_finish`), the
 results must be the same.
 
+### Lengths
+
+The usual contents are read by blocks of 8 to 64 bytes, only if enough bytes are
+available. `test_lengths` (`RegressionTest_Api.c` and `RegressionTest_Json_Api.c`)
+checks names, values and whitespaces of all lengths up to 80 bytes, followed by
+0 to 79 bytes, `test_digits` checks numbers of 1 to 22 digits with the decimal
+separator at each place, compared with the C library. Each buffer has the exact
+size of the content, so the sanitizers detect a read outside of it.
+
 ### Time complexity
 
 `RegressionTest_Time.c` builds contents made of a pattern repeated a lot of

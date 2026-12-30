@@ -1087,6 +1087,90 @@ static void test_long_contents(void) {
     CHECK(!errors);
 }
 
+/* Name, attributes and value with these lengths of spaces, element name, attribute name, value, and what follows: the usual cases are read by blocks if there
+ * is enough content. The buffer has the exact size, so a read outside of it is detected by the sanitizers */
+static int lengths_are_right(const char* space, unsigned spaces, unsigned name, unsigned attr, unsigned value, char quote, unsigned tail) {
+    const unsigned space_len = (unsigned)strlen(space);
+    const unsigned size = 1 + name + 2 * spaces * space_len + 2 * (attr + 3 + value) + 2 + 1 + value + 2 + name + 1 + tail;
+    char* const xml = (char*)malloc(size);
+    char* q = xml;
+    const char* places[5];
+    tfsxml_parser p;
+    tfsxml_string n, v;
+    unsigned i, j;
+    int ok;
+    if (!xml) {
+        return 0;
+    }
+    *q++ = '<';
+    memset(q, 'n', name);
+    q += name;
+    for (j = 0; j < 2; j++) {
+        for (i = 0; i < spaces; i++) {
+            memcpy(q, space, space_len);
+            q += space_len;
+        }
+        places[j] = q;
+        memset(q, 'a' + (int)j, attr);
+        q += attr;
+        *q++ = '=';
+        *q++ = quote;
+        memset(q, 'v', value);
+        q += value;
+        *q++ = quote;
+    }
+    *q++ = ' ';
+    *q++ = '>';
+    places[2] = q;
+    *q++ = 't';
+    memset(q, 't', value);
+    q += value;
+    places[3] = q;
+    *q++ = '<';
+    *q++ = '/';
+    memset(q, 'n', name);
+    q += name;
+    *q++ = '>';
+    places[4] = q;
+    memset(q, ' ', tail);
+
+    ok = q + tail == xml + size && !tfsxml_init(&p, xml, size, 0) && !tfsxml_next(&p, &n) && n.buf == xml + 1 && n.len == name && p.buf == n.buf + n.len;
+    for (j = 0; j < 2; j++) {
+        ok = ok && !tfsxml_attr(&p, &n, &v) && n.buf == places[j] && n.len == attr && v.buf == n.buf + attr + 2 && v.len == value && p.buf == v.buf + v.len + 1
+            && !(v.flags & TFSXML_ENCODED);
+    }
+    ok = ok && tfsxml_attr(&p, &n, &v) == -1 && p.buf == places[2];
+    if (tail & 1) {
+        ok = ok && !tfsxml_value(&p, &v) && v.buf == places[2] && v.len == value + 1 && !(v.flags & TFSXML_ENCODED);
+    }
+    else {
+        ok = ok && !tfsxml_enter(&p) && !tfsxml_text(&p, &v) && v.buf == places[2] && v.len == value + 1 && p.buf == places[3]
+            && tfsxml_next(&p, &n) == -1 && n.buf == places[3] + 2 && n.len == name && p.buf == places[4];
+    }
+    ok = ok && p.buf + p.len == xml + size && tfsxml_next(&p, &n) == TFSXML_MORE && p.buf >= places[4];
+    free(xml);
+    return ok;
+}
+
+static void test_lengths(void) {
+    static const char* const spaces[] = { " ", "\n", "\t", "\r\n" };
+    unsigned len, tail, kind, errors = 0;
+    for (len = 0; len < 80; len++) {
+        for (tail = 0; tail < 80; tail++) {
+            for (kind = 0; kind < sizeof(spaces) / sizeof(spaces[0]); kind++) {
+                errors += !lengths_are_right(spaces[kind], len + 1, 3, 2, 5, '"', tail);
+            }
+            for (kind = 0; kind < 2; kind++) {
+                const char quote = kind ? '\'' : '"';
+                errors += !lengths_are_right(" ", 1, len + 1, 1, 0, quote, tail);
+                errors += !lengths_are_right(" ", 1, 1, len + 1, 1, quote, tail);
+                errors += !lengths_are_right(" ", 1, 1, 4, len, quote, tail);
+            }
+        }
+    }
+    CHECK(!errors);
+}
+
 int test_api(void) {
     failures = 0;
     test_init();
@@ -1101,6 +1185,7 @@ int test_api(void) {
     test_depth();
     test_finish();
     test_long_contents();
+    test_lengths();
     test_skip();
     return failures;
 }

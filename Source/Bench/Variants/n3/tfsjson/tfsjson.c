@@ -969,14 +969,7 @@ static TFSJSON_INLINE const char* tfsjson_short_spaces(const char* p) {
         memcpy(&x, p, 8);
         x ^= TFSJSON_ALL(' ');
     }
-    if (x & 0xFF) return p;
-    if (x & 0xFF00) return p + 1;
-    if (x & 0xFF0000) return p + 2;
-    if (x & 0xFF000000) return p + 3;
-    if (x & (uint64_t)0xFF << 32) return p + 4;
-    if (x & (uint64_t)0xFF << 40) return p + 5;
-    if (x & (uint64_t)0xFF << 48) return p + 6;
-    return x ? p + 7 : p + 8;
+    return p + (x ? tfsjson_first_bit(x) >> 3 : 8);
 }
 
 /* What is after the previous element is not a comma */
@@ -1088,7 +1081,9 @@ static int tfsjson_next_short(tfsjson_parser* priv, tfsjson_string* n, const cha
     n->flags = type << TFSJSON_TYPE_OFFSET;
     tfsjson_move(priv, p);
     priv->flags = TFSJSON_FLAG_IS_PENDING;
+#ifdef TFSJSON_AVX2
     priv->known = 0;
+#endif
     return 0;
 }
 #endif
@@ -1255,12 +1250,11 @@ int tfsjson_value(tfsjson_parser* priv, tfsjson_string* v) {
             }
 #endif
             p++;
-            v->buf = p;
-            if (tfsjson_short_name(&p) && *p == '"') {
-                len = (size_t)(p - v->buf);
+            if (tfsjson_short_string(p, &len) && p[len] == '"') {
+                v->buf = p;
                 v->len = (unsigned)len;
                 v->flags = (unsigned)TFSJSON_STRING << TFSJSON_TYPE_OFFSET;
-                tfsjson_move(priv, p + 1);
+                tfsjson_move(priv, p + len + 1);
                 priv->flags = TFSJSON_FLAG_NEED_COMMA;
                 return 0;
             }
@@ -1286,7 +1280,15 @@ int tfsjson_value(tfsjson_parser* priv, tfsjson_string* v) {
                 if (p[len] == '.') {
                     layout -= (unsigned)len;
                     x = x >> (8 * len - 1) >> 1;
-                    len = x ? len + 1 + (tfsjson_first_bit(x) >> 3) : 0;
+                    if (!(x & 0xFF) && (x & 0xFF00)) { /* Usual counts of decimals, predicted */
+                        len += 2;
+                    }
+                    else if (!(x & 0xFFFF) && (x & 0xFF0000)) {
+                        len += 3;
+                    }
+                    else {
+                        len = x ? len + 1 + (tfsjson_first_bit(x) >> 3) : 0;
+                    }
                     layout += (unsigned)len;
                 }
                 if (TFSJSON_LIKELY(len && !tfsjson_is_exponent(p[len]))) {

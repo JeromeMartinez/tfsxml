@@ -109,12 +109,12 @@ No difference with tinyxml2 is known.
 
 Other differences (no impact on the results):
 - the parsed content is copied (as tinyxml2 does), the one provided by the caller
-  is never modified; values having nothing to decode are used directly in this
-  copy, decoded values are written in a separate memory; nodes, attributes and decoded
-  values are freed with the document
-- about 2 times faster than tinyxml2 for parsing, about 1.6 times for parsing
-  and reading all names and values (ARM64, GCC 15 -O2, ADM-like, subtitle-like
-  and element-heavy content of 5 to 15 MB)
+  is never modified; names and values are decoded in this copy when they are read
+  for the first time; a separate memory is used only for names followed by a LF,
+  values with a CR, a reference to LF (`&#10;`) or an invalid reference (line
+  numbers are computed from the copy) and texts with `COLLAPSE_WHITESPACE`; all is
+  freed with the document
+- faster than tinyxml2, see the [benchmark](../../README.md#benchmark)
 - content bigger than 4 GiB is supported (tfsxml is called with windows of
   data)
 

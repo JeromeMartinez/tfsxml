@@ -113,6 +113,12 @@ static void test_init(void) {
     CHECK(start("\xEF\xBB\xBF {}") == 0 && p.len == 2);
     CHECK(start("[") == 0);
     CHECK(start("-") == 0);
+
+    /* Refused content, the next functions can be called */
+    memset(&p, 0xFF, sizeof(p));
+    CHECK(tfsjson_init(&p, "a", 1, 0) == -1 && tfsjson_finish(&p) == 1 && tfsjson_next(&p, &n) == -1);
+    memset(&p, 0xFF, sizeof(p));
+    CHECK(tfsjson_init(&p, " ", 1, 0) == 1 && tfsjson_finish(&p) == 0 && tfsjson_next(&p, &n) == -1);
 }
 
 static void test_strings(void) {

@@ -176,9 +176,9 @@ comma (`[1,]`). A member of an object without name or without value (`{1}`,
 `{"a"}`) is provided as a value without name, as an item of an array. In entered
 elements, other errors are refused: missing comma (`[1 2]`), missing value
 (`{"a":}`, `[1,,2]`), name in an array (`["a":1]`), incorrect literal. Skipped
-content is not checked. `TFSJSON_NO_WORD` removes the search by blocks of 8 to 32
+content is not checked. `TFSJSON_NO_WORD` removes the search by blocks of 8 to 64
 bytes, `TFSJSON_NO_SSE2` removes only SSE2 and AVX2, `TFSJSON_NO_NEON` removes
-only NEON, `TFSJSON_NO_AVX2` removes only AVX2 (used for long or skipped content if the processor has it),
+only NEON, `TFSJSON_NO_AVX2` removes only AVX2 (used if the processor has it),
 `TFSJSON_NO_LIBC` removes the use of the C library
 (`memchr()` and `strtod()`).
 

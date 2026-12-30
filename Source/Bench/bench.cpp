@@ -94,10 +94,10 @@ static void check(function Function, copies& Copies, const sink& Expected)
     }
 }
 
-static void measure(function Function, copies& Copies, double& Speed, int Runs = 3)
+static void measure(function Function, copies& Copies, double& Speed)
 {
     double Total = 0;
-    for (int Run = 0; Run < Runs || Total < 0.05; Run++) /* The first one has to get the memory from the system */
+    for (int Run = 0; Run < 3 || Total < 0.05; Run++) /* The first one has to get the memory from the system */
     {
         sink Sink;
         Copies.reset();
@@ -124,16 +124,30 @@ static void print_memory(int Kind)
     printf("%.4f\n", (double)(Memory_Peak - Before) / (double)Data.size());
 }
 
-/* Speed with 1 GB. Fewer runs, the slowest libraries need 20 seconds for each one */
+/* Speed with 1 GB. Fewer runs, the slowest libraries need 20 seconds for each one. The content is generated again before each of them instead
+ * of being copied: it is only once in memory, the library can use the rest */
 static void print_huge()
 {
-    sink Expected[2];
-    Expected[0].Check = Expected[1].Check = true;
-    const std::string Data = generate(Size_Huge, Expected[0], Expected[1]);
-    copies Copies(Data);
-    check(Library.Read, Copies, Expected[0]);
     double Speed = 0;
-    measure(Library.Read, Copies, Speed, 2);
+    for (int Run = 0; Run < 3; Run++)
+    {
+        sink Expected[2], Sink;
+        Expected[0].Check = Expected[1].Check = Sink.Check = !Run; /* The first one is only for checking the result */
+        std::string Data = generate(Size_Huge, Expected[0], Expected[1]);
+        const size_t Size = Data.size();
+        Data.resize(Size + 64); /* NUL characters, see content */
+        const auto Begin = std::chrono::steady_clock::now();
+        const bool Result = Library.Read({ &Data[0], Size }, Sink);
+        const double Time = std::chrono::duration<double>(std::chrono::steady_clock::now() - Begin).count();
+        Sink_Sum = Sink.Sum;
+        if (Run)
+            Speed = std::max(Speed, (double)Size / 1e6 / Time);
+        if (!Result || Sink.Hash != Expected[0].Hash)
+        {
+            fprintf(stderr, "Wrong result: %s, %zu bytes\n", Library.Name, Size);
+            Ok = false;
+        }
+    }
     printf("%.0f\n", Speed);
 }
 

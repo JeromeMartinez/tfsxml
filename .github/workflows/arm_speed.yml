@@ -6,21 +6,29 @@ on:
 
 jobs:
 
-  Xml:
-    runs-on: ubuntu-26.04-arm
+  Speed:
+    runs-on: ${{ matrix.os }}
     strategy:
       matrix:
-        Copy: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
+        os: [ubuntu-26.04, ubuntu-26.04-arm]
+        Copy: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
       fail-fast: false
     steps:
       - uses: actions/checkout@v6
       - name: Variants
         run: |
           echo "REF $(lscpu | grep -E 'Model name' | head -1)"
-          gcc --version | head -1
           cd Source/Bench
           export PADMAX=255
-          echo "REF XML, C"
-          bash Variants/blv.sh xml "T0 E4 E5 G1 G2 M5" 12 2
-          echo "REF XML, C++"
-          L=1 bash Variants/blv.sh xml "T0 E4 E5 G1 G2 M5" 8 2
+          [ "$(uname -m)" = x86_64 ] && export CF="-march=x86-64 -mtune=generic"
+          for L in 0 1; do
+            export L
+            echo "REF XML, L=$L"
+            bash Variants/blv.sh xml "T0 G3 A1 A5" 8 2
+            echo "REF JSON, L=$L"
+            bash Variants/blv.sh json "J0 B1 L1 LC LD" 8 2
+            if [ "$(uname -m)" = x86_64 ]; then
+              echo "REF JSON, prediction, L=$L"
+              bash Variants/jp/blp.sh "J0 P4 P5" 8 2
+            fi
+          done

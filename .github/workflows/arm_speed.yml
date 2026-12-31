@@ -6,7 +6,7 @@ on:
 
 jobs:
 
-  Json:
+  Variants:
     runs-on: ubuntu-26.04
     strategy:
       matrix:
@@ -19,6 +19,14 @@ jobs:
           echo "REF $(lscpu | grep -E 'Model name' | head -1)"
           cd Source/Bench
           export CF="-march=x86-64 -mtune=generic"
-          bash Variants/blj.sh "J0 K2 K3 N1 N2 N3" 6 3
-          echo "REF C++"
-          L=1 bash Variants/blj.sh "J0 K2 K3 N1 N2 N3" 6 2
+          echo "REF XML, C"
+          bash Variants/blv.sh xml "E8 I1 I2 I3 I4" 6 3
+          echo "REF XML, C++"
+          L=1 bash Variants/blv.sh xml "E8 I1 I2 I3 I4" 6 2
+          echo "REF XML, fichiers"
+          python3 Variants/gen.py Variants/f2
+          mkdir -p Variants/a && export B=$PWD S=$PWD/Variants && cp Variants/xml/v/[EI][0-9].c Variants/v/ && bash Variants/rl.sh "E8 I1 I2 I3 I4" 4 2 "f2/*.xml"
+          echo "REF JSON, C"
+          bash Variants/blv.sh json "J0 K9 K10 K11" 6 3
+          echo "REF JSON, C++"
+          L=1 bash Variants/blv.sh json "J0 K9 K10 K11" 6 2

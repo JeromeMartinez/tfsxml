@@ -1084,39 +1084,19 @@ static TFSJSON_INLINE int tfsjson_next_end(tfsjson_parser* priv, tfsjson_string*
 #endif
 
 #ifdef TFSJSON_AVX2
-/* Same for 32 bits or more */
-TFSJSON_AVX2 static __inline__ __attribute__((always_inline)) uint64_t tfsjson_jump_64(uint64_t found) {
-    uint64_t i = 0;
-    if (!(found & 0xFFFF)) {
-        const uint64_t j = _tzcnt_u64(found);
-        return j;
+/* Same as _tzcnt_u64(found), but what follows does not wait for it if the processor predicts the jump: lengths of names usually follow the same sequence.
+ * The empty assembly instruction prevents the compiler from replacing the jump by a computation */
+TFSJSON_AVX2 static TFSJSON_INLINE uint64_t tfsjson_first_switch(uint64_t found) {
+    #define TFSJSON_CASE(i) case i: found = i; __asm__("" : "+r"(found)); return found;
+    #define TFSJSON_CASES_4(i) TFSJSON_CASE(i) TFSJSON_CASE(i + 1) TFSJSON_CASE(i + 2) TFSJSON_CASE(i + 3)
+    #define TFSJSON_CASES_16(i) TFSJSON_CASES_4(i) TFSJSON_CASES_4(i + 4) TFSJSON_CASES_4(i + 8) TFSJSON_CASES_4(i + 12)
+    found = _tzcnt_u64(found);
+    switch (found) {
+        TFSJSON_CASES_16(0)
+        default: return found;
     }
-    #define TFSJSON_JUMP2(count) \
-        if (!(found & (((uint64_t)1 << (count)) - 1))) { \
-            __asm__("" : "+r"(i)); \
-            i += count; \
-            found >>= (count); \
-        }
-    TFSJSON_JUMP2(8)
-    TFSJSON_JUMP2(4)
-    TFSJSON_JUMP2(2)
-    TFSJSON_JUMP2(1)
-    return i;
 }
-/* Same with an indirect jump */
-TFSJSON_AVX2 static __inline__ __attribute__((always_inline)) uint64_t tfsjson_switch_64(uint64_t found) {
-    uint64_t j = 0;
-    #define CASE(k) case k: j = k; __asm__("" : "+r"(j)); break;
-    switch (_tzcnt_u64(found)) {
-        CASE(1) CASE(2) CASE(3) CASE(4) CASE(5) CASE(6) CASE(7) CASE(8) CASE(9) CASE(10) CASE(11) CASE(12) CASE(13) CASE(14) CASE(15) CASE(16)
-        CASE(17) CASE(18) CASE(19) CASE(20) CASE(21) CASE(22) CASE(23) CASE(24) CASE(25) CASE(26) CASE(27) CASE(28) CASE(29) CASE(30) CASE(31) CASE(32)
-        default: j = _tzcnt_u64(found);
-    }
-    return j;
-}
-#endif
 
-#ifdef TFSJSON_AVX2
 /* Member of an object, p is after the comma or after the opening bracket. One load of 64 bytes for finding the name and the end of a short string:
  * this is faster than several searches because each one must wait for the position found by the previous one */
 TFSJSON_AVX2 static int tfsjson_next_avx2(tfsjson_parser* priv, tfsjson_string* n, const char* p) {
@@ -1130,7 +1110,7 @@ TFSJSON_AVX2 static int tfsjson_next_avx2(tfsjson_parser* priv, tfsjson_string* 
     if (TFSJSON_LIKELY(p[start] == '"' && (stop || (stop = quotes & (quotes - 1)) != 0))) {
         const char* const name = p + start + 1;
         unsigned short end;
-        stop = tfsjson_switch_64(stop);
+        stop = tfsjson_first_switch(stop);
         p += stop;
         memcpy(&end, p, 2);
         if (TFSJSON_LIKELY(end == ('"' | ':' << 8))) {

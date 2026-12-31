@@ -7,7 +7,7 @@ Tiny Fast Streamable XML parser
   removes the search by blocks of 8 to 64 bytes, `TFSXML_NO_SSE2` removes only SSE2 and AVX2,
   `TFSXML_NO_NEON` removes only NEON, `TFSXML_NO_AVX2` removes only AVX2, which is used for long content if the processor has it)
 - **Fast**: no copy, no tree, the content is decoded only on request,
-  long content is scanned with `memchr()`
+  long content is scanned by blocks of up to 64 bytes
 - **Streamable**: the content can be provided in several chunks, the parser
   says when it needs more data and resumes where it stopped
 
@@ -293,12 +293,12 @@ x86-64:
 
 | Library | Mixed, 1 KB | Mixed, 100 KB | Mixed, 10 MB | Mixed, 1 GB | Long texts | Attributes | Small elements | Find | Memory, long texts | Memory, attributes | Extra size |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| **tfsxml, C** | 1.06 | 1.25 | 1.17 | 1.14 | 5.64 | 1.07 | 0.44 | 3.32 | 0 | 0 | 18 KB |
-| **tfsxml, C++** | 1.06 | 1.30 | 1.22 | 1.20 | 5.71 | 0.94 | 0.51 | 3.30 | 0 | 0 | 19 KB |
-| **tfsxml, tinyxml2 layer** | 0.29 | 0.38 | 0.32 | 0.25 | 2.21 | 0.23 | 0.13 | 0.51 | 1.3 x | 7.2 x | 37 KB |
-| pugixml, in place | 0.51 | 0.55 | 0.49 | 0.37 | 2.12 | 0.39 | 0.21 | 0.90 | 0.1 x | 3.8 x | 29 KB |
-| pugixml | 0.49 | 0.54 | 0.47 | 0.33 | 2.02 | 0.39 | 0.21 | 0.82 | 1.1 x | 4.8 x | 29 KB |
-| tinyxml2 | 0.14 | 0.15 | 0.12 | 0.11 | 0.48 | 0.13 | 0.06 | 0.16 | 1.3 x | 8.5 x | 41 KB |
+| **tfsxml, C** | 1.11 | 1.33 | 1.23 | 1.19 | 8.07 | 1.03 | 0.44 | 3.13 | 0 | 0 | 19 KB |
+| **tfsxml, C++** | 1.14 | 1.42 | 1.32 | 1.25 | 8.16 | 0.94 | 0.51 | 3.21 | 0 | 0 | 20 KB |
+| **tfsxml, tinyxml2 layer** | 0.29 | 0.38 | 0.32 | 0.24 | 2.17 | 0.23 | 0.13 | 0.51 | 1.3 x | 7.2 x | 37 KB |
+| pugixml, in place | 0.51 | 0.55 | 0.49 | 0.37 | 2.12 | 0.39 | 0.21 | 0.87 | 0.1 x | 3.8 x | 29 KB |
+| pugixml | 0.49 | 0.54 | 0.46 | 0.33 | 2.02 | 0.38 | 0.21 | 0.78 | 1.1 x | 4.8 x | 29 KB |
+| tinyxml2 | 0.14 | 0.15 | 0.12 | 0.11 | 0.48 | 0.13 | 0.06 | 0.15 | 1.3 x | 8.5 x | 41 KB |
 | expat | 0.08 | 0.14 | 0.14 | 0.14 | 0.29 | 0.09 | 0.08 | 0.14 | 0 | 0 | 158 KB |
 | libxml2 | 0.05 | 0.07 | 0.06 | 0.08 | 0.21 | 0.04 | 0.04 | 0.06 | 1.9 x | 20.9 x | 216 KB |
 
@@ -306,12 +306,12 @@ ARM64:
 
 | Library | Mixed, 1 KB | Mixed, 100 KB | Mixed, 10 MB | Mixed, 1 GB | Long texts | Attributes | Small elements | Find | Memory, long texts | Memory, attributes | Extra size |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| **tfsxml, C** | 1.09 | 1.28 | 1.28 | 1.28 | 4.85 | 1.15 | 0.43 | 3.69 | 0 | 0 | 16 KB |
-| **tfsxml, C++** | 1.13 | 1.34 | 1.34 | 1.34 | 5.00 | 1.08 | 0.53 | 3.68 | 0 | 0 | 17 KB |
-| **tfsxml, tinyxml2 layer** | 0.34 | 0.41 | 0.40 | 0.38 | 2.05 | 0.28 | 0.15 | 0.61 | 1.3 x | 7.2 x | 36 KB |
-| pugixml, in place | 0.69 | 0.75 | 0.75 | 0.70 | 2.71 | 0.41 | 0.27 | 1.29 | 0.1 x | 3.8 x | 28 KB |
+| **tfsxml, C** | 1.16 | 1.39 | 1.40 | 1.40 | 6.94 | 1.15 | 0.45 | 3.68 | 0 | 0 | 17 KB |
+| **tfsxml, C++** | 1.19 | 1.48 | 1.49 | 1.49 | 7.09 | 1.08 | 0.52 | 3.69 | 0 | 0 | 18 KB |
+| **tfsxml, tinyxml2 layer** | 0.34 | 0.42 | 0.42 | 0.39 | 2.18 | 0.28 | 0.15 | 0.64 | 1.3 x | 7.2 x | 36 KB |
+| pugixml, in place | 0.69 | 0.75 | 0.75 | 0.71 | 2.72 | 0.41 | 0.27 | 1.29 | 0.1 x | 3.8 x | 28 KB |
 | pugixml | 0.66 | 0.74 | 0.73 | 0.67 | 2.59 | 0.41 | 0.27 | 1.24 | 1.1 x | 4.8 x | 28 KB |
-| tinyxml2 | 0.17 | 0.17 | 0.16 | 0.16 | 0.53 | 0.15 | 0.06 | 0.20 | 1.3 x | 8.5 x | 41 KB |
+| tinyxml2 | 0.17 | 0.17 | 0.17 | 0.16 | 0.53 | 0.15 | 0.06 | 0.21 | 1.3 x | 8.5 x | 41 KB |
 | expat | 0.11 | 0.15 | 0.15 | 0.15 | 0.32 | 0.09 | 0.08 | 0.16 | 0 | 0 | 144 KB |
 | libxml2 | 0.08 | 0.09 | 0.10 | 0.10 | 0.24 | 0.05 | 0.04 | 0.10 | 1.9 x | 20.9 x | 224 KB |
 
@@ -319,13 +319,13 @@ WebAssembly:
 
 | Library | Mixed, 1 KB | Mixed, 100 KB | Mixed, 10 MB | Mixed, 1 GB | Long texts | Attributes | Small elements | Find | Memory, long texts | Memory, attributes | Extra size |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| **tfsxml, C** | 0.69 | 0.78 | 0.74 | 0.74 | 2.73 | 0.47 | 0.26 | 2.37 | 0 | 0 | 14 KB |
-| **tfsxml, C++** | 0.73 | 0.85 | 0.81 | 0.81 | 2.71 | 0.48 | 0.32 | 2.42 | 0 | 0 | 17 KB |
-| **tfsxml, tinyxml2 layer** | 0.19 | 0.24 | 0.22 | 0.23 | 0.68 | 0.16 | 0.11 | 0.36 | 1.2 x | 4.1 x | 31 KB |
-| pugixml | 0.41 | 0.45 | 0.40 | 0.42 | 1.31 | 0.27 | 0.17 | 0.76 | 1.1 x | 2.9 x | 20 KB |
-| pugixml, in place | 0.41 | 0.44 | 0.41 | 0.41 | 1.34 | 0.25 | 0.17 | 0.80 | 0.1 x | 1.9 x | 20 KB |
-| tinyxml2 | 0.15 | 0.17 | 0.14 | - | 0.35 | 0.14 | 0.06 | 0.21 | 1.1 x | 4.8 x | 20 KB |
-| expat | 0.06 | 0.10 | 0.10 | 0.10 | 0.26 | 0.06 | 0.06 | 0.10 | 0 | 0 | 132 KB |
+| **tfsxml, C** | 0.73 | 0.84 | 0.79 | 0.80 | 5.72 | 0.47 | 0.26 | 2.48 | 0 | 0 | 15 KB |
+| **tfsxml, C++** | 0.79 | 0.94 | 0.88 | 0.83 | 5.68 | 0.48 | 0.31 | 2.48 | 0 | 0 | 17 KB |
+| **tfsxml, tinyxml2 layer** | 0.20 | 0.25 | 0.23 | 0.23 | 0.74 | 0.16 | 0.11 | 0.37 | 1.2 x | 4.1 x | 31 KB |
+| pugixml | 0.41 | 0.45 | 0.41 | 0.41 | 1.31 | 0.27 | 0.17 | 0.78 | 1.1 x | 2.9 x | 20 KB |
+| pugixml, in place | 0.41 | 0.44 | 0.42 | 0.42 | 1.34 | 0.25 | 0.17 | 0.81 | 0.1 x | 1.9 x | 20 KB |
+| tinyxml2 | 0.15 | 0.17 | 0.15 | - | 0.35 | 0.14 | 0.06 | 0.22 | 1.1 x | 4.8 x | 20 KB |
+| expat | 0.07 | 0.10 | 0.10 | 0.09 | 0.27 | 0.06 | 0.05 | 0.11 | 0 | 0 | 132 KB |
 | libxml2 | 0.06 | 0.08 | 0.08 | - | 0.15 | 0.04 | 0.04 | 0.09 | 1.7 x | 10.4 x | 168 KB |
 
 ### Speed with JSON
@@ -428,7 +428,7 @@ XML:
 
 | Library | Pros | Cons |
 |---|---|---|
-| **tfsxml** | No allocation, the content can be provided in several chunks: it does not need to be whole in memory<br>Fastest with all the tested contents (1.06 to 1.25 GB/s with mixed content), for reading everything or only a part<br>Smallest (18 KB), C89 with a C++11 interface, 1 file and 1 header<br>What is before an error is provided | Few errors are reported<br>Content is read only once and in order, no tree (except with the tinyxml2 layer)<br>No custom entities, no writing |
+| **tfsxml** | No allocation, the content can be provided in several chunks: it does not need to be whole in memory<br>Fastest with all the tested contents (1.11 to 1.33 GB/s with mixed content), for reading everything or only a part<br>Smallest (19 KB), C89 with a C++11 interface, 1 file and 1 header<br>What is before an error is provided | Few errors are reported<br>Content is read only once and in order, no tree (except with the tinyxml2 layer)<br>No custom entities, no writing |
 | [pugixml](https://github.com/zeux/pugixml) | Fast (0.33 to 0.54 GB/s with mixed content)<br>Tree which can be modified, XPath, writing<br>UTF-16 and UTF-32 | Whole content in memory, plus 1.1 to 4.8 times its size<br>Some errors are not reported (attribute twice, 2 roots)<br>No custom entities |
 | [tinyxml2](https://github.com/leethomason/tinyxml2) | Simple interface, tree which can be modified, writing<br>1 file and 1 header | Slow (0.11 to 0.15 GB/s with mixed content)<br>Whole content in memory, plus 1.3 to 8.5 times its size<br>Text after a CDATA section must be read separately<br>No custom entities |
 | [expat](https://github.com/libexpat/libexpat) | Reports all the tested errors<br>Low memory, content in several chunks<br>Custom entities, several encodings | Slow (0.08 to 0.14 GB/s with mixed content)<br>Callbacks: the caller must keep the context<br>Big (158 KB) |

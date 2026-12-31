@@ -7,7 +7,7 @@ on:
 jobs:
 
   Variants:
-    runs-on: ubuntu-26.04
+    runs-on: ubuntu-26.04-arm
     strategy:
       matrix:
         Copy: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
@@ -17,16 +17,13 @@ jobs:
       - name: Variants
         run: |
           echo "REF $(lscpu | grep -E 'Model name' | head -1)"
+          gcc --version | head -1
           cd Source/Bench
-          export CF="-march=x86-64 -mtune=generic"
           echo "REF XML, C"
-          bash Variants/blv.sh xml "E8 I1 I2 I3 I4" 6 3
+          bash Variants/blv.sh xml "T0 E4 E5 S5 T5 U5" 5 2
           echo "REF XML, C++"
-          L=1 bash Variants/blv.sh xml "E8 I1 I2 I3 I4" 6 2
-          echo "REF XML, fichiers"
-          python3 Variants/gen.py Variants/f2
-          mkdir -p Variants/a && export B=$PWD S=$PWD/Variants && cp Variants/xml/v/[EI][0-9].c Variants/v/ && bash Variants/rl.sh "E8 I1 I2 I3 I4" 4 2 "f2/*.xml"
+          L=1 bash Variants/blv.sh xml "T0 E4 E5 S5 T5 U5" 5 2
           echo "REF JSON, C"
-          bash Variants/blv.sh json "J0 K9 K10 K11" 6 3
+          bash Variants/blv.sh json "J0 S0 T1 U1" 5 2
           echo "REF JSON, C++"
-          L=1 bash Variants/blv.sh json "J0 K9 K10 K11" 6 2
+          L=1 bash Variants/blv.sh json "J0 S0 T1 U1" 5 2

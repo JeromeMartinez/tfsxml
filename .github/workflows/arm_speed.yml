@@ -19,9 +19,6 @@ jobs:
           echo "REF $(lscpu | grep -E 'Model name' | head -1)"
           cd Source/Bench
           echo "REF XML, C"
-          bash Variants/blv.sh xml "T0 E5 M1 M2 M3 M4 M5 M6" 4 2
+          bash Variants/blv.sh xml "T0n0 T0n1 T0n2 T0n3 E5n0 E5n1 E5n2 E5n3 M5n0 M5n1 M5n2 M5n3" 4 2
           echo "REF XML, C++"
-          L=1 bash Variants/blv.sh xml "T0 E5 M1 M5 M6" 4 2
-          echo "REF XML, fichiers"
-          python3 Variants/gen.py Variants/f2
-          mkdir -p Variants/a && export B=$PWD S=$PWD/Variants && bash Variants/rl.sh "T0 E4 E5 T5 M5" 4 2 "f2/*.xml"
+          L=1 bash Variants/blv.sh xml "T0n0 T0n1 T0n2 T0n3 E5n0 E5n1 E5n2 E5n3 M5n0 M5n1 M5n2 M5n3" 4 2

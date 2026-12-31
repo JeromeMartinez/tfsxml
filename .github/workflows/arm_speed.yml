@@ -6,11 +6,12 @@ on:
 
 jobs:
 
-  Variants:
-    runs-on: ubuntu-26.04-arm
+  Json:
+    runs-on: ${{ matrix.os }}
     strategy:
       matrix:
-        Copy: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]
+        os: [ubuntu-26.04, ubuntu-26.04-arm]
+        Copy: [1, 2, 3, 4, 5, 6, 7]
       fail-fast: false
     steps:
       - uses: actions/checkout@v6
@@ -18,7 +19,28 @@ jobs:
         run: |
           echo "REF $(lscpu | grep -E 'Model name' | head -1)"
           cd Source/Bench
+          [ "$(uname -m)" = x86_64 ] && export CF="-march=x86-64 -mtune=generic" && v="J0 K9 Q1 Q2" || v="J0 W0 Q1 Q2"
+          echo "REF JSON, C"
+          bash Variants/jp/blp.sh "$v" 5 2
+          echo "REF JSON, C++"
+          L=1 bash Variants/jp/blp.sh "$v" 5 2
+          echo "REF JSON, formes, C"
+          bash Variants/jp/rlj.sh "$v" 4 3
+          echo "REF JSON, formes, C++"
+          L=1 bash Variants/jp/rlj.sh "$v" 4 3
+
+  Xml:
+    runs-on: ubuntu-26.04-arm
+    strategy:
+      matrix:
+        Copy: [1, 2, 3, 4, 5, 6]
+      fail-fast: false
+    steps:
+      - uses: actions/checkout@v6
+      - name: Variants
+        run: |
+          echo "REF $(lscpu | grep -E 'Model name' | head -1)"
+          cd Source/Bench
+          export PADMAX=255
           echo "REF XML, C"
-          bash Variants/blv.sh xml "T0n0 T0n1 T0n2 T0n3 E5n0 E5n1 E5n2 E5n3 M5n0 M5n1 M5n2 M5n3" 4 2
-          echo "REF XML, C++"
-          L=1 bash Variants/blv.sh xml "T0n0 T0n1 T0n2 T0n3 E5n0 E5n1 E5n2 E5n3 M5n0 M5n1 M5n2 M5n3" 4 2
+          bash Variants/blv.sh xml "T0 E4 E5 M5" 16 2

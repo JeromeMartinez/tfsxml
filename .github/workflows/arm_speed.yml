@@ -18,4 +18,5 @@ jobs:
       - name: Speed
         run: |
           echo "REF $(lscpu | grep -E 'Model name' | head -1)"
-          bash Source/Bench/Variants/long.sh "L0 L1 L2" 4
+          bash Source/Bench/Variants/long.sh "L0 L2 S1 S2 S3 V1" 4
+          bash Source/Bench/Variants/cpp.sh "H0 H1" 4 L0

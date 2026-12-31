@@ -107,6 +107,12 @@ size of the content, so the sanitizers detect a read outside of it.
 `Files/Stream/Lengths.xml` and `Json/Stream/Lengths.json` mix lengths up to
 40 bytes, they are tested with all the split points.
 
+`test_mixed_contents` builds XML contents with texts of 0 to 149 bytes,
+references (valid or not) and CDATA sections, always the same ones, and compares
+all the ways to decode them with the expected content, with all data at once and
+in chunks. `test_ends` puts what looks like the end of a comment, CDATA section or
+processing instruction at each place of contents up to 69 bytes.
+
 ### Time complexity
 
 `RegressionTest_Time.c` builds contents made of a pattern repeated a lot of

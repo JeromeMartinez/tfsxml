@@ -20,9 +20,11 @@
 #endif
 
 #if defined(__GNUC__)
-    #define NOINLINE __attribute__((noinline, cold))
+    #define NOINLINE __attribute__((noinline))
+    #define COLD __attribute__((noinline, cold))
 #else
     #define NOINLINE
+    #define COLD
 #endif
 
 struct sink
@@ -50,7 +52,7 @@ struct sink
 
 private:
     /* Not used during the measures, so not inline: the code of the measures is only a few instructions */
-    NOINLINE void store(char Type, std::string_view Value)
+    COLD void store(char Type, std::string_view Value)
     {
         if (Check)
         {
@@ -66,7 +68,7 @@ private:
             *Dump += ' ';
         }
     }
-    NOINLINE void store(double Value)
+    COLD void store(double Value)
     {
         if (Check)
             hash((const char*)&Value, sizeof(Value));

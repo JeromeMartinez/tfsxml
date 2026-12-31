@@ -119,15 +119,18 @@ static std::string generate_other(generator& Generator, int Kind, size_t Size, s
 namespace lib0
 {
     static buffer Buffer;
-    static void add(sink& Sink, char Type, const tfsjson_string& Value)
+    /* Not inline, so the usual case is without function call, as with the other libraries */
+    static NOINLINE void add_encoded(sink& Sink, char Type, const tfsjson_string& Value)
     {
-        if (!(Value.flags & TFSJSON_ENCODED))
-        {
-            Sink.add(Type, std::string_view(Value.buf, Value.len));
-            return;
-        }
         char* const Data = Buffer.reserve(Value.len + 1);
         Sink.add(Type, std::string_view(Data, tfsjson_decode_buffer(Data, Value.len + 1, &Value)));
+    }
+    static void add(sink& Sink, char Type, const tfsjson_string& Value)
+    {
+        if (Value.flags & TFSJSON_ENCODED)
+            add_encoded(Sink, Type, Value);
+        else
+            Sink.add(Type, std::string_view(Value.buf, Value.len));
     }
     /* Return false if the content is truncated or refused */
     static bool level(tfsjson_parser& P, sink& Sink, int Depth)

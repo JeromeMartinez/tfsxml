@@ -531,14 +531,14 @@ private:
     void* Alloc(size_t size) const
     {
         if (size > _blockLeft) {
-            AllocBlock(size);
+            AllocBlock();
         }
         void* const p = _blockPos;
         _blockPos += size;
         _blockLeft -= size;
         return p;
     }
-    void AllocBlock(size_t size) const;
+    void AllocBlock() const;
     char* NewBlock(size_t size) const;
     void FreeAll();
     const char* Decode(char* start, size_t len, unsigned flags) const;

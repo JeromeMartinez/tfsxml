@@ -1,7 +1,7 @@
 #!/bin/bash
 # long.sh "variantes" tours : programme C du banc d'essai avec chaque variante, et RapidJSON SAX en place. Meilleure valeur, 2 alignements du code
 cd "$(dirname "$0")/.."; B=build/long; mkdir -p $B/o
-[ -d $B/o/rapidjson ] || { git init -q $B/o/rapidjson; git -C $B/o/rapidjson fetch -q --depth 1 https://github.com/Tencent/rapidjson.git 297637bc0a0f00dc504dbc1a47ebdaa577f8ae19.*/\1/p' get-others.sh); git -C $B/o/rapidjson -c advice.detachedHead=false checkout -q FETCH_HEAD; }
+[ -d $B/o/rapidjson ] || { git init -q $B/o/rapidjson; git -C $B/o/rapidjson fetch -q --depth 1 https://github.com/Tencent/rapidjson.git 297637bc0a0f00dc504dbc1a47ebdaa577f8ae19; git -C $B/o/rapidjson -c advice.detachedHead=false checkout -q FETCH_HEAD; }
 for v in $1; do for k in 0 1; do
     { echo "__asm__(\".section .text.a_pad,\\\"ax\\\"\\n.globl tfs_pad\\ntfs_pad:\\n.skip $((32*k+16)), 0\\n.text\");"; cat Variants/json/$v.c; } > $B/$v.$k.c
     { gcc -O2 $CF -ffunction-sections -I../tfsjson -c $B/$v.$k.c -o $B/$v.$k.o && g++ -std=c++17 -O2 -DLIBRARY=0 '-DFORMAT="json.h"' -I.. -I. bench.cpp $B/$v.$k.o -Wl,-u,tfs_pad -o $B/$v.$k; } &

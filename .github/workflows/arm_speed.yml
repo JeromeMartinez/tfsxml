@@ -6,11 +6,12 @@ on:
 
 jobs:
 
-  Speed:
-    runs-on: ${{ matrix.os }}
+  # Tables of the README
+  Tables:
+    runs-on: ubuntu-26.04-arm
     strategy:
       matrix:
-        os: [ubuntu-26.04-arm, ubuntu-26.04]
+        Format: [xml]
         Copy: [1, 2, 3, 4, 5]
       fail-fast: false
     steps:
@@ -18,18 +19,26 @@ jobs:
       - name: Speed
         run: |
           echo "REF $(lscpu | grep -E 'Model name' | head -1)"
-          echo "REF cible $(gcc -Q --help=target 2>/dev/null | grep -E '^ *-m(arch|tune|cpu)=' | tr -s ' \t\n' ' ')"
           cd Source/Bench
-          export B=$PWD S=$PWD/Variants
-          python3 Variants/gen.py Variants/f2
-          V="T0 T25 T26"
-          if [ "$(uname -m)" = x86_64 ]; then
-              export CF="-march=x86-64 -mtune=generic" TAG=b
-              echo "REF section base"
-              bash Variants/bl.sh "$V" 5 1
-              bash Variants/rl.sh "$V" 4 1 "f2/*.xml"
-              export CF="-march=x86-64-v3" TAG=v3
-              echo "REF section v3"
-          fi
-          bash Variants/bl.sh "$V" 5 1
-          bash Variants/rl.sh "$V" 4 1 "f2/*.xml"
+          make bench-${{ matrix.Format }} > table.txt 2> errors.txt || true
+          tail -5 errors.txt
+          sed 's/^/REF /' table.txt
+
+  # Other processors, without the content of 1 GB
+  Others:
+    runs-on: ${{ matrix.os }}
+    strategy:
+      matrix:
+        os: [ubuntu-26.04-arm, ubuntu-26.04]
+        Copy: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]
+      fail-fast: false
+    steps:
+      - uses: actions/checkout@v6
+      - name: Speed
+        run: |
+          echo "REF $(lscpu | grep -E 'Model name' | head -1)"
+          lscpu | grep -E 'Model name' | grep -q N2 && exit 0
+          cd Source/Bench
+          make bench-xml HUGE= > table.txt 2> errors.txt || true
+          tail -5 errors.txt
+          sed 's/^/REF /' table.txt

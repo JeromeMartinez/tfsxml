@@ -12,15 +12,17 @@ x tfsxml_enter: at most 1023 levels can be entered, -1 is returned for a deeper 
 + tfsxml_feed, tfsxml_finish: more data, end of the data (difference between complete and truncated content)
 + tfsxml_equal, tfsxml_type, tfsxml_decode_buffer, tfsxml_to_int64, tfsxml_to_uint64, tfsxml_to_double, tfsxml_to_bool
 + Benchmark and comparison with other XML and JSON libraries (Source/Bench)
-+ Faster (more than 2 times for reading a whole content): content is searched by blocks of 16 bytes with SSE2 on x86-64 processors, NEON on ARM64 processors
-  and the SIMD instructions of WebAssembly (-msimd128), 32 or 64 bytes with AVX2 if the processor has it (checked at runtime), by words of 8 bytes on other
-  64-bit processors (TFSXML_NO_AVX2, TFSXML_NO_SSE2, TFSXML_NO_NEON, TFSXML_NO_WORD, and same with TFSJSON, for not using them), short names, attributes and
-  texts have a dedicated code, numbers are converted without strtod() if possible, decoding in a buffer searches and copies at the same time
++ Faster (more than 2 times for reading a whole content): content is searched by blocks of 16 bytes, or 64 bytes if it is long, with SSE2 on x86-64
+  processors (AVX2 for long contents if the processor has it, checked at runtime), NEON on ARM64 processors and the SIMD instructions of WebAssembly
+  (-msimd128), by words of 8 bytes on other 64-bit processors (TFSXML_NO_AVX2, TFSXML_NO_SSE2, TFSXML_NO_NEON, TFSXML_NO_WORD, and same with TFSJSON,
+  for not using them), short names, attributes and texts have a dedicated code, which lets the processor predict the length of names and indentations,
+  numbers are converted without strtod() if possible, decoding in a buffer searches and copies at the same time
 + tfsxml: elements not read are skipped by blocks of 64 bytes, finding a value is 2 times faster
-+ tinyxml2 compatibility layer: values and names having nothing to decode are no longer copied
++ tinyxml2 compatibility layer: values and names are used, and decoded if possible, directly in the copy of the content
+  made by the layer (were always copied again)
 + TFSXML_OK, TFSXML_END, TFSXML_MORE: names of the returned values
 + tfsxml.h, tfsjson.h: C++11 layers, loops on elements and attributes, values without copy (view(), std::string_view or
-  its replacement before C++17)
+  its replacement before C++17), decoded if needed in a buffer which is not filled with zeros first (tfsxml::buffer, tfsjson::buffer)
 + TFSXML_ENCODED, TFSJSON_ENCODED: know if a content must be decoded
 x tfsxml_leave: works at any depth (the count of entered elements was unknown after 31 levels)
 + tfsjson: JSON parser with the same principles as tfsxml (tfsjson.h, tfsjson.c, tfsjson library),
@@ -33,6 +35,9 @@ x tfsxml_leave: works at any depth (the count of entered elements was unknown af
 + Regression test: generated documents compared with tinyxml2 (XML) and Python (JSON), speed of tfsjson
 + CI: Visual Studio solutions, WebAssembly, corpus of the fuzzers kept between 2 runs
 x tinyxml2 compatibility layer: quadratic time with a lot of attributes in an element, or with a lot of "&#" without valid reference
+x tinyxml2 compatibility layer: quadratic time if the line numbers are not read in the order of the document
+x tinyxml2 compatibility layer: wrong line numbers or crash with several threads reading a document in a way accepted by tinyxml2
+  (different elements, or document already read by a thread), now tested with ThreadSanitizer
 x tfsxml_value: the value is returned as soon as its end is known, the rest of the element is skipped by the next call
   (was waiting for the end of the element, with quadratic time when data is provided in chunks)
 x tfsxml_decode: "<![CDATA[...]]>" in an attribute value having an entity was decoded as a CDATA section, now kept as is

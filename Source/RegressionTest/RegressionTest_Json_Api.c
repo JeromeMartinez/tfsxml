@@ -634,43 +634,111 @@ static void test_finish(void) {
 ------------------------------------------------------------------------- **/
 
 static void test_long_contents(void) {
-    static char json[400], expected[400], decoded[400];
-    static const char* const items[5] = { "", "\\n", "\\\"", "\\\\", "[]{}" };
-    static const char* const results[5] = { "", "\n", "\"", "\\", "[]{}" };
+    static char json[500], expected[400], decoded[400];
+    static const char* const items[5] = { "", "[]{}", "\\n", "\\\"", "\\\\" };
+    static const char* const results[5] = { "", "[]{}", "\n", "\"", "\\" };
     unsigned kind, size, i, errors = 0;
     for (kind = 0; kind < 5; kind++) {
         const unsigned len = (unsigned)strlen(items[kind]);
         const unsigned result_len = (unsigned)strlen(results[kind]);
         for (size = 0; size < 200; size++) {
-            for (i = 0; i <= size; i++) { /* Place of the item */
+            for (i = 0; i <= 2 * size + 1; i++) {
+                const unsigned place = i / 2; /* Of the item */
+                const int is_last = i & 1; /* Else there is a string after the number */
                 char* q = json;
                 memcpy(q, "[[\"", 3);
                 q += 3;
-                memset(q, 'x', i);
-                memcpy(q + i, items[kind], len);
-                memset(q + i + len, 'x', size - i);
+                memset(q, 'x', place);
+                memcpy(q + place, items[kind], len);
+                memset(q + place + len, 'x', size - place);
                 q += size + len;
-                memcpy(q, "\"],7]", 5);
-                q += 5;
-                memset(expected, 'x', i);
-                memcpy(expected + i, results[kind], result_len);
-                memset(expected + i + result_len, 'x', size - i);
+                memcpy(q, "\"],7,\"\\n", 8);
+                q += is_last ? 4 : 8;
+                if (!is_last) {
+                    memset(q, 'x', 70);
+                    q += 70;
+                    *q++ = '"';
+                }
+                *q++ = ']';
+                memset(expected, 'x', place);
+                memcpy(expected + place, results[kind], result_len);
+                memset(expected + place + result_len, 'x', size - place);
                 expected[size + result_len] = '\0';
 
                 /* Read, then skipped */
                 if (tfsjson_init(&p, json, (unsigned)(q - json), 0) || tfsjson_next(&p, &n) || tfsjson_enter(&p) || tfsjson_next(&p, &n) || tfsjson_enter(&p)
-                    || tfsjson_next(&p, &n) || tfsjson_value(&p, &v)
+                    || tfsjson_next(&p, &n) || tfsjson_value(&p, &v) || !(v.flags & TFSJSON_ENCODED) != (kind < 2)
                     || tfsjson_decode_buffer(decoded, v.len + 1, &v) != size + result_len || strcmp(decoded, expected) || !end_is("]") || !next_is(NULL, TFSJSON_NUMBER)) {
                     errors++;
                 }
                 if (tfsjson_init(&p, json, (unsigned)(q - json), 0) || tfsjson_next(&p, &n) || tfsjson_enter(&p) || tfsjson_next(&p, &n)
-                    || !next_is(NULL, TFSJSON_NUMBER) || !value_is("7", TFSJSON_NUMBER) || !end_is("]")) {
+                    || !next_is(NULL, TFSJSON_NUMBER) || !value_is("7", TFSJSON_NUMBER) || (!is_last && !next_is(NULL, TFSJSON_STRING)) || !end_is("]")) {
                     errors++;
                 }
             }
         }
     }
     CHECK(!errors);
+}
+
+/* Any number of escape sequences, any length, end at any place (even in an escape sequence). The buffers have the exact size, so an access outside of them is
+ * detected by the sanitizers */
+static void test_escapes(void) {
+    static const char* const items[][2] = { { "\\n", "\n" }, { "\\\"", "\"" }, { "\\\\", "\\" }, { "\\u00e9", "\xC3\xA9" }, { "\\uD83D\\uDE00", "\xF0\x9F\x98\x80" } };
+    trace json, expected, decoded;
+    unsigned long seed = 1;
+    unsigned i, errors = 0;
+    trace_init(&json);
+    trace_init(&expected);
+    trace_init(&decoded);
+    for (i = 0; i < 4000; i++) {
+        const unsigned size = i / 8 % 200;
+        unsigned j, count = 0;
+        char* content;
+        json.len = expected.len = 0;
+        trace_puts(&json, "[\"");
+        for (j = 0; j < size; j++) {
+            seed = (seed * 1103515245 + 12345) & 0x7FFFFFFF;
+            if ((seed >> 16) % (2u << (i & 7))) {
+                trace_puts(&json, "x");
+                trace_puts(&expected, "x");
+            }
+            else {
+                const char* const* const item = items[(seed >> 24) % 5];
+                trace_puts(&json, item[0]);
+                trace_puts(&expected, item[1]);
+                count++;
+            }
+        }
+        trace_puts(&json, "\",\"\\t\"]");
+        content = (char*)malloc(json.len);
+        if (!content) {
+            errors++;
+            break;
+        }
+        memcpy(content, json.buf, json.len);
+        if (tfsjson_init(&p, content, (unsigned)json.len, 0) || tfsjson_next(&p, &n) || tfsjson_enter(&p) || tfsjson_next(&p, &n) || tfsjson_value(&p, &v)
+            || v.len != json.len - 9 || !(v.flags & TFSJSON_ENCODED) != !count) {
+            errors++;
+            v.len = 0;
+        }
+        for (j = 0; j <= v.len; j++) {
+            tfsjson_string part = v;
+            char* const buf = (char*)malloc(j + 1);
+            part.len = j;
+            decoded.len = 0;
+            tfsjson_decode(&decoded, &part, decode_append);
+            errors += !buf || tfsjson_decode_buffer(buf, j + 1, &part) != decoded.len || memcmp(buf, decoded.len ? decoded.buf : "", decoded.len) || buf[decoded.len];
+            free(buf);
+        }
+        errors += decoded.len != expected.len || (expected.len && memcmp(decoded.buf, expected.buf, expected.len));
+        errors += !next_is(NULL, TFSJSON_STRING) || tfsjson_value(&p, &v) || !tfsjson_equal(v, "\t") || !end_is("]");
+        free(content);
+    }
+    CHECK(!errors);
+    trace_free(&json);
+    trace_free(&expected);
+    trace_free(&decoded);
 }
 
 /* 3 members in an array, with these whitespaces, name and value, and what follows: the usual cases are read by blocks if there is enough content. The buffer has
@@ -835,6 +903,7 @@ int test_json_api(void) {
     test_conversions();
     test_finish();
     test_long_contents();
+    test_escapes();
     test_lengths();
     test_digits();
     return failures;

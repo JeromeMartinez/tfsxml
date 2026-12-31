@@ -18,10 +18,18 @@ jobs:
       - name: Speed
         run: |
           echo "REF $(lscpu | grep -E 'Model name' | head -1)"
+          echo "REF cible $(gcc -Q --help=target 2>/dev/null | grep -E '^ *-m(arch|tune|cpu)=' | tr -s ' \t\n' ' ')"
           cd Source/Bench
           export B=$PWD S=$PWD/Variants
-          bash Variants/bt.sh "T0 T6 T12" 3
+          python3 Variants/gen.py Variants/f2
+          V="T0 T25 T26"
           if [ "$(uname -m)" = x86_64 ]; then
-              echo "REF sans AVX2"
-              CF="-Dtfsxml_has_avx2()=0 -Wno-unused-function" TAG=n bash Variants/bt.sh "T0 T6 T12" 2
+              export CF="-march=x86-64 -mtune=generic" TAG=b
+              echo "REF section base"
+              bash Variants/bl.sh "$V" 5 1
+              bash Variants/rl.sh "$V" 4 1 "f2/*.xml"
+              export CF="-march=x86-64-v3" TAG=v3
+              echo "REF section v3"
           fi
+          bash Variants/bl.sh "$V" 5 1
+          bash Variants/rl.sh "$V" 4 1 "f2/*.xml"

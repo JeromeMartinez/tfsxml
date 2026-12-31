@@ -11,15 +11,11 @@ jobs:
     runs-on: ubuntu-26.04-arm
     strategy:
       matrix:
-        Copy: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20]
+        Copy: [1, 2, 3, 4, 5, 6, 7, 8]
       fail-fast: false
     steps:
       - uses: actions/checkout@v6
       - name: Speed
         run: |
           echo "REF $(lscpu | grep -E 'Model name' | head -1)"
-          lscpu | grep -E 'Model name' | grep -q N2 && exit 0
-          cd Source/Bench
-          make bench-json > table.txt 2> errors.txt || true
-          tail -5 errors.txt
-          sed 's/^/REF /' table.txt
+          bash Source/Bench/Variants/lay/measure.sh 5

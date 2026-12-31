@@ -11,14 +11,26 @@ jobs:
     strategy:
       matrix:
         os: [ubuntu-26.04-arm, ubuntu-26.04]
-        Copy: [1, 2, 3, 4, 5]
+        Copy: [1, 2, 3, 4]
+        exclude:
+          - os: ubuntu-26.04
+            Copy: 4
       fail-fast: false
     steps:
       - uses: actions/checkout@v6
-      - name: Speed
+      - name: Tables
         run: |
           echo "REF $(lscpu | grep -E 'Model name' | head -1)"
           echo "REF cible $(gcc -Q --help=target 2>/dev/null | grep -E '^ *-m(arch|tune|cpu)=' | tr -s ' \t\n' ' ')"
+          cd Source/Bench
+          [ "$(uname -m)" = x86_64 ] && export HUGE=
+          for f in xml json; do
+              make bench-$f > table.txt 2> errors.txt || true
+              tail -5 errors.txt
+              sed 's/^/REF /' table.txt
+          done
+      - name: Variants
+        run: |
           cd Source/Bench
           export B=$PWD S=$PWD/Variants
           python3 Variants/gen.py Variants/f2

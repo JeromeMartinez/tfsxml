@@ -29,6 +29,7 @@ SOFTWARE.
  * Each file (except .txt files) is parsed with the API of the compatibility
  * layer with several parsing options, the dump of the results (see
  * RegressionTest_TinyXml2.h) is compared with the content of FILE.txt.
+ * Its values are also decoded with tfsxml_decode(), with the same result.
  * The use by several threads and the time complexity are then tested.
  * --update     FILE.txt is written
  * --reference  the dump is compared with the one from tinyxml2 instead of
@@ -439,6 +440,12 @@ int main(int argc, char* argv[])
             continue;
         }
         checked++;
+        const std::string difference = check_decode((const uint8_t*)data.data(), data.size());
+        if (!difference.empty()) {
+            printf("%s: value not decoded by tfsxml as tinyxml2 does\n%s", name.c_str(), difference.c_str());
+            failed++;
+            continue;
+        }
         const std::string result = dump_all(data, false);
         if (dump) {
             printf("######## %s\n%s", name.c_str(), result.c_str());

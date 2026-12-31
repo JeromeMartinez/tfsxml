@@ -1,6 +1,6 @@
 #!/bin/bash
 # cx.sh bibliotheque "noms" places tours : couche C++ (1, noms = entetes) ou couche tinyxml2 (2, noms = couches) avec la version C de $C ; places des fonctions tirees au hasard
-S=${S:-$PWD/Variants}; B=${B:-$PWD}; cd $S; mkdir -p a; L=$1; K=${3:-4}; J=$(nproc); C=${C:-X0}
+S=${S:-$PWD/Variants}; B=${B:-$PWD}; cd $S; mkdir -p a; L=$1; K=${3:-4}; J=$(nproc); C=${C:-F0}
 [ a/l_$C$TAG.s -nt v/$C.c ] || ${CC:-gcc} -O2 -ffunction-sections $CF -Iv -S v/$C.c -o a/l_$C$TAG.s
 for n in $2; do echo "${CXX:-g++} -std=c++17 -O2 -ffunction-sections $CF -DLIBRARY=$L '-DFORMAT=\"xml.h\"' -I$n -I$B/.. -I$B -S $B/bench.cpp -o a/m_$n$TAG.s"; [ $L = 2 ] && echo "${CXX:-g++} -std=c++11 -O2 -ffunction-sections $CF -Dtinyxml2=tfsxml_tinyxml2 -I$n/tfsxml -Iv -S v/$n.cpp -o a/t_$n$TAG.s"; done | xargs -P $J -d '\n' -n 1 bash -c
 for n in $2; do for k in $(seq 0 $((K-1))); do b=a/c_$n.$k$TAG; t=; [ $L = 2 ] && t="python3 pad2.py a/t_$n$TAG.s $b.3.s $k &&"; echo "$t python3 pad.py a/l_$C$TAG.s $b.1.s $k; python3 pad2.py a/m_$n$TAG.s $b.2.s $k; ${CXX:-g++} $b.[123].s -o $b && rm -f $b.[123].s"; done; done | xargs -P $J -d '\n' -n 1 bash -c

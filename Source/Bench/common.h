@@ -49,6 +49,7 @@ struct sink
     }
 
 private:
+    /* Not used during the measures, so not inline: the code of the measures is only a few instructions */
     NOINLINE void store(char Type, std::string_view Value)
     {
         if (Check)

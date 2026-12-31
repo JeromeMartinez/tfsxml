@@ -130,8 +130,13 @@ namespace lib0
         bool Has_Elements = false;
         for (;;)
         {
-            if (!Has_Elements && (Result = tfsxml_text(&P, &Text)) == TFSXML_MORE)
-                break;
+            if (!Has_Elements) /* Else the text is not used, so it is not requested */
+            {
+                if ((Result = tfsxml_text(&P, &Value)) == TFSXML_MORE)
+                    break;
+                if (Result == TFSXML_OK)
+                    Text = Value;
+            }
             if ((Result = tfsxml_next(&P, &Name)) != TFSXML_OK)
                 break;
             if (tfsxml_type(&Name) != TFSXML_ELEMENT)
@@ -334,8 +339,12 @@ namespace pugixml_common
                 if (Depth < Depth_Max)
                     level(Child, Sink, Depth + 1);
             }
-        if (!Has_Elements && *Node.child_value())
-            Sink.add('T', Node.child_value());
+        if (!Has_Elements)
+        {
+            const char* const Text = Node.child_value();
+            if (*Text)
+                Sink.add('T', Text);
+        }
         Sink.add('>');
     }
     static bool load(pugi::xml_document& Document, const content& Content, bool In_Place)

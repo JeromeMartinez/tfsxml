@@ -55,7 +55,7 @@ extern "C"
 
 static const size_t Size_Small = 1000;
 static const size_t Size_Medium = 100000;
-static const size_t Size_Big = 3000000;
+static const size_t Size_Big = 10000000;
 static const size_t Size_Huge = 1000000000;
 static const library& Library = *Libraries[0];
 static volatile uint64_t Sink_Sum;
@@ -128,7 +128,7 @@ static double measure(function Function, documents& Documents)
 {
     std::vector<double> Best(Documents.Parts.size(), 1e9);
     double Total = 0, Time;
-    for (int Run = 0; Run < 4 || Total < 0.03; Run++) /* The first one has to get the memory from the system */
+    for (int Run = 0; Run < 4 || Total < 0.1; Run++) /* The first one has to get the memory from the system */
         for (size_t i = 0; i < Best.size(); i++)
         {
             sink Sink;

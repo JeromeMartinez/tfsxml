@@ -31,6 +31,7 @@ SOFTWARE.
  * with several parsing options. Errors, nodes, values, line numbers, results
  * of the API functions and printed content must be the same.
  * Without it, the compatibility layer is only checked by the sanitizers.
+ * Values are also decoded with tfsxml_decode(), with the same result.
  */
 
 #ifdef _MSC_VER
@@ -56,6 +57,11 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size)
             abort();
         }
 #endif
+    }
+    const std::string difference = check_decode(data, size);
+    if (!difference.empty()) {
+        fprintf(stderr, "value not decoded by tfsxml as tinyxml2 does\ninput: %s\n%s", escape(data, size).c_str(), difference.c_str());
+        abort();
     }
     return 0;
 }

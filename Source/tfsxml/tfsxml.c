@@ -46,7 +46,8 @@ SOFTWARE.
  *
  * priv checked:
  * count of levels of the skip in progress,
- * else, if there is a state, length already checked of the item starting at priv->buf (it is returned to the caller, so nothing is consumed)
+ * else, if there is a state, length already checked of the item starting at priv->buf (it is returned to the caller, so nothing is consumed),
+ * else length of the last start tag name, only for predicting the length of the next end tag name
  */
 #define TFSXML_HEADER   1u
 #define TFSXML_OPEN     2u
@@ -465,8 +466,22 @@ static TFSXML_INLINE size_t tfsxml_first_jump(tfsxml_jump found, int bits) {
 }
 #endif
 
-/* Element name, or another control character */
-static TFSXML_INLINE int tfsxml_short_name(const char* p, size_t* len) {
+/* Same as len, but what follows does not wait for it if it is the expected one, because the processor predicts the branch. The empty assembly instruction
+ * prevents the compiler from removing this branch */
+static TFSXML_INLINE size_t tfsxml_expect(size_t len, size_t expected) {
+#if defined(__GNUC__) && !defined(__wasm__)
+    if (TFSXML_LIKELY(len == expected)) {
+        __asm__("" : "+r"(expected));
+        return expected;
+    }
+#else
+    (void)expected;
+#endif
+    return len;
+}
+
+/* Element name, or another control character. expected: length of the last start tag name, NULL if this name is not the one of an end tag */
+static TFSXML_INLINE int tfsxml_short_name(const char* p, size_t* len, const unsigned* expected) {
 #if defined(TFSXML_BLOCK_16) && !defined(TFSXML_NEON)
     tfsxml_block x;
     tfsxml_mask found;
@@ -475,7 +490,7 @@ static TFSXML_INLINE int tfsxml_short_name(const char* p, size_t* len) {
     if (!TFSXML_LIKELY(found)) {
         return 0;
     }
-    *len = tfsxml_first_jump(found, 1);
+    *len = expected ? tfsxml_expect(TFSXML_FIRST(found), *expected) : tfsxml_first_jump(found, 1);
     return 1;
 #elif defined(TFSXML_WORD)
     size_t i;
@@ -484,13 +499,14 @@ static TFSXML_INLINE int tfsxml_short_name(const char* p, size_t* len) {
         memcpy(&x, p + i, 8);
         x = TFSXML_LESS(x, ' ' + 1) | TFSXML_EQUAL(x, '/') | TFSXML_EQUAL(x, '>');
         if (TFSXML_LIKELY(x)) {
-            *len = i + tfsxml_first_jump(x, 8);
+            *len = expected ? tfsxml_expect(i + (tfsxml_first_bit(x) >> 3), *expected) : i + tfsxml_first_jump(x, 8);
             return 1;
         }
     }
     return 0;
 #else
     size_t i = 0;
+    (void)expected;
     while (i < TFSXML_SHORT && !tfsxml_is_name_end(p[i])) {
         i++;
     }
@@ -523,7 +539,7 @@ static TFSXML_INLINE const char* tfsxml_short_attr(const char* p) {
             return NULL;
         }
     }
-    return p + TFSXML_FIRST(found);
+    return p + tfsxml_first_jump(found, 1);
 #else
     size_t i;
     for (i = 0; i < 2 * TFSXML_SHORT; i++) {
@@ -588,7 +604,7 @@ static TFSXML_GENERIC const char* tfsxml_skip_spaces(const char* p, const char* 
 static const char* tfsxml_find_name_end(const char* p, const char* end) {
     while (end - p >= (int)TFSXML_SHORT) {
         size_t len;
-        if (!tfsxml_short_name(p, &len)) {
+        if (!tfsxml_short_name(p, &len, NULL)) {
             p += TFSXML_SHORT;
             continue;
         }
@@ -1201,7 +1217,7 @@ int tfsxml_next(tfsxml_parser* priv, tfsxml_string* n) {
                 if (p[0] != '<' || p[1] != '/' || !tfsxml_short_text(p + 2, '>', &len, &flags)) {
                     return tfsxml_next_generic(priv, n);
                 }
-                p += 3 + len;
+                p += 3 + tfsxml_expect(len, priv->checked);
             }
             if (*p != '<') {
                 if (!tfsxml_short_text(p, '<', &len, &flags)) {
@@ -1212,12 +1228,12 @@ int tfsxml_next(tfsxml_parser* priv, tfsxml_string* n) {
         }
         p++;
         if ((unsigned char)*p > '?') { /* Usual first character of a name */
-            if (!TFSXML_LIKELY(tfsxml_short_name(p, &len))) {
+            if (!TFSXML_LIKELY(tfsxml_short_name(p, &len, NULL))) {
                 return tfsxml_next_long(priv, n, p);
             }
             if (TFSXML_LIKELY(p[len] == '>' || tfsxml_is_name_end(p[len]))) {
                 n->buf = p;
-                n->len = (unsigned)len;
+                n->len = priv->checked = (unsigned)len;
                 n->flags = TFSXML_TYPE(TFSXML_ELEMENT);
                 tfsxml_move(priv, p + len);
                 priv->flags = TFSXML_HEADER | TFSXML_OPEN;
@@ -1226,7 +1242,7 @@ int tfsxml_next(tfsxml_parser* priv, tfsxml_string* n) {
         }
         else if (*p == '/') {
             p++;
-            if (!TFSXML_LIKELY(tfsxml_short_name(p, &len))) {
+            if (!TFSXML_LIKELY(tfsxml_short_name(p, &len, &priv->checked))) {
                 return tfsxml_next_long(priv, n, p);
             }
             if (TFSXML_LIKELY(p[len] == '>')) {
@@ -1449,6 +1465,10 @@ static TFSXML_GENERIC int tfsxml_enter_generic(tfsxml_parser* priv) {
 }
 
 int tfsxml_enter(tfsxml_parser* priv) {
+    if (priv->flags == (TFSXML_HEADER | TFSXML_OPEN) && priv->len && *priv->buf == '>') {
+        tfsxml_move(priv, priv->buf + 1);
+        priv->flags = TFSXML_OPEN;
+    }
     if (TFSXML_LIKELY(priv->flags == TFSXML_OPEN && priv->depth < TFSXML_DEPTH_MAX)) {
         priv->flags = 0;
         priv->depth += TFSXML_DEPTH_ONE;

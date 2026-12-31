@@ -630,7 +630,7 @@ public:
     T get(T default_value = T()) const { to(default_value); return default_value; }
 
 private:
-    bool is_same(const char* s, std::size_t size) const { return buf && len == size && (!size || !std::memcmp(buf, s, size)); }
+    bool is_same(const char* s, std::size_t size) const { return len == size && (size ? !std::memcmp(buf, s, size) : buf != nullptr); }
 
     /* Comparison during the decoding, s is what is not yet compared */
     struct comparison {
@@ -730,7 +730,7 @@ private:
 class attribute_range {
 public:
     attribute_range(document* doc_, unsigned id_) : doc(doc_), id(id_) {}
-    attribute_iterator begin() const { return doc ? attribute_iterator(doc, id) : attribute_iterator(); }
+    inline attribute_iterator begin() const;
     attribute_iterator end() const { return attribute_iterator(); }
 
 private:
@@ -812,6 +812,7 @@ private:
     friend class element;
     friend class iterator;
     friend class attribute_iterator;
+    friend class attribute_range;
 
     void init(const void* data, std::size_t size) {
         id = 0;
@@ -877,6 +878,9 @@ inline iterator& iterator::operator++() {
     }
     return *this;
 }
+
+/* Most usual case first: no attribute before the end of the start tag */
+inline attribute_iterator attribute_range::begin() const { return doc && (!doc->p.len || *doc->p.buf != '>') ? attribute_iterator(doc, id) : attribute_iterator(); }
 
 inline attribute_iterator& attribute_iterator::operator++() {
     if (doc->id != id || tfsxml_attr(&doc->p, &a.name, &a.value)) {

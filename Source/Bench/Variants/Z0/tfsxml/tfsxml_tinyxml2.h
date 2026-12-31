@@ -35,10 +35,10 @@ SOFTWARE.
  * Not provided: functions creating or modifying nodes (NewElement(),
  * InsertEndChild(), SetAttribute(), SetText(), DeleteChild()...) and clones.
  *
- * tfsxml finds the markup, the start and end tags are checked with the
- * grammar of tinyxml2, values are decoded the first time they are read.
- * The parsed content is copied (as tinyxml2 does), the content provided to
- * Parse() can be freed after the call.
+ * tfsxml finds the texts, the markup and the attributes, which are checked
+ * with the grammar of tinyxml2, values are decoded the first time they are
+ * read. The parsed content is copied (as tinyxml2 does), the content provided
+ * to Parse() can be freed after the call.
  *
  * Define TFSXML_TINYXML2_NAMESPACE for using another namespace than tinyxml2
  * (e.g. for using it with the original tinyxml2 in the same program).
@@ -84,7 +84,10 @@ class XMLPrinter;
 class XMLNode;
 class TfsxmlParser;
 
-struct TfsxmlBlock { TfsxmlBlock* previous; };
+/* Start of a block of memory */
+struct TfsxmlBlock {
+    TfsxmlBlock* previous;
+};
 
 /* Place of a node in the parsed content */
 union TfsxmlPlace {
@@ -244,13 +247,13 @@ public:
     XMLNode* NextSibling()                      { return _next; }
 
     /** Elements, with the specified name if name is not NULL */
-    const XMLElement* FirstChildElement(const char* name = 0) const     { return FindElement(_firstChild, name); }
+    const XMLElement* FirstChildElement(const char* name = 0) const     { return name ? FindElement(_firstChild, name) : FirstElement(_firstChild); }
     XMLElement* FirstChildElement(const char* name = 0)                 { return const_cast<XMLElement*>(const_cast<const XMLNode*>(this)->FirstChildElement(name)); }
     const XMLElement* LastChildElement(const char* name = 0) const;
     XMLElement* LastChildElement(const char* name = 0)                  { return const_cast<XMLElement*>(const_cast<const XMLNode*>(this)->LastChildElement(name)); }
     const XMLElement* PreviousSiblingElement(const char* name = 0) const;
     XMLElement* PreviousSiblingElement(const char* name = 0)            { return const_cast<XMLElement*>(const_cast<const XMLNode*>(this)->PreviousSiblingElement(name)); }
-    const XMLElement* NextSiblingElement(const char* name = 0) const    { return FindElement(_next, name); }
+    const XMLElement* NextSiblingElement(const char* name = 0) const    { return name ? FindElement(_next, name) : FirstElement(_next); }
     XMLElement* NextSiblingElement(const char* name = 0)                { return const_cast<XMLElement*>(const_cast<const XMLNode*>(this)->NextSiblingElement(name)); }
 
     /** Visit of this node and its children */
@@ -272,10 +275,23 @@ protected:
     enum { TFSXML_RAW = 1 };            /* Flag: the value is not yet decoded */
 
     XMLNode(NodeType type, XMLNode* parent, XMLNode* prev, const char* value, size_t len, const char* pos, unsigned flags, unsigned char detail = 0) :
-        _parent(parent), _firstChild(0), _prev(prev), _next(0), _userData(0), _value(value), _valueLen(len > UINT_MAX ? UINT_MAX : (unsigned)len), _flags((unsigned char)flags), _type((unsigned char)type), _detail(detail) { _place.pos = pos; }
+        _parent(parent),
+        _firstChild(0),
+        _prev(prev),
+        _next(0),
+        _userData(0),
+        _value(value),
+        _valueLen(len > UINT_MAX ? UINT_MAX : (unsigned)len),
+        _flags((unsigned char)flags),
+        _type((unsigned char)type),
+        _detail(detail)
+    {
+        _place.pos = pos;
+    }
     ~XMLNode() {}
 
     void Decode() const;
+    static const XMLElement* FirstElement(const XMLNode* node);
     static const XMLElement* FindElement(const XMLNode* node, const char* name);
 
     XMLNode*                    _parent;        /* NULL for the document */
@@ -285,7 +301,7 @@ protected:
     void*                       _userData;
     mutable const char*         _value;         /* Raw content in the parsed content or decoded value, ended by NUL */
     mutable TfsxmlPlace         _place;
-    unsigned                    _valueLen;      /* Length of the raw content, UINT_MAX if it is bigger */
+    unsigned                    _valueLen;      /* Length of the raw content or of the name, UINT_MAX if it is bigger */
     mutable unsigned char       _flags;         /* Decoding to do */
     unsigned char               _type;          /* NodeType */
     unsigned char               _detail;        /* Element: ElementClosingType, text: true if it is a CDATA section */
@@ -430,7 +446,7 @@ public:
     const XMLAttribute* FindAttribute(const char* name) const;
 
     /** Value of the first child if it is a text, else NULL */
-    const char* GetText() const;
+    const char* GetText() const                 { return _firstChild && _firstChild->ToText() ? _firstChild->Value() : 0; }
 
     /** First child converted to a number or a boolean, XML_NO_TEXT_NODE or XML_CAN_NOT_CONVERT_TEXT if not possible (value is not modified) */
     XMLError QueryIntText(int* ival) const;
@@ -455,8 +471,8 @@ public:
     ElementClosingType ClosingType() const      { return (ElementClosingType)_detail; }
 
 private:
-    XMLElement(XMLNode* parent, XMLNode* prev, const char* name, const char* pos, ElementClosingType closingType, XMLAttribute* rootAttribute) :
-        XMLNode(TFSXML_ELEMENT, parent, prev, name, 0, pos, 0, (unsigned char)closingType), _rootAttribute(rootAttribute) {}
+    XMLElement(XMLNode* parent, XMLNode* prev, const char* name, size_t len, const char* pos, ElementClosingType closingType, XMLAttribute* rootAttribute) :
+        XMLNode(TFSXML_ELEMENT, parent, prev, name, len, pos, 0, (unsigned char)closingType), _rootAttribute(rootAttribute) {}
 
     XMLAttribute*               _rootAttribute;
 };
@@ -510,7 +526,7 @@ private:
     XMLDocument(const XMLDocument&);
     void operator=(const XMLDocument&);
 
-    void ParseBuffer(char* end, bool hasCR, bool keepOnError);
+    void ParseBuffer(const char* xml, size_t nBytes, bool keepOnError);
     void SetError(XMLError error, int lineNum, const char* format, ...);
     void* Alloc(size_t size) const
     {
@@ -681,6 +697,14 @@ private:
 /** -------------------------------------------------------------------------
         Inline functions
 ------------------------------------------------------------------------- **/
+
+inline const XMLElement* XMLNode::FirstElement(const XMLNode* node)
+{
+    while (node && node->_type != TFSXML_ELEMENT) {
+        node = node->_next;
+    }
+    return static_cast<const XMLElement*>(node);
+}
 
 inline XMLElement* XMLNode::ToElement()                         { return _type == TFSXML_ELEMENT ? static_cast<XMLElement*>(this) : 0; }
 inline XMLText* XMLNode::ToText()                               { return _type == TFSXML_TEXT ? static_cast<XMLText*>(this) : 0; }

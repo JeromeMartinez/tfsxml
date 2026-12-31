@@ -583,7 +583,7 @@ public:
 private:
     void set(const tfsjson_string& s) { buf = s.buf; len = s.len; flags = s.flags; }
 
-    bool is_same(const char* s, std::size_t size) const { return buf && len == size && (!size || !std::memcmp(buf, s, size)); }
+    bool is_same(const char* s, std::size_t size) const { return len == size && (size ? !std::memcmp(buf, s, size) : buf != nullptr); }
 
     /* Comparison during the decoding, s is what is not yet compared */
     struct comparison {

@@ -879,7 +879,8 @@ inline iterator& iterator::operator++() {
     return *this;
 }
 
-inline attribute_iterator attribute_range::begin() const { return doc && (doc->p.flags & 1) ? attribute_iterator(doc, id) : attribute_iterator(); }
+/* Most usual case first: no attribute before the end of the start tag */
+inline attribute_iterator attribute_range::begin() const { return doc && (!doc->p.len || *doc->p.buf != '>') ? attribute_iterator(doc, id) : attribute_iterator(); }
 
 inline attribute_iterator& attribute_iterator::operator++() {
     if (doc->id != id || tfsxml_attr(&doc->p, &a.name, &a.value)) {

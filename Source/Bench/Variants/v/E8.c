@@ -444,14 +444,16 @@ static const char* tfsxml_find_end(const char* p, const char* end, char c, int c
 #ifdef TFSXML_WORD
 #if defined(TFSXML_BLOCK_16) && !defined(TFSXML_NEON)
 typedef unsigned tfsxml_jump;
+#define TFSXML_JUMP_IF(x) if (x)
 #else
 typedef uint64_t tfsxml_jump;
+#define TFSXML_JUMP_IF(x) if (TFSXML_LIKELY(x)) /* Else the compiler may move the code of the jump away, this is slower with ARM64 */
 #endif
 static TFSXML_INLINE size_t tfsxml_first_jump(tfsxml_jump found, int bits) {
 #if defined(__GNUC__) && !defined(__wasm__)
     size_t i = 0;
     #define TFSXML_JUMP(count) \
-        if (!(found & (((uint64_t)1 << (count) * bits) - 1))) { \
+        TFSXML_JUMP_IF(!(found & (((uint64_t)1 << (count) * bits) - 1))) { \
             __asm__("" : "+r"(i)); \
             i += count; \
             found >>= (count) * bits; \

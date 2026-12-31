@@ -81,8 +81,8 @@ typedef struct tfsxml_string {
     unsigned    flags;
 } tfsxml_string;
 
-/** Bit of tfsxml_string::flags, set if the content is not the same after decoding. If not set, buf and len are the decoded content */
-#define TFSXML_ENCODED 1u
+/** Bits of tfsxml_string::flags, one of them is set if the content is not the same after decoding. If none is set, buf and len are the decoded content */
+#define TFSXML_ENCODED 3u
 
 /** Type of what is provided by tfsxml_next */
 typedef enum tfsxml_type_t {

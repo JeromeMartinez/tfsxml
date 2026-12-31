@@ -11,12 +11,11 @@ jobs:
     strategy:
       matrix:
         os: [ubuntu-26.04-arm, ubuntu-26.04]
-        Copy: [1, 2, 3, 4]
+        Copy: [1, 2, 3, 4, 5, 6, 7, 8]
       fail-fast: false
     steps:
       - uses: actions/checkout@v6
       - name: Speed
         run: |
           echo "REF $(lscpu | grep -E 'Model name' | head -1)"
-          bash Source/Bench/Variants/str.sh json
-          bash Source/Bench/Variants/str.sh xml
+          bash Source/Bench/Variants/long.sh "L0 L1 L2" 4

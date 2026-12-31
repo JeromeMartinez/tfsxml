@@ -61,54 +61,86 @@ static const library& Library = *Libraries[0];
 static volatile uint64_t Sink_Sum;
 static bool Ok = true;
 
-/* The content, several times. Some libraries modify it, so it is copied again before each measure, for all the libraries */
-struct copies
-{
-    const std::string& Data;
-    size_t             Count, Step;
-    std::vector<char>  Buffer;
+typedef bool (*function)(const content& Content, sink& Sink);
 
-    explicit copies(const std::string& Data_) : Data(Data_), Count(std::max((size_t)1, 200000 / Data_.size())), Step((Data_.size() + 64 + 63) / 64 * 64), Buffer(Count * Step) {}
-    content get(size_t Index) { return { Buffer.data() + Index * Step, Data.size() }; }
-    void reset()
+/* Documents of the same kind, 10 MB in total. They are all different, as in most programs: if the same one is read again, the processor
+ * learns it by heart, which favors the parsers with a lot of jumps */
+struct documents
+{
+    struct part /* Several small documents (200 KB) or a big one, each of them is followed by 64 to 127 NUL characters, see content */
     {
-        for (size_t i = 0; i < Count; i++)
+        std::string         Data;
+        std::vector<size_t> Sizes;
+    };
+    std::vector<part> Parts;
+    std::vector<char> Buffer;
+    size_t            Size = 0;
+
+    static size_t step(size_t Size) { return (Size + 127) / 64 * 64; }
+    void add(const std::string& Document)
+    {
+        if (Parts.empty() || Parts.back().Data.size() >= 200000)
+            Parts.emplace_back();
+        part& Part = Parts.back();
+        Part.Data += Document;
+        Part.Data.append(step(Document.size()) - Document.size(), '\0');
+        Part.Sizes.push_back(Document.size());
+        Size += Document.size();
+        if (Buffer.size() < Part.Data.size())
+            Buffer.resize(Part.Data.size());
+    }
+
+    /* Return false if there is an error. Some libraries modify the content, so it is copied before the measure of the time, for all the
+     * libraries. It is then in the cache of the processor, as a content which was just received */
+    bool read(function Function, const part& Part, sink& Sink, double& Time)
+    {
+        bool Result = true;
+        char* Data = Buffer.data();
+        memcpy(Data, Part.Data.data(), Part.Data.size());
+        const auto Begin = std::chrono::steady_clock::now();
+        for (const size_t Document_Size : Part.Sizes)
         {
-            memcpy(get(i).Data, Data.data(), Data.size());
-            memset(get(i).Data + Data.size(), 0, Step - Data.size());
+            Result = Function({ Data, Document_Size }, Sink) && Result;
+            Data += step(Document_Size);
         }
+        Time = std::chrono::duration<double>(std::chrono::steady_clock::now() - Begin).count();
+        return Result;
     }
 };
 
-typedef bool (*function)(const content& Content, sink& Sink);
-
-static void check(function Function, copies& Copies, const sink& Expected)
+static void check(function Function, documents& Documents, const sink& Expected)
 {
     sink Sink;
     Sink.Check = true;
-    Copies.reset();
-    if (!Function(Copies.get(0), Sink) || Sink.Hash != Expected.Hash)
+    bool Result = true;
+    double Time;
+    for (const auto& Part : Documents.Parts)
+        Result = Documents.read(Function, Part, Sink, Time) && Result;
+    if (!Result || Sink.Hash != Expected.Hash)
     {
-        fprintf(stderr, "Wrong result: %s, %zu bytes\n", Library.Name, Copies.Data.size());
+        fprintf(stderr, "Wrong result: %s, documents of %zu bytes\n", Library.Name, Documents.Parts[0].Sizes[0]);
         Ok = false;
     }
 }
 
-static void measure(function Function, copies& Copies, double& Speed)
+/* Speed, with the best time of each part */
+static double measure(function Function, documents& Documents)
 {
-    double Total = 0;
-    for (int Run = 0; Run < 3 || Total < 0.05; Run++) /* The first one has to get the memory from the system */
-    {
-        sink Sink;
-        Copies.reset();
-        const auto Begin = std::chrono::steady_clock::now();
-        for (size_t i = 0; i < Copies.Count; i++)
-            Function(Copies.get(i), Sink);
-        const double Time = std::chrono::duration<double>(std::chrono::steady_clock::now() - Begin).count();
-        Sink_Sum = Sink.Sum;
-        Total += Time;
-        Speed = std::max(Speed, (double)(Copies.Data.size() * Copies.Count) / 1e6 / Time);
-    }
+    std::vector<double> Best(Documents.Parts.size(), 1e9);
+    double Total = 0, Time;
+    for (int Run = 0; Run < 4 || Total < 0.1; Run++) /* The first one has to get the memory from the system */
+        for (size_t i = 0; i < Best.size(); i++)
+        {
+            sink Sink;
+            Documents.read(Function, Documents.Parts[i], Sink, Time);
+            Sink_Sum = Sink.Sum;
+            Total += Time;
+            Best[i] = std::min(Best[i], Time);
+        }
+    Total = 0;
+    for (const double Value : Best)
+        Total += Value;
+    return (double)Documents.Size / 1e6 / Total;
 }
 
 /* Maximum allocated while reading a big content, compared to its size */
@@ -116,12 +148,13 @@ static void print_memory(int Kind)
 {
     sink Expected;
     Expected.Check = true;
-    const std::string Data = generate_other(Kind, Size_Big, Expected);
-    copies Copies(Data);
+    generator Generator;
+    documents Documents;
+    Documents.add(generate_other(Generator, Kind, Size_Big, Expected));
     Memory_Peak = Memory_Current;
     const size_t Before = Memory_Current;
-    check(Library.Read, Copies, Expected);
-    printf("%.4f\n", (double)(Memory_Peak - Before) / (double)Data.size());
+    check(Library.Read, Documents, Expected);
+    printf("%.4f\n", (double)(Memory_Peak - Before) / (double)Documents.Size);
 }
 
 /* Speed with 1 GB. Fewer runs, the slowest libraries need 20 seconds for each one. The content is generated again before each of them instead
@@ -133,7 +166,8 @@ static void print_huge()
     {
         sink Expected[2], Sink;
         Expected[0].Check = Expected[1].Check = Sink.Check = !Run; /* The first one is only for checking the result */
-        std::string Data = generate(Size_Huge, Expected[0], Expected[1]);
+        generator Generator;
+        std::string Data = generate(Generator, Size_Huge, Expected[0], Expected[1]);
         const size_t Size = Data.size();
         Data.resize(Size + 64); /* NUL characters, see content */
         const auto Begin = std::chrono::steady_clock::now();
@@ -175,32 +209,31 @@ int main(int argc, char* argv[])
         mallopt(M_TRIM_THRESHOLD, 1024 * 1024 * 1024);
     }
     #endif
-    static const int Rounds = 2;
-    double Big = 0, Medium = 0, Small = 0, Find = 0, Others[contents_count] = {};
+    double Big = 0, Medium = 0, Small = 0, Find = 0, Others[contents_count];
     for (const size_t Size : { Size_Big, Size_Medium, Size_Small }) /* The biggest one first, for the memory kept by the library between the calls */
     {
         sink Expected[2];
         Expected[0].Check = Expected[1].Check = true;
-        const std::string Data = generate(Size, Expected[0], Expected[1]);
-        copies Copies(Data);
-        check(Library.Read, Copies, Expected[0]);
-        check(Library.Find, Copies, Expected[1]);
-        for (int Round = 0; Round < Rounds; Round++)
-        {
-            measure(Library.Read, Copies, Size == Size_Big ? Big : Size == Size_Medium ? Medium : Small);
-            if (Size == Size_Big)
-                measure(Library.Find, Copies, Find);
-        }
+        generator Generator;
+        documents Documents;
+        while (Documents.Size < Size_Big)
+            Documents.add(generate(Generator, Size, Expected[0], Expected[1]));
+        check(Library.Read, Documents, Expected[0]);
+        check(Library.Find, Documents, Expected[1]);
+        (Size == Size_Big ? Big : Size == Size_Medium ? Medium : Small) = measure(Library.Read, Documents);
+        if (Size == Size_Big)
+            Find = measure(Library.Find, Documents);
     }
     for (int Kind = 0; Kind < contents_count; Kind++)
     {
         sink Expected;
         Expected.Check = true;
-        const std::string Data = generate_other(Kind, Size_Medium, Expected);
-        copies Copies(Data);
-        check(Library.Read, Copies, Expected);
-        for (int Round = 0; Round < Rounds; Round++)
-            measure(Library.Read, Copies, Others[Kind]);
+        generator Generator;
+        documents Documents;
+        while (Documents.Size < Size_Big)
+            Documents.add(generate_other(Generator, Kind, Size_Medium, Expected));
+        check(Library.Read, Documents, Expected);
+        Others[Kind] = measure(Library.Read, Documents);
     }
     printf("%s\t%.0f\t%.0f\t%.0f", Library.Name, Small, Medium, Big);
     for (double Speed : Others)

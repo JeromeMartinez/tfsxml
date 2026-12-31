@@ -3,11 +3,10 @@
 #include "common.h"
 
 /* Content for the benchmark, and what must be read from it */
-static std::string generate(size_t Size, sink& Read, sink& Find)
+static std::string generate(generator& Generator, size_t Size, sink& Read, sink& Find)
 {
     std::string Out = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<library>\n  <books>\n";
     Out.reserve(Size + 2000); /* Not twice the size in memory */
-    generator Generator;
     const auto random = [&](unsigned Max) { return Generator.random(Max); };
     const auto text = [&](unsigned Count) { return Generator.words(Count, 30, " & ", " < "); };
     const auto element = [&](const char* Indent, const char* Name, const std::string& Text) {
@@ -57,10 +56,9 @@ static std::string generate(size_t Size, sink& Read, sink& Find)
     return Out;
 }
 
-static std::string generate_other(int Kind, size_t Size, sink& Read)
+static std::string generate_other(generator& Generator, int Kind, size_t Size, sink& Read)
 {
     std::string Out = "<list>\n";
-    generator Generator;
     const auto attribute = [&](const char* Name, const std::string& Value) {
         Read.add('A', Name);
         Read.add('V', Value);

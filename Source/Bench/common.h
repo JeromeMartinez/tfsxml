@@ -81,7 +81,7 @@ struct library
     bool (*Find)(const content& Content, sink& Sink); /* Only the title in the info part, at the end of the content */
 };
 
-/* Random but always the same */
+/* Random but always the same, the next contents are different if the same generator is used */
 struct generator
 {
     unsigned long long Random = 88172645463325252ULL; /* xorshift64 */

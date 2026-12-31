@@ -20,11 +20,19 @@ jobs:
           echo "REF $(lscpu | grep -E 'Model name' | head -1)"
           cd Source/Bench
           export PADMAX=255
-          [ "$(uname -m)" = x86_64 ] && export CF="-march=x86-64 -mtune=generic"
-          for L in 0 1; do
-            export L
-            echo "REF JSON, L=$L"
-            bash Variants/blv.sh json "J0 B1 PC PD" 12 2
-            echo "REF XML, L=$L"
-            bash Variants/blv.sh xml "T0 G3 A1 A3" 12 2
-          done
+          if [ "$(uname -m)" = x86_64 ]; then
+            export CF="-march=x86-64 -mtune=generic"
+            for L in 0 1; do
+              export L
+              echo "REF JSON, L=$L"
+              bash Variants/blv.sh json "J0 PC PD PE PF" 36 1
+            done
+          else
+            for L in 0 1; do
+              export L
+              echo "REF XML, L=$L"
+              bash Variants/blv.sh xml "T0 A1 A3 A5" 12 2
+              echo "REF JSON, L=$L"
+              bash Variants/blv.sh json "J0 PC PE PF" 12 2
+            done
+          fi

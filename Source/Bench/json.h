@@ -3,11 +3,10 @@
 #include "common.h"
 
 /* Content for the benchmark, and what must be read from it */
-static std::string generate(size_t Size, sink& Read, sink& Find)
+static std::string generate(generator& Generator, size_t Size, sink& Read, sink& Find)
 {
     std::string Out = "{\n  \"books\": [";
     Out.reserve(Size + 2000); /* Not twice the size in memory */
-    generator Generator;
     const auto random = [&](unsigned Max) { return Generator.random(Max); };
     const auto text = [&](unsigned Count) { return Generator.words(Count, 30, " \"", "\n"); };
     const auto name = [&](const char* Before, const char* Name) {
@@ -61,10 +60,9 @@ static std::string generate(size_t Size, sink& Read, sink& Find)
     return Out;
 }
 
-static std::string generate_other(int Kind, size_t Size, sink& Read)
+static std::string generate_other(generator& Generator, int Kind, size_t Size, sink& Read)
 {
     std::string Out = "[";
-    generator Generator;
     const auto number = [&](const std::string& Text) {
         Read.number(strtod(Text.c_str(), NULL));
         Out += Text;

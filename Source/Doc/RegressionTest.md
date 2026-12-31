@@ -82,6 +82,10 @@ provided in chunks (`RegressionTest_Trace.c`, `check_chunks` in `RegressionTest.
 Files bigger than 16 KiB (e.g. real files with `--check-only`) are tested with
 16 split points and 2 random sequences of chunks up to 64 KiB only.
 
+Files up to 1 KiB are also tested with 100 whitespaces added at the end: with
+enough bytes after them, the usual items are read by another code than the last
+items of a chunk, and this code must have the same results.
+
 Each new buffer is allocated with the exact size and contains only the bytes
 not consumed by the parser followed by the next chunk, so the sanitizers detect
 a read outside of what the caller provided and a reuse of a previous buffer.
@@ -91,6 +95,17 @@ remaining data must be the end of the buffer.
 The same content is also parsed with `tfsxml_finish` called at the start and with
 `tfsxml_feed` then `tfsxml_finish` when more data is needed (`walk_finish`), the
 results must be the same.
+
+### Lengths
+
+The usual contents are read by blocks of 8 to 64 bytes, only if enough bytes are
+available. `test_lengths` (`RegressionTest_Api.c` and `RegressionTest_Json_Api.c`)
+checks names, values and whitespaces of all lengths up to 80 bytes, followed by
+0 to 79 bytes, `test_digits` checks numbers of 1 to 22 digits with the decimal
+separator at each place, compared with the C library. Each buffer has the exact
+size of the content, so the sanitizers detect a read outside of it.
+`Files/Stream/Lengths.xml` and `Json/Stream/Lengths.json` mix lengths up to
+40 bytes, they are tested with all the split points.
 
 ### Time complexity
 

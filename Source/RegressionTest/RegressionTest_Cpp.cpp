@@ -66,14 +66,15 @@ static void test_view(const String& plain, const String& encoded, const std::str
     CHECK(encoded.raw().data() == encoded.buf && encoded.raw().size() == encoded.len && encoded != encoded.raw());
     CHECK(encoded.str() == decoded);
 
-    /* Long contents too */
-    for (unsigned size = 250; size < 260; size++) {
-        const std::string text = std::string(encoded.buf, encoded.len) + std::string(size - encoded.len, 'c');
+    /* All lengths, in any order: the provided string becomes longer or shorter */
+    for (unsigned i = 0; i < 300; i++) {
+        const std::string end(i * 97 % 300, 'c');
+        const std::string text = std::string(encoded.buf, encoded.len) + end;
         String longer = encoded;
         longer.buf = text.data();
-        longer.len = size;
+        longer.len = static_cast<unsigned>(text.size());
         v = longer.view(buffer);
-        CHECK(buffer == decoded + std::string(size - encoded.len, 'c') && v.data() == buffer.data() && v.size() == buffer.size());
+        CHECK(buffer == decoded + end && v.data() == buffer.data() && v.size() == buffer.size() && longer.str() == buffer);
     }
     v = encoded.view(buffer);
 

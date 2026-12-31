@@ -59,6 +59,10 @@ int test_speed(const char* file_name, double seconds, int value_depth, const cha
 /* Files up to this size are tested with all split points and byte per byte */
 #define SMALL_FILE_MAX 16384
 
+/* Files up to this size are also tested with this count of whitespaces added at the end */
+#define PADDED_FILE_MAX 1024
+#define PADDING 100
+
 static int option_update;
 static int option_check_only;
 static int option_streaming = 1;
@@ -354,6 +358,39 @@ static int check_finish(const char* name, const unsigned char* data, size_t size
     return failed;
 }
 
+/* Same content followed by whitespaces. If enough bytes are available the usual items are read by a dedicated code, which must have the same results as the
+ * code used at the end of a chunk */
+static int check_padded(const char* name, const unsigned char* data, size_t size) {
+    const size_t padded_size = size + PADDING;
+    unsigned char* const padded = (unsigned char*)malloc(padded_size);
+    trace whole;
+    int failed = 0, i;
+    if (!padded) {
+        fputs("Out of memory\n", stderr);
+        exit(2);
+    }
+    if (size) {
+        memcpy(padded, data, size);
+    }
+    memset(padded + size, ' ', PADDING);
+    trace_init(&whole);
+    for (i = 0; i < CONFIG_COUNT && !failed; i++) {
+        walk_config config;
+        config_get(&config, i);
+        if (config_is_used(&config, name)) {
+            whole.len = 0;
+            failed = walk_file(name, padded, padded_size, &config, &whole) || check_chunks(name, padded, padded_size, &config, &whole);
+        }
+    }
+    if (failed || check_finish(name, padded, padded_size)) {
+        printf("FAILED: %s, with whitespaces added at the end\n", name);
+        failed = 1;
+    }
+    trace_free(&whole);
+    free(padded);
+    return failed;
+}
+
 static int check_file(const char* name) {
     trace all, one;
     size_t size = 0;
@@ -391,6 +428,9 @@ static int check_file(const char* name) {
 
     if (option_streaming) {
         failed |= check_finish(name, data, size);
+        if (size <= PADDED_FILE_MAX) {
+            failed |= check_padded(name, data, size);
+        }
     }
 
     expected_name = (char*)malloc(strlen(name) + 5);

@@ -10,20 +10,18 @@ jobs:
     runs-on: ubuntu-26.04-arm
     strategy:
       matrix:
-        Copy: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
+        Copy: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]
       fail-fast: false
     steps:
       - uses: actions/checkout@v6
       - name: Variants
         run: |
           echo "REF $(lscpu | grep -E 'Model name' | head -1)"
-          gcc --version | head -1
           cd Source/Bench
           echo "REF XML, C"
-          bash Variants/blv.sh xml "T0 E4 E5 S5 T5 U5" 5 2
+          bash Variants/blv.sh xml "T0 E5 M1 M2 M3 M4 M5 M6" 4 2
           echo "REF XML, C++"
-          L=1 bash Variants/blv.sh xml "T0 E4 E5 S5 T5 U5" 5 2
-          echo "REF JSON, C"
-          bash Variants/blv.sh json "J0 S0 T1 U1" 5 2
-          echo "REF JSON, C++"
-          L=1 bash Variants/blv.sh json "J0 S0 T1 U1" 5 2
+          L=1 bash Variants/blv.sh xml "T0 E5 M1 M5 M6" 4 2
+          echo "REF XML, fichiers"
+          python3 Variants/gen.py Variants/f2
+          mkdir -p Variants/a && export B=$PWD S=$PWD/Variants && bash Variants/rl.sh "T0 E4 E5 T5 M5" 4 2 "f2/*.xml"

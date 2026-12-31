@@ -92,7 +92,7 @@ static std::string generate_other(generator& Generator, int Kind, size_t Size, s
                 Read.add('S', Name);
                 Out += '"' + Name + '"';
                 name(",", "x"); number(std::to_string(Generator.random(1000)) + ".25");
-                name(",", "visible"); Read.add(Visible ? 't' : 'f'); Out += Visible ? "true" : "false";
+                name(",", "visible"); Read.boolean(Visible); Out += Visible ? "true" : "false";
                 Read.add('}');
                 Out += '}';
                 break;
@@ -166,7 +166,7 @@ namespace lib0
                 int Boolean = 0;
                 if (tfsjson_to_bool(&Value, &Boolean))
                     return false;
-                Sink.add(Boolean ? 't' : 'f');
+                Sink.boolean(Boolean);
             }
             else
                 Sink.add('n');
@@ -233,7 +233,7 @@ namespace lib1
             else if (Type == TFSJSON_NUMBER)
                 Sink.number(Element.value().template get<double>());
             else if (Type == TFSJSON_BOOLEAN)
-                Sink.add(Element.value().template get<bool>() ? 't' : 'f');
+                Sink.boolean(Element.value().template get<bool>());
             else
                 Sink.add('n');
         }
@@ -432,8 +432,8 @@ namespace lib3
             }
             case cJSON_String: Sink.add('S', Item->valuestring); break;
             case cJSON_Number: Sink.number(Item->valuedouble); break;
-            case cJSON_True: Sink.add('t'); break;
-            case cJSON_False: Sink.add('f'); break;
+            case cJSON_True:
+            case cJSON_False: Sink.boolean((Item->type & 0xFF) == cJSON_True); break;
             default: Sink.add('n');
         }
     }
@@ -495,8 +495,8 @@ namespace rapidjson_common
                 break;
             case rapidjson::kStringType: Sink.add('S', std::string_view(Value.GetString(), Value.GetStringLength())); break;
             case rapidjson::kNumberType: Sink.number(Value.GetDouble()); break;
-            case rapidjson::kTrueType: Sink.add('t'); break;
-            case rapidjson::kFalseType: Sink.add('f'); break;
+            case rapidjson::kTrueType:
+            case rapidjson::kFalseType: Sink.boolean(Value.GetBool()); break;
             default: Sink.add('n');
         }
     }
@@ -540,7 +540,7 @@ namespace rapidjson_sax_common
     {
         sink& Sink;
         bool Null() { Sink.add('n'); return true; }
-        bool Bool(bool Value) { Sink.add(Value ? 't' : 'f'); return true; }
+        bool Bool(bool Value) { Sink.boolean(Value); return true; }
         bool Int(int Value) { Sink.number(Value); return true; }
         bool Uint(unsigned Value) { Sink.number(Value); return true; }
         bool Int64(int64_t Value) { Sink.number((double)Value); return true; }
@@ -634,7 +634,7 @@ namespace lib8
                 Sink.add(']');
                 break;
             case json::value_t::string: Sink.add('S', Value.get_ref<const std::string&>()); break;
-            case json::value_t::boolean: Sink.add(Value.get<bool>() ? 't' : 'f'); break;
+            case json::value_t::boolean: Sink.boolean(Value.get<bool>()); break;
             case json::value_t::null: Sink.add('n'); break;
             default: Sink.number(Value.get<double>());
         }
@@ -692,7 +692,7 @@ namespace yyjson_common
             }
             case YYJSON_TYPE_STR: Sink.add('S', std::string_view(yyjson_get_str(Value), yyjson_get_len(Value))); break;
             case YYJSON_TYPE_NUM: Sink.number(yyjson_get_num(Value)); break;
-            case YYJSON_TYPE_BOOL: Sink.add(yyjson_get_bool(Value) ? 't' : 'f'); break;
+            case YYJSON_TYPE_BOOL: Sink.boolean(yyjson_get_bool(Value)); break;
             default: Sink.add('n');
         }
     }
@@ -795,7 +795,7 @@ namespace lib11
                 bool Boolean;
                 if (Value.get_bool().get(Boolean))
                     return false;
-                Sink.add(Boolean ? 't' : 'f');
+                Sink.boolean(Boolean);
                 return true;
             }
             default:

@@ -49,6 +49,7 @@ struct sink
         if (Check || Dump)
             store(Value);
     }
+    void boolean(bool Value) { add("ft"[Value]); } /* No jump, for all the libraries: the value can not be predicted by the processor */
 
 private:
     /* Not used during the measures, so not inline: the code of the measures is only a few instructions */

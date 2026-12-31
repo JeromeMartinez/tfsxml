@@ -23,12 +23,8 @@ jobs:
           [ "$(uname -m)" = x86_64 ] && export CF="-march=x86-64 -mtune=generic"
           for L in 0 1; do
             export L
-            echo "REF XML, L=$L"
-            bash Variants/blv.sh xml "T0 G3 A1 A5" 8 2
             echo "REF JSON, L=$L"
-            bash Variants/blv.sh json "J0 B1 L1 LC LD" 8 2
-            if [ "$(uname -m)" = x86_64 ]; then
-              echo "REF JSON, prediction, L=$L"
-              bash Variants/jp/blp.sh "J0 P4 P5" 8 2
-            fi
+            bash Variants/blv.sh json "J0 B1 PC PD" 12 2
+            echo "REF XML, L=$L"
+            bash Variants/blv.sh xml "T0 G3 A1 A3" 12 2
           done

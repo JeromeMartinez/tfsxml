@@ -190,13 +190,16 @@ namespace lib0
 #endif
 
 #if WITH(1)
+#ifndef DECODED
+#define DECODED tfsxml::buffer
+#endif
 #include "tfsxml/tfsxml.h"
 namespace lib1
 {
     /* The interface provides either the value or the sub-elements, so the names of the elements with sub-elements must be known */
     static bool is_container(const tfsxml::string& Name) { return Name == "book" || Name == "tags" || Name == "books" || Name == "library" || Name == "info"
         || Name == "list" || Name == "row"; }
-    static void level(const tfsxml::element& Element, sink& Sink, std::string& Decoded, int Depth)
+    static void level(const tfsxml::element& Element, sink& Sink, DECODED& Decoded, int Depth)
     {
         if (Element.type() != TFSXML_ELEMENT)
             return;
@@ -219,7 +222,7 @@ namespace lib1
     static bool read(const content& Content, sink& Sink)
     {
         tfsxml::document Document(Content.Data, Content.Size);
-        std::string Decoded;
+        DECODED Decoded;
         for (const auto& Element : Document)
             level(Element, Sink, Decoded, 0);
         return Document.is_complete();
@@ -227,7 +230,7 @@ namespace lib1
     static bool find(const content& Content, sink& Sink)
     {
         tfsxml::document Document(Content.Data, Content.Size);
-        std::string Decoded;
+        DECODED Decoded;
         for (const auto& Library : Document)
             if (Library.name() == "library")
                 for (const auto& Info : Library)

@@ -11,8 +11,8 @@ jobs:
     strategy:
       matrix:
         os: [ubuntu-26.04-arm, ubuntu-26.04]
-        Copy: [1, 2, 3, 4, 5, 6]
-        Test: ['long.sh "L0 L2 S2 S4 S5 S6 S7" 4', 'cpp.sh "H0 H1 H2 H3 H4" 4 S5']
+        Copy: [1, 2, 3, 4, 5, 6, 7]
+        Test: ['cpp2.sh json "H0=std::string B1 B2 B4=std::string" 4', 'cpp2.sh xml "H0=std::string B1 B4=std::string" 4']
       fail-fast: false
     steps:
       - uses: actions/checkout@v6

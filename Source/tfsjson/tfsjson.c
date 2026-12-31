@@ -178,6 +178,7 @@ static void tfsjson_move(tfsjson_parser* priv, const char* p) {
     #define TFSJSON_LOAD(x, p)        ((x) = vld1q_u8((const unsigned char*)(p)))
     #define TFSJSON_SAME(x, c)        vceqq_u8(x, vdupq_n_u8((unsigned char)(c)))
     #define TFSJSON_OR(x, y)          vorrq_u8(x, y)
+    #define TFSJSON_FOLD(x)           vorrq_u8(x, vdupq_n_u8(0x20))
     #define TFSJSON_FIRST(mask)       (tfsjson_first_bit(mask) >> 2)
 #elif defined(TFSJSON_WORD)
     typedef uint64_t tfsjson_block;
@@ -194,6 +195,11 @@ static void tfsjson_move(tfsjson_parser* priv, const char* p) {
 #endif
 #if defined(TFSJSON_SSE2) || defined(TFSJSON_NEON) || defined(TFSJSON_SIMD128)
     #define TFSJSON_BLOCK_16
+    #define TFSJSON_MASK_BITS         (sizeof(tfsjson_mask) == 8 ? 4 : 1) /* Per byte */
+    /* 4 blocks, the first one at p and the other ones at the offsets a, b and c */
+    #define TFSJSON_LOAD_4(x, p, a, b, c)  (TFSJSON_LOAD((x)[0], p), TFSJSON_LOAD((x)[1], (p) + (a)), TFSJSON_LOAD((x)[2], (p) + (b)), TFSJSON_LOAD((x)[3], (p) + (c)))
+    #define TFSJSON_STORE_4(p, x, a, b, c) (memcpy(p, &(x)[0], 16), memcpy((p) + (a), &(x)[1], 16), memcpy((p) + (b), &(x)[2], 16), memcpy((p) + (c), &(x)[3], 16))
+    #define TFSJSON_SAME_4(x, c)      TFSJSON_OR(TFSJSON_OR(TFSJSON_SAME((x)[0], c), TFSJSON_SAME((x)[1], c)), TFSJSON_OR(TFSJSON_SAME((x)[2], c), TFSJSON_SAME((x)[3], c)))
 #endif
 #ifdef TFSJSON_WORD
     #define TFSJSON_BLOCK_SIZE        ((int)sizeof(tfsjson_block))
@@ -336,41 +342,43 @@ static TFSJSON_INLINE uint64_t tfsjson_find_escaped(uint64_t backslashes, uint64
 }
 #endif
 
-/* First quote or backslash in [p, end), end if not found */
-static const char* tfsjson_find_quote_or_backslash(const char* p, const char* end) {
-#ifdef TFSJSON_WORD
-    tfsjson_block x, y;
-    tfsjson_mask found;
-    for (; end - p >= 2 * TFSJSON_BLOCK_SIZE; p += 2 * TFSJSON_BLOCK_SIZE) {
-        TFSJSON_LOAD(x, p);
-        TFSJSON_LOAD(y, p + TFSJSON_BLOCK_SIZE);
-        x = TFSJSON_OR(TFSJSON_SAME(x, '"'), TFSJSON_SAME(x, '\\'));
-        y = TFSJSON_OR(TFSJSON_SAME(y, '"'), TFSJSON_SAME(y, '\\'));
-        if (TFSJSON_MASK(TFSJSON_OR(x, y))) {
-            found = TFSJSON_MASK(x);
-            return p + (found ? TFSJSON_FIRST(found) : TFSJSON_BLOCK_SIZE + TFSJSON_FIRST(TFSJSON_MASK(y)));
-        }
-    }
-    if (end - p >= TFSJSON_BLOCK_SIZE) {
-        TFSJSON_LOAD(x, p);
-        found = TFSJSON_FIND_2(x, '"', '\\');
-        if (found) {
-            return p + TFSJSON_FIRST(found);
-        }
-        p += TFSJSON_BLOCK_SIZE;
-    }
+#ifdef TFSJSON_BLOCK_16
+/* Bit i is set if byte i of the 4 blocks is c */
+static uint64_t tfsjson_find_in_64(const tfsjson_block* x, char c) {
+#ifdef TFSJSON_NEON
+    static const unsigned char bits[16] = { 1, 2, 4, 8, 16, 32, 64, 128, 1, 2, 4, 8, 16, 32, 64, 128 };
+    const uint8x16_t bit = vld1q_u8(bits);
+    const uint8x16_t low = vpaddq_u8(vandq_u8(TFSJSON_SAME(x[0], c), bit), vandq_u8(TFSJSON_SAME(x[1], c), bit));
+    const uint8x16_t high = vpaddq_u8(vandq_u8(TFSJSON_SAME(x[2], c), bit), vandq_u8(TFSJSON_SAME(x[3], c), bit));
+    const uint8x16_t sum = vpaddq_u8(low, high);
+    return vgetq_lane_u64(vreinterpretq_u64_u8(vpaddq_u8(sum, sum)), 0);
+#else
+    return TFSJSON_FIND(x[0], c) | (uint64_t)TFSJSON_FIND(x[1], c) << 16 | (uint64_t)TFSJSON_FIND(x[2], c) << 32 | (uint64_t)TFSJSON_FIND(x[3], c) << 48;
 #endif
-    while (p < end && *p != '"' && *p != '\\') {
-        p++;
-    }
-    return p;
 }
+#endif
 
 /* Move *position, which is in a string and not escaped, to the closing quote. Return 0 if it is not found, *position is then the place to resume from.
  * TFSJSON_FLAG_MUST_BE_DECODED is set in flags if there is an escape sequence */
 static int tfsjson_string_end(const char** position, const char* end, unsigned* flags) {
+    const char* p = *position;
     for (;;) {
-        const char* p = tfsjson_find_quote_or_backslash(*position, end);
+#ifdef TFSJSON_WORD
+        while (end - p >= TFSJSON_BLOCK_SIZE) {
+            tfsjson_block x;
+            tfsjson_mask found;
+            TFSJSON_LOAD(x, p);
+            found = TFSJSON_FIND_2(x, '"', '\\');
+            if (found) {
+                p += TFSJSON_FIRST(found);
+                break;
+            }
+            p += TFSJSON_BLOCK_SIZE;
+        }
+#endif
+        while (p < end && *p != '"' && *p != '\\') {
+            p++;
+        }
         *position = p;
         if (p == end) {
             return 0;
@@ -382,7 +390,7 @@ static int tfsjson_string_end(const char** position, const char* end, unsigned* 
         if (end - p < 2) {
             return 0; /* The escaped character is not yet available */
         }
-        *position = p + 2;
+        p += 2;
     }
 }
 
@@ -455,16 +463,7 @@ typedef struct tfsjson_masks {
     uint64_t closed;
 } tfsjson_masks;
 
-#ifdef TFSJSON_NEON
-static uint64_t tfsjson_find_in_64(const uint8x16_t* x, char c) {
-    static const unsigned char bits[16] = { 1, 2, 4, 8, 16, 32, 64, 128, 1, 2, 4, 8, 16, 32, 64, 128 };
-    const uint8x16_t all = vdupq_n_u8((unsigned char)c), bit = vld1q_u8(bits);
-    const uint8x16_t low = vpaddq_u8(vandq_u8(vceqq_u8(x[0], all), bit), vandq_u8(vceqq_u8(x[1], all), bit));
-    const uint8x16_t high = vpaddq_u8(vandq_u8(vceqq_u8(x[2], all), bit), vandq_u8(vceqq_u8(x[3], all), bit));
-    const uint8x16_t sum = vpaddq_u8(low, high);
-    return vgetq_lane_u64(vreinterpretq_u64_u8(vpaddq_u8(sum, sum)), 0);
-}
-#elif !defined(TFSJSON_BLOCK_16)
+#ifndef TFSJSON_BLOCK_16
 /* Bit i is set if byte i of the word is c */
 static TFSJSON_INLINE uint64_t tfsjson_find_in_8(uint64_t x, char c) {
     x ^= TFSJSON_ALL(c);
@@ -475,30 +474,17 @@ static TFSJSON_INLINE uint64_t tfsjson_find_in_8(uint64_t x, char c) {
 
 /* The bit 0x20 is ignored for the brackets: "[" and "{", "]" and "}" */
 static TFSJSON_INLINE void tfsjson_find_all_in_64(const char* p, tfsjson_masks* m) {
-#if defined(TFSJSON_NEON)
-    uint8x16_t x[4];
-    int i;
-    for (i = 0; i < 4; i++) {
-        x[i] = vld1q_u8((const unsigned char*)p + 16 * i);
-    }
+#ifdef TFSJSON_BLOCK_16
+    tfsjson_block x[4];
+    TFSJSON_LOAD_4(x, p, 16, 32, 48);
     m->quotes = tfsjson_find_in_64(x, '"');
     m->backslashes = tfsjson_find_in_64(x, '\\');
-    for (i = 0; i < 4; i++) {
-        x[i] = vorrq_u8(x[i], vdupq_n_u8(0x20));
-    }
+    x[0] = TFSJSON_FOLD(x[0]);
+    x[1] = TFSJSON_FOLD(x[1]);
+    x[2] = TFSJSON_FOLD(x[2]);
+    x[3] = TFSJSON_FOLD(x[3]);
     m->opened = tfsjson_find_in_64(x, '{');
     m->closed = tfsjson_find_in_64(x, '}');
-#elif defined(TFSJSON_BLOCK_16)
-    int i;
-    for (i = 48; i >= 0; i -= 16) {
-        tfsjson_block x, y;
-        TFSJSON_LOAD(x, p + i);
-        y = TFSJSON_FOLD(x);
-        m->quotes = m->quotes << 16 | TFSJSON_FIND(x, '"');
-        m->backslashes = m->backslashes << 16 | TFSJSON_FIND(x, '\\');
-        m->opened = m->opened << 16 | TFSJSON_FIND(y, '{');
-        m->closed = m->closed << 16 | TFSJSON_FIND(y, '}');
-    }
 #else
     int i;
     for (i = 56; i >= 0; i -= 8) {
@@ -1363,10 +1349,36 @@ TFSJSON_AVX2 static int tfsjson_value_avx2(tfsjson_parser* priv, tfsjson_string*
 /* String which is not short */
 static TFSJSON_GENERIC int tfsjson_value_long(tfsjson_parser* priv, tfsjson_string* v) {
     const char* p = priv->buf + 1;
+    const char* const end = priv->buf + priv->len;
     unsigned flags = 0;
-    if (!tfsjson_string_end(&p, priv->buf + priv->len, &flags)) {
+#ifdef TFSJSON_BLOCK_16
+    uint64_t escaped = 0;
+    for (; end - p >= 64; p += 64) {
+        tfsjson_block x[4];
+        TFSJSON_LOAD_4(x, p, 16, 32, 48);
+        if (!TFSJSON_MASK(TFSJSON_OR(TFSJSON_SAME_4(x, '"'), TFSJSON_SAME_4(x, '\\')))) {
+            escaped = 0;
+        }
+        else {
+            const uint64_t backslashes = tfsjson_find_in_64(x, '\\');
+            const uint64_t quotes = tfsjson_find_in_64(x, '"') & ~tfsjson_find_escaped(backslashes, &escaped);
+            if (backslashes & (quotes ^ (quotes - 1))) {
+                flags = TFSJSON_FLAG_MUST_BE_DECODED;
+            }
+            if (quotes) {
+                p += tfsjson_first_bit(quotes);
+                goto end_found;
+            }
+        }
+    }
+    p -= escaped;
+#endif
+    if (!tfsjson_string_end(&p, end, &flags)) {
         return tfsjson_suspend(priv, tfsjson_resume_value, p, 0, flags);
     }
+#ifdef TFSJSON_BLOCK_16
+end_found:
+#endif
     v->buf = priv->buf + 1;
     v->len = (unsigned)(p - priv->buf) - 1;
     v->flags = (unsigned)TFSJSON_STRING << TFSJSON_TYPE_OFFSET | flags;
@@ -1710,39 +1722,46 @@ TFSJSON_AVX2 static unsigned tfsjson_decode_avx2(char* out, const char* p, unsig
     const char* const out_begin = out;
     const char* const end = p + len;
     const __m256i backslash = _mm256_set1_epi8('\\');
-    for (;;) {
-        __m256i x;
-        unsigned found, escape_len;
-        while (end - p >= 64) {
-            const __m256i y = TFSJSON_LOAD_32(p + 32);
+    while (p < end) {
+        size_t rest = (size_t)(end - p);
+        unsigned escape_len = 2;
+        uint64_t found;
+        __m256i x, y;
+        for (; rest >= 64; rest -= 64) {
             x = TFSJSON_LOAD_32(p);
+            y = TFSJSON_LOAD_32(p + 32);
             _mm256_storeu_si256((__m256i*)(void*)out, x);
-            if (TFSJSON_FIND_32(_mm256_or_si256(_mm256_cmpeq_epi8(x, backslash), _mm256_cmpeq_epi8(y, backslash)), _mm256_set1_epi8(-1))) {
-                break;
-            }
             _mm256_storeu_si256((__m256i*)(void*)(out + 32), y);
-            p += 64;
-            out += 64;
-        }
-        while (end - p >= 32) {
-            x = TFSJSON_LOAD_32(p);
-            _mm256_storeu_si256((__m256i*)(void*)out, x);
-            found = TFSJSON_FIND_32(x, backslash);
+            found = TFSJSON_FIND_32(x, backslash) | (uint64_t)TFSJSON_FIND_32(y, backslash) << 32;
             if (found) {
                 goto escape;
             }
-            p += 32;
-            out += 32;
+            p += 64;
+            out += 64;
         }
-        /* The last bytes, from a block overlapping what is already copied */
-        x = TFSJSON_LOAD_32(end - 32);
-        found = (unsigned)((uint64_t)TFSJSON_FIND_32(x, backslash) >> (32 - (end - p)));
+        /* The last bytes, with a block which overlaps the first one or the decoded content (which is restored) */
+        y = TFSJSON_LOAD_32(end - 32);
+        found = TFSJSON_FIND_32(y, backslash);
+        if (rest >= 32) {
+            x = TFSJSON_LOAD_32(p);
+            _mm256_storeu_si256((__m256i*)(void*)out, x);
+            _mm256_storeu_si256((__m256i*)(void*)(out + rest - 32), y);
+            found = TFSJSON_FIND_32(x, backslash) | found << (rest - 32);
+        }
+        else if (out - out_begin >= 32) {
+            x = TFSJSON_LOAD_32(out - 32);
+            _mm256_storeu_si256((__m256i*)(void*)(out + rest - 32), y);
+            _mm256_storeu_si256((__m256i*)(void*)(out - 32), x);
+            found >>= 32 - rest;
+        }
+        else {
+            tfsjson_copy(out, p, (unsigned)rest);
+            found >>= 32 - rest;
+        }
         if (!found) {
-            tfsjson_copy(out, p, (unsigned)(end - p));
-            out += end - p;
+            out += rest;
             break;
         }
-        tfsjson_copy(out, p, tfsjson_first_bit(found));
     escape:
         p += tfsjson_first_bit(found);
         out += tfsjson_first_bit(found);
@@ -1751,7 +1770,6 @@ TFSJSON_AVX2 static unsigned tfsjson_decode_avx2(char* out, const char* p, unsig
             break;
         }
         *out = tfsjson_escapes[(unsigned char)p[1]];
-        escape_len = 2;
         out += *out ? 1 : tfsjson_decode_escape(p, (unsigned)(end - p), out, &escape_len);
         p += escape_len;
     }
@@ -1761,54 +1779,90 @@ TFSJSON_AVX2 static unsigned tfsjson_decode_avx2(char* out, const char* p, unsig
 #endif
 
 #ifdef TFSJSON_WORD
-/* Decode in a buffer having at least len + 1 bytes (the decoded content is never longer), copy and search are done at the same time */
+/* Decode in a buffer having at least len + 1 bytes (the decoded content is never longer), copy and search are done at the same time.
+ * There are few branches because the place of the escape sequences and the length can not be predicted */
 static unsigned tfsjson_decode_direct(char* out, const char* p, unsigned len) {
-    char* out_begin = out;
-    const char* end = p + len;
+    const char* const out_begin = out;
+    const char* const end = p + len;
 #ifdef TFSJSON_AVX2
     if (len >= 32 && tfsjson_has_avx2()) {
         return tfsjson_decode_avx2(out, p, len);
     }
 #endif
     while (p < end) {
-        unsigned escape_len;
-        tfsjson_block x, y, z, w;
-        for (; end - p >= 4 * TFSJSON_BLOCK_SIZE; p += 4 * TFSJSON_BLOCK_SIZE, out += 4 * TFSJSON_BLOCK_SIZE) {
-            TFSJSON_LOAD(x, p);
-            TFSJSON_LOAD(y, p + TFSJSON_BLOCK_SIZE);
-            TFSJSON_LOAD(z, p + 2 * TFSJSON_BLOCK_SIZE);
-            TFSJSON_LOAD(w, p + 3 * TFSJSON_BLOCK_SIZE);
-            memcpy(out, &x, sizeof(x));
-            memcpy(out + TFSJSON_BLOCK_SIZE, &y, sizeof(y));
-            memcpy(out + 2 * TFSJSON_BLOCK_SIZE, &z, sizeof(z));
-            memcpy(out + 3 * TFSJSON_BLOCK_SIZE, &w, sizeof(w));
-            if (TFSJSON_MASK(TFSJSON_OR(TFSJSON_OR(TFSJSON_SAME(x, '\\'), TFSJSON_SAME(y, '\\')), TFSJSON_OR(TFSJSON_SAME(z, '\\'), TFSJSON_SAME(w, '\\'))))) {
+        size_t rest = (size_t)(end - p);
+        unsigned first, escape_len = 2;
+#ifdef TFSJSON_BLOCK_16
+        tfsjson_block x[4];
+        for (; rest >= 64; rest -= 64) {
+            TFSJSON_LOAD_4(x, p, 16, 32, 48);
+            TFSJSON_STORE_4(out, x, 16, 32, 48);
+            if (TFSJSON_MASK(TFSJSON_SAME_4(x, '\\'))) {
+                first = tfsjson_first_bit(tfsjson_find_in_64(x, '\\'));
+                goto escape;
+            }
+            p += 64;
+            out += 64;
+        }
+        if (rest >= 16) {
+            /* The last bytes, the blocks overlap */
+            const size_t last = rest - 16, second = last < 16 ? last : 16, third = last < 32 ? last : 32;
+            TFSJSON_LOAD_4(x, p, second, third, last);
+            TFSJSON_STORE_4(out, x, second, third, last);
+            if (!TFSJSON_MASK(TFSJSON_SAME_4(x, '\\'))) {
+                out += rest;
                 break;
             }
+            first = tfsjson_first_bit(tfsjson_find_in_64(x, '\\'));
+            first = (first & 15) + ((first & 48) < last ? (first & 48) : (unsigned)last);
+            goto escape;
         }
-        while (end - p >= TFSJSON_BLOCK_SIZE) {
+        if (rest && out - out_begin >= 16) {
+            /* Same with a single block, which overlaps the decoded content (which is restored) */
+            tfsjson_mask found;
+            TFSJSON_LOAD(x[0], out - 16);
+            TFSJSON_LOAD(x[1], end - 16);
+            memcpy(out + rest - 16, &x[1], 16);
+            memcpy(out - 16, &x[0], 16);
+            found = TFSJSON_FIND(x[1], '\\') >> ((16 - rest) * TFSJSON_MASK_BITS);
+            if (!found) {
+                out += rest;
+                break;
+            }
+            first = TFSJSON_FIRST(found);
+            goto escape;
+        }
+#else
+        for (; rest >= sizeof(tfsjson_block); rest -= sizeof(tfsjson_block)) {
+            tfsjson_block x;
             tfsjson_mask found;
             TFSJSON_LOAD(x, p);
             memcpy(out, &x, sizeof(x));
             found = TFSJSON_FIND(x, '\\');
             if (found) {
-                p += TFSJSON_FIRST(found);
-                out += TFSJSON_FIRST(found);
-                break;
+                first = TFSJSON_FIRST(found);
+                goto escape;
             }
-            p += TFSJSON_BLOCK_SIZE;
-            out += TFSJSON_BLOCK_SIZE;
+            p += sizeof(x);
+            out += sizeof(x);
         }
-        while (p < end && *p != '\\') {
-            *out++ = *p++;
+#endif
+        for (first = 0; first < rest && p[first] != '\\'; first++) {
+            out[first] = p[first];
         }
-        if (end - p < 2) {
-            if (p < end) {
-                *out++ = *p;
-            }
+        if (first == rest) {
+            out += rest;
             break;
         }
-        out += tfsjson_decode_escape(p, (unsigned)(end - p), out, &escape_len);
+    escape:
+        p += first;
+        out += first;
+        if (end - p < 2) {
+            *out++ = *p;
+            break;
+        }
+        *out = tfsjson_escapes[(unsigned char)p[1]];
+        out += *out ? 1 : tfsjson_decode_escape(p, (unsigned)(end - p), out, &escape_len);
         p += escape_len;
     }
     *out = '\0';

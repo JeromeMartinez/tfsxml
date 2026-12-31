@@ -345,6 +345,16 @@ tfsjson_string tfsjson_strstr_charp(tfsjson_string a, const char* b);
 
 inline void tfsjson_decode_string(void* d, const char* buf, unsigned len) { static_cast<std::string*>(d)->append(buf, len); }
 
+/* Decoded content at this place of s, which is cut after it. There is no filling with zeros before the decoding with C++23 */
+inline void tfsjson_decode_at(std::string& s, std::string::size_type place, const tfsjson_string& b) {
+#ifdef __cpp_lib_string_resize_and_overwrite
+    s.resize_and_overwrite(place + b.len + 1, [&](char* buf, std::string::size_type) { return place + tfsjson_decode_buffer(buf + place, b.len + 1, &b); });
+#else
+    s.resize(place + b.len + 1);
+    s.resize(place + tfsjson_decode_buffer(&s[place], b.len + 1, &b));
+#endif
+}
+
 /** Convert encoded JSON block (name or value) to real content (encoded in UTF-8)
  *
  * @param s  string which will be appended with the decoded content
@@ -352,9 +362,7 @@ inline void tfsjson_decode_string(void* d, const char* buf, unsigned len) { stat
  */
 inline void tfsjson_decode(std::string& s, const tfsjson_string& b) {
     if (b.flags & TFSJSON_ENCODED) {
-        const std::string::size_type size = s.size();
-        s.resize(size + b.len + 1);
-        s.resize(size + tfsjson_decode_buffer(&s[size], b.len + 1, &b));
+        tfsjson_decode_at(s, s.size(), b);
     }
     else if (b.len) {
         s.append(b.buf, b.len);
@@ -382,7 +390,7 @@ inline std::string tfsjson_decode(const tfsjson_string& b) {
 ------------------------------------------------------------------------- **/
 
 /*
- * No allocation except in str(), and in view() for a content to decode
+ * No allocation except in str(), and in view() for a long content to decode
  *
  * tfsjson::document doc(buf, len);
  * for (auto root : doc) {
@@ -466,6 +474,43 @@ private:
 };
 #endif
 
+/** Memory where string::view() decodes, to keep for all the calls. There is no allocation up to 256 bytes
+ *
+ * It is faster than a std::string, which is filled with zeros before the decoding
+ */
+class buffer {
+public:
+    buffer() : memory(local), capacity(sizeof(local)) {}
+    ~buffer() { release(); }
+    buffer(const buffer&) = delete;
+    buffer& operator=(const buffer&) = delete;
+
+    /** Memory of at least this size, not initialized (the previous content is lost if it was too small) */
+    char* reserve(std::size_t size) {
+        if (size > capacity) {
+            grow(size > capacity * 2 ? size : capacity * 2);
+        }
+        return memory;
+    }
+
+private:
+    void grow(std::size_t size) {
+        char* const larger = new char[size];
+        release();
+        memory = larger;
+        capacity = size;
+    }
+    void release() {
+        if (memory != local) {
+            delete[] memory;
+        }
+    }
+
+    char*       memory;
+    std::size_t capacity;
+    char        local[256];
+};
+
 /** Part of the content, not decoded, it can be provided to the C functions */
 class string : public tfsjson_string {
 public:
@@ -479,44 +524,46 @@ public:
     /** true if there is a content, even if it is empty */
     explicit operator bool() const { return buf != nullptr; }
 
-    /** Comparison of the decoded content */
+    /** Comparison of the decoded content, without allocation */
     bool operator==(const char* s) const { return is_encoded() ? tfsjson_equal(*this, s) != 0 : is_same(s, std::strlen(s)); }
     bool operator!=(const char* s) const { return !(*this == s); }
-    bool operator==(const std::string& s) const { return is_encoded() ? str() == s : is_same(s.data(), s.size()); }
+    bool operator==(const std::string& s) const { return *this == string_view(s.data(), s.size()); }
     bool operator!=(const std::string& s) const { return !(*this == s); }
-    bool operator==(const string_view& s) const { return is_encoded() ? string_view(str()) == s : is_same(s.data(), s.size()); }
+    bool operator==(const string_view& s) const { return is_encoded() ? is_same_decoded(s) : is_same(s.data(), s.size()); }
     bool operator!=(const string_view& s) const { return !(*this == s); }
 
     /** true if the content is not the same after decoding (escaped characters...) */
     bool is_encoded() const { return (flags & TFSJSON_ENCODED) != 0; }
 
-    /** Decoded content, without copy if there is nothing to decode (most of cases), else decoded in the provided string
+    /** Decoded content, without copy if there is nothing to decode (most of cases), else decoded in the provided buffer
      *
-     * The result can be used as long as the content is kept and the provided string is not modified, it is not NUL terminated.
-     * The same string can be provided for all the calls, so it is allocated only once.
-     * Another type can be requested, if it can be constructed from a pointer and a size: view<other_view>(s)
+     * The result can be used as long as the content is kept and the buffer is not used again, it is not NUL terminated.
+     * Another type can be requested, if it can be constructed from a pointer and a size: view<other_view>(decoded)
      */
+    template<typename View = string_view>
+    View view(buffer& decoded) const {
+        if (TFSJSON_LIKELY(!is_encoded())) {
+            return View(buf, len);
+        }
+        char* const s = decoded.reserve(static_cast<std::size_t>(len) + 1);
+        const unsigned size = tfsjson_decode_buffer(s, len + 1, this);
+        return View(s, size);
+    }
+
+    /** Same with a std::string, slower */
     template<typename View = string_view>
     View view(std::string& decoded) const {
         if (TFSJSON_LIKELY(!is_encoded())) {
             return View(buf, len);
         }
-        resize(decoded, static_cast<std::size_t>(len) + 1, 0);
-        resize(decoded, tfsjson_decode_buffer(&decoded[0], len + 1, this), 0);
+        tfsjson_decode_at(decoded, 0, *this);
         return View(decoded.data(), decoded.size());
     }
-    template<typename View = string_view>
-    View view(const std::string&&) const = delete; /* The decoded content would not be kept */
+    template<typename View = string_view, typename Temporary>
+    View view(const Temporary&&) const = delete; /* The decoded content would not be kept */
 
     /** Decoded content, as a copy */
-    std::string str() const {
-        if (!is_encoded()) {
-            return buf ? std::string(buf, len) : std::string();
-        }
-        std::string decoded;
-        view(decoded);
-        return decoded;
-    }
+    std::string str() const { return tfsjson_decode(*this); }
 
     /** Content as is, without decoding */
     template<typename View = string_view>
@@ -536,13 +583,25 @@ public:
 private:
     void set(const tfsjson_string& s) { buf = s.buf; len = s.len; flags = s.flags; }
 
-    /* Same as resize(), without filling the new characters with zeros if the standard library has a function for that (libc++) */
-    template<typename T>
-    static auto resize(T& s, std::size_t size, int) -> decltype(s.__resize_default_init(size)) { s.__resize_default_init(size); }
-    template<typename T>
-    static void resize(T& s, std::size_t size, long) { s.resize(size); }
-
     bool is_same(const char* s, std::size_t size) const { return buf && len == size && (!size || !std::memcmp(buf, s, size)); }
+
+    /* Comparison during the decoding, s is what is not yet compared */
+    struct comparison {
+        string_view s;
+        bool        is_same;
+    };
+    static void compare(void* p, const char* decoded, unsigned decoded_len) {
+        comparison& c = *static_cast<comparison*>(p);
+        c.is_same = c.is_same && decoded_len <= c.s.size() && string_view(c.s.data(), decoded_len) == string_view(decoded, decoded_len);
+        if (c.is_same) {
+            c.s = string_view(c.s.data() + decoded_len, c.s.size() - decoded_len);
+        }
+    }
+    bool is_same_decoded(const string_view& s) const {
+        comparison c = {s, true};
+        tfsjson_decode(&c, this, compare);
+        return c.is_same && c.s.empty();
+    }
 
     enum { is_bool, is_signed, is_unsigned, is_float };
     template<typename T>

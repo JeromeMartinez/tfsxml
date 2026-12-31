@@ -19,4 +19,9 @@ jobs:
         run: |
           echo "REF $(lscpu | grep -E 'Model name' | head -1)"
           cd Source/Bench
-          bash Variants/str.sh 4
+          export B=$PWD S=$PWD/Variants
+          bash Variants/bt.sh "T0 T6 T12" 3
+          if [ "$(uname -m)" = x86_64 ]; then
+              echo "REF sans AVX2"
+              CF="-Dtfsxml_has_avx2()=0 -Wno-unused-function" TAG=n bash Variants/bt.sh "T0 T6 T12" 2
+          fi

@@ -130,10 +130,9 @@ namespace lib0
         bool Has_Elements = false;
         for (;;)
         {
-            Result = tfsxml_text(&P, &Value);
-            if (Result == TFSXML_OK && !Has_Elements)
-                Text = Value;
-            if (Result == TFSXML_MORE || (Result = tfsxml_next(&P, &Name)) != TFSXML_OK)
+            if (!Has_Elements && (Result = tfsxml_text(&P, &Text)) == TFSXML_MORE)
+                break;
+            if ((Result = tfsxml_next(&P, &Name)) != TFSXML_OK)
                 break;
             if (tfsxml_type(&Name) != TFSXML_ELEMENT)
                 continue;

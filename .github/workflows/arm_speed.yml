@@ -18,5 +18,11 @@ jobs:
       - name: Speed
         run: |
           echo "REF $(lscpu | grep -E 'Model name' | head -1)"
+          echo "REF cible $(gcc -Q --help=target 2>/dev/null | grep -E '^ *-m(arch|tune|cpu)=' | tr -s ' \t\n' ' ')"
           cd Source/Bench
-          bash Variants/str.sh 4
+          export B=$PWD S=$PWD/Variants
+          python3 Variants/gen.py Variants/f2
+          if [ "$(uname -m)" = x86_64 ]; then
+              export CF="-march=x86-64 -mtune=generic"
+          fi
+          bash Variants/mes.sh

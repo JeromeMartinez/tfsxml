@@ -19,6 +19,12 @@
     #define WITH(INDEX) (INDEX < 2) /* Only the C and C++ interfaces of this library */
 #endif
 
+#if defined(__GNUC__)
+    #define NOINLINE __attribute__((noinline, cold))
+#else
+    #define NOINLINE
+#endif
+
 struct sink
 {
     bool         Check = false;     /* Compare the whole content, else only what forces the library to provide it */
@@ -32,6 +38,19 @@ struct sink
     void add(char Type, std::string_view Value = std::string_view())
     {
         Sum += (unsigned char)Type + Value.size() + (Value.empty() ? 0 : (unsigned char)Value.back());
+        if (Check || Dump)
+            store(Type, Value);
+    }
+    void number(double Value)
+    {
+        Sum += (uint64_t)(int64_t)Value;
+        if (Check || Dump)
+            store(Value);
+    }
+
+private:
+    NOINLINE void store(char Type, std::string_view Value)
+    {
         if (Check)
         {
             const uint32_t Size = (uint32_t)Value.size();
@@ -46,9 +65,8 @@ struct sink
             *Dump += ' ';
         }
     }
-    void number(double Value)
+    NOINLINE void store(double Value)
     {
-        Sum += (uint64_t)(int64_t)Value;
         if (Check)
             hash((const char*)&Value, sizeof(Value));
         if (Dump)

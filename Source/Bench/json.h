@@ -208,7 +208,7 @@ namespace lib0
 #include "tfsjson/tfsjson.h"
 namespace lib1
 {
-    static std::string Decoded; /* Memory is kept between the calls, as with C */
+    static tfsjson::buffer Decoded; /* Memory is kept between the calls, as with C */
     /* Parent is the document or an element */
     template<typename T>
     static void level(T& Parent, sink& Sink, int Depth)
@@ -244,7 +244,7 @@ namespace lib1
     static bool find(const content& Content, sink& Sink)
     {
         tfsjson::document Document(Content.Data, Content.Size);
-        std::string Decoded;
+        tfsjson::buffer Decoded;
         for (const auto& Root : Document)
             for (const auto& Info : Root)
                 if (Info.name() == "info")

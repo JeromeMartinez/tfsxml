@@ -43,44 +43,50 @@ static void check_result(bool ok, const char* text, int line)
     }
 }
 
-/* Same for both layers. plain and encoded are "ab" and "a&b" (or "a\"b") once decoded, none has no content */
-template<typename View, typename String>
+static const char* memory(std::string& s) { return s.data(); }
+template<typename Buffer>
+static const char* memory(Buffer& b) { return b.reserve(0); }
+
+/* Same for both layers, Buffer is where view() decodes. plain and encoded are "ab" and "a&b" (or "a\"b") once decoded, none has no content */
+template<typename View, typename Buffer, typename String>
 static void test_view(const String& plain, const String& encoded, const std::string& decoded)
 {
-    std::string buffer = "not modified";
+    Buffer buffer;
     const String none;
 
     /* No copy if there is nothing to decode */
     View v = plain.view(buffer);
-    CHECK(!plain.is_encoded() && v.data() == plain.buf && v.size() == 2 && buffer == "not modified");
+    CHECK(!plain.is_encoded() && v.data() == plain.buf && v.size() == 2);
     CHECK(v == View("ab") && v != View("a") && v != View("ac") && v[1] == 'b' && std::string(v) == "ab");
     CHECK(plain == "ab" && plain != "a" && plain != "abc" && plain != "ac" && plain != "");
     CHECK(plain == std::string("ab") && plain != std::string("ac") && plain != std::string("ab", 3));
     CHECK(plain == v && plain != View("a") && plain != View());
     CHECK(plain.str() == "ab");
 
-    /* Else in the provided string, which is replaced */
+    /* Else in the provided buffer */
     v = encoded.view(buffer);
-    CHECK(encoded.is_encoded() && v.data() == buffer.data() && buffer == decoded && std::string(v.begin(), v.end()) == decoded);
+    CHECK(encoded.is_encoded() && v.data() == memory(buffer) && std::string(v.begin(), v.end()) == decoded);
     CHECK(encoded == decoded.c_str() && encoded == decoded && encoded == v && encoded != "ab" && encoded != std::string("ab") && encoded != View("ab"));
+    CHECK(encoded != "" && encoded != "a" && encoded != decoded + 'b' && encoded != 'b' + decoded.substr(1) && encoded != decoded.substr(0, 2) + 'c');
     CHECK(encoded.raw().data() == encoded.buf && encoded.raw().size() == encoded.len && encoded != encoded.raw());
     CHECK(encoded.str() == decoded);
 
-    /* All lengths, in any order: the provided string becomes longer or shorter */
-    for (unsigned i = 0; i < 300; i++) {
-        const std::string end(i * 97 % 300, 'c');
+    /* All lengths, in any order */
+    for (unsigned i = 0; i < 2000; i++) {
+        const std::string end(i * 997 % 2000, 'c');
         const std::string text = std::string(encoded.buf, encoded.len) + end;
+        const std::string expected = decoded + end;
         String longer = encoded;
         longer.buf = text.data();
         longer.len = static_cast<unsigned>(text.size());
         v = longer.view(buffer);
-        CHECK(buffer == decoded + end && v.data() == buffer.data() && v.size() == buffer.size() && longer.str() == buffer);
+        CHECK(v == View(expected) && v.data() == memory(buffer) && longer.str() == expected && longer == expected && longer != expected + 'c');
     }
-    v = encoded.view(buffer);
+    encoded.view(buffer);
 
     /* No content is not the same as an empty content */
     v = none.view(buffer);
-    CHECK(v.empty() && none.raw().empty() && std::string(v).empty() && none.str().empty() && buffer == decoded);
+    CHECK(v.empty() && none.raw().empty() && std::string(v).empty() && none.str().empty() && std::string(memory(buffer)) == decoded);
     CHECK(none != "" && none != std::string() && none != View());
 
     /* Another type */
@@ -105,7 +111,17 @@ static void test_views()
             }
         }
         CHECK(i == 3 && s[2] && s[2] == "" && s[2] == std::string());
-        test_view<tfsxml::string_view>(s[0], s[1], "a&b");
+        test_view<tfsxml::string_view, tfsxml::buffer>(s[0], s[1], "a&b");
+        test_view<tfsxml::string_view, std::string>(s[0], s[1], "a&b");
+    }
+
+    /* To decode, and empty once decoded */
+    static const std::string xml_empty = "<a><![CDATA[]]></a>";
+    tfsxml::document doc_empty(xml_empty);
+    for (auto root : doc_empty) {
+        tfsxml::buffer buffer;
+        const tfsxml::string s = root.value();
+        CHECK(s && s.is_encoded() && s.view(buffer).empty() && s.str().empty() && s == "" && s == std::string() && s == tfsxml::string_view() && s != "a");
     }
 
     static const std::string json = "[\"ab\",\"a\\\"b\",\"\"]";
@@ -119,7 +135,8 @@ static void test_views()
             }
         }
         CHECK(i == 3 && s[2] && s[2] == "" && s[2] == std::string());
-        test_view<tfsjson::string_view>(s[0], s[1], "a\"b");
+        test_view<tfsjson::string_view, tfsjson::buffer>(s[0], s[1], "a\"b");
+        test_view<tfsjson::string_view, std::string>(s[0], s[1], "a\"b");
     }
 }
 

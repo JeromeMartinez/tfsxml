@@ -251,7 +251,7 @@ jobs:
           done
           for cxx in g++ clang++; do
             $cxx -std=c++11 -pedantic -Wall -Wextra -Wshadow -Wconversion -Werror -c Source/tfsxml/tfsxml_tinyxml2.cpp -o tinyxml2.o
-            for std in 11 14 17 20; do
+            for std in 11 14 17 20 23; do
               $cxx -std=c++$std -pedantic -Wall -Wextra -Wshadow -Wconversion -Werror -ISource -c Source/RegressionTest/RegressionTest_Cpp.cpp -o cpp_layers.o
               $cxx cpp_layers.o c89.o c89_json.o -o cpp_layers
               ./cpp_layers

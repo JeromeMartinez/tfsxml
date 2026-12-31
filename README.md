@@ -117,10 +117,10 @@ be kept during the parsing. The whole content must be in the buffer.
 
 `str()` creates a `std::string`. `view()` is faster: it provides a `std::string_view`
 on the content, without copy. Only a content having something to decode (`A &amp; B`)
-is decoded, in the string provided by the caller, which can be used again for the next one:
+is decoded, in the buffer provided by the caller, which can be used again for the next one:
 
 ```cpp
-std::string decoded;
+tfsxml::buffer decoded; // Or a std::string, slower because it is filled with zeros before the decoding
 ...
             if (field.name() == "title")
                 print(field.value().view(decoded)); // Can be used until decoded is modified

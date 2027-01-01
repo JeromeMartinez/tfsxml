@@ -1211,7 +1211,6 @@ TFSJSON_AVX2 static int tfsjson_next_avx2(tfsjson_parser* priv, tfsjson_string* 
         const char* const name = p + start + 1;
         unsigned short end;
         unsigned type;
-        *(volatile uint64_t*)&priv->after = start; /* For below, this is faster than keeping it in a register */
         stop = _tzcnt_u64(stop);
         p += stop;
         quotes = quotes >> stop >> 2;
@@ -1243,7 +1242,7 @@ TFSJSON_AVX2 static int tfsjson_next_avx2(tfsjson_parser* priv, tfsjson_string* 
             priv->after = (uint64_t)p + _tzcnt_u64(quotes ^ 1) + 2; /* After the closing quote and the comma */
         }
         else {
-            priv->after = (uint64_t)p + _tzcnt_u64(quotes) - *(volatile uint64_t*)&priv->after; /* Before the next name */
+            priv->after = (uint64_t)p + _tzcnt_u64(quotes) - start; /* Before the next name */
         }
         return 0;
     }

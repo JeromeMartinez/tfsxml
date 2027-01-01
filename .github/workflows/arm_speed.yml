@@ -6,40 +6,23 @@ on:
 
 jobs:
 
-  Speed:
+  Tables:
     runs-on: ${{ matrix.os }}
     strategy:
       matrix:
         os: [ubuntu-26.04]
-        Copy: [1, 2, 3, 4, 5, 6, 7, 8]
+        Copy: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
       fail-fast: false
     steps:
       - uses: actions/checkout@v6
-      - name: Variants
+      - name: Tables
         run: |
           echo "REF $(lscpu | grep -E 'Model name' | head -1)"
+          echo "REF cible $(gcc -Q --help=target 2>/dev/null | grep -E '^ *-m(arch|tune|cpu)=' | tr -s ' \t\n' ' ')"
           cd Source/Bench
-          export CF="-march=x86-64 -mtune=generic"
-          python3 Variants/hv.py "J0 Rl Rx" 8 3
-
-  Windows:
-    runs-on: ${{ matrix.os }}
-    strategy:
-      matrix:
-        os: [windows-2025-vs2026]
-        Copy: [1, 2, 3, 4, 5, 6]
-      fail-fast: false
-    steps:
-      - uses: actions/checkout@v6
-      - name: Build
-        shell: cmd
-        working-directory: Source/Bench
-        run: Variants\win.bat
-      - name: Measure
-        shell: bash
-        working-directory: Source/Bench
-        run: |
-          echo "REF Model name: $(powershell -Command '(Get-CimInstance Win32_Processor).Name' | head -1)"
-          echo "REF Windows"
-          bash Variants/win.sh 6
-          python Variants/win_doc.py "J0 Rl Rx" 3
+          [ "$(uname -m)" = x86_64 ] && export HUGE=
+          for f in xml json; do
+              make bench-$f > table.txt 2> errors.txt || true
+              tail -5 errors.txt
+              sed 's/^/REF /' table.txt
+          done

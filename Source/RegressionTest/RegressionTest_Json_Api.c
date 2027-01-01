@@ -967,8 +967,7 @@ static void test_truncated(void) {
     static const char* const contents[] = {
         "[{_\"name\": \"value\",_\"n\" : [_],_\"o\": {_},_\"p\": [_1,_\"abcdefghijklmnopqrstuvwxyz\",_],_}_]",
         "{_\"abcdefghijklmnopqrstuvwxyz\":_{_\"a\":_true_}_,_\"abcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyz\":_12.5_}",
-        "[_\"String which is not short\",_\"short\",_\"String which is not \\\"short\\\"\",_\"\",_[_\"String which is not short\"_],_1,_\"short\"_,_\"String which is not short\",_{_},"
-            "_\"abcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyz\",_\"String which is not short\",_\"s\"_]"
+        "[_\"String which is not short\",_\"short\",_\"String which is not \\\"short\\\"\",_\"\",_[_\"String which is not short\"_],_1,_\"short\"_,_\"String which is not short\",_{_},_\"abcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyz\",_\"String which is not short\",_\"s\"_]"
     };
     static const char* const lines[] = { "", "\n", "\r\n" };
     unsigned content, line, spaces, first, i, errors = 0;

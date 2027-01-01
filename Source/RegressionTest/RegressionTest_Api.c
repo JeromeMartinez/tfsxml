@@ -1287,7 +1287,9 @@ static void test_ends(void) {
                     tfsxml_string n;
                     unsigned size;
                     char* buf;
-                    int result, ok;
+                    int result = TFSXML_END, ok;
+                    n.buf = NULL;
+                    n.len = 0;
                     strcpy(xml, "<a>");
                     strcat(xml, marks[kind][0]);
                     size = (unsigned)strlen(xml);
@@ -1334,6 +1336,7 @@ static int lengths_are_right(const char* space, unsigned spaces, unsigned name, 
     if (!xml) {
         return 0;
     }
+    memset(&p, 0, sizeof(p));
     *q++ = '<';
     memset(q, 'n', name);
     q += name;

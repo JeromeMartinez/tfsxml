@@ -192,7 +192,9 @@ static void test_xml()
                 count++;
                 for (auto a : item.attributes()) {
                     CHECK(a.name == "id");
-                    break;
+                    if (count) {
+                        break;
+                    }
                 }
                 for (auto field : item) {
                     CHECK(field.name() == "title");
@@ -200,7 +202,9 @@ static void test_xml()
                         (void)sub;
                     }
                     CHECK(!item.value() && item.begin() == item.end() && item.attributes().begin() == item.attributes().end()); /* No more the current element */
-                    break;
+                    if (count) {
+                        break;
+                    }
                 }
             }
         }
@@ -208,11 +212,14 @@ static void test_xml()
     }
     {
         tfsxml::document doc(xml);
+        bool found = false;
         for (auto root : doc) {
-            CHECK(root.type() == TFSXML_INSTRUCTION);
-            break;
+            found = root.type() == TFSXML_INSTRUCTION;
+            if (found) {
+                break;
+            }
         }
-        CHECK(!doc.is_complete());
+        CHECK(found && !doc.is_complete());
     }
 
     /* Count of attributes with all separators, the buffer has the exact size, so a read outside of it is detected by the sanitizers */
@@ -297,7 +304,9 @@ static void test_json()
                         if (field.name() == "tags") {
                             for (auto tag : field) {
                                 out += '[' + tag.value().str() + ']';
-                                break;
+                                if (!out.empty()) {
+                                    break;
+                                }
                             }
                         }
                         else if (field.type() == TFSJSON_BOOLEAN) {

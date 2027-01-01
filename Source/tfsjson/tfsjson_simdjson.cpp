@@ -846,7 +846,7 @@ error_code state::start(const char* buf, size_t len, size_t total) noexcept {
     root = p.len;
     capacity = (total > len ? total : len) - (size_t)(begin - buf);
     last_32 = last_end = 0; /* Known with the first string */
-    decoded_end = 0;
+    decoded_end = 3; /* See read_text_by_blocks() */
     for (unsigned i = 1; starts[i]; i++) {
         starts[i] = 0;
     }
@@ -918,6 +918,7 @@ void state::move(unsigned len, unsigned level, unsigned flags) noexcept {
     p.depth = level;
     p.types = types;
     p.known = p.after = 0;
+    read_again = 0;
 }
 
 /* Leave the arrays and objects which are deeper than this level. What is skipped is not checked, except what is just after the current value */
@@ -1027,7 +1028,7 @@ error_code state::restart(place v) noexcept {
 error_code state::failed(place v, error_code e) noexcept {
     tfsjson_parser t = parser_at(v);
     tfsjson_string s;
-    if (!error && p.len < v.len() && p.depth == v.level() && !tfsjson_value(&t, &s) && p.len == t.len) {
+    if (!error && read_again != v.len() && p.len < v.len() && p.depth == v.level() && !tfsjson_value(&t, &s) && p.len == t.len) {
         move(v.len(), v.level(), is_pending);
     }
     return e;
@@ -1043,6 +1044,7 @@ error_code state::scalar_slow(place v, json_type type, tfsjson_string& s) noexce
         return error;
     }
     const int result = tfsjson_value(&t, &s);
+    read_again = v.len();
     return !result ? SUCCESS : result == TFSJSON_MORE && type == json_type::string ? set_error(UNCLOSED_STRING) : INCORRECT_TYPE;
 }
 
@@ -1096,6 +1098,7 @@ error_code state::find_unordered(place v, std::string_view key) noexcept {
         }
     }
     move(initial, v.level(), flags);
+    starts[v.level() >> 1] = v.len(); /* The end of the object may have been read */
     return NO_SUCH_FIELD;
 }
 
@@ -1270,7 +1273,7 @@ error_code walk::next(event& result) noexcept {
 
 error_code state::validate() noexcept {
     walk x(root_place());
-    walk::event e;
+    walk::event e = walk::null;
     do {
         const error_code result = x.next(e);
         if (result && result != BIGINT_ERROR) {

@@ -687,13 +687,14 @@ struct state {
     size_t         capacity;        /* Count of readable bytes, from begin */
     error_code     error;           /* The content can not be read after the current place */
     unsigned       root;            /* Position of the root value */
+    unsigned       read_again;      /* Position of the last value read again after it was read, 0 if the current place changed */
     char*          memory;          /* 2 copies of the strings, at the same position as in the content: short ones, and the others which may be decoded */
     size_t         memory_size;
-    size_t         decoded_end;     /* End of the last string of the second copy */
+    size_t         decoded_end;     /* End of the last string of the second copy, at least 3 */
     size_t         max_depth;       /* Only for validate() and visit() */
     unsigned       starts[1025];    /* Position of the array or object which was the last one entered at each level, 1 if not known, 0 if none */
 
-    state() noexcept : p(), n(), end(nullptr), last_32(0), last_end(0), begin(nullptr), limit(nullptr), error(UNINITIALIZED), memory(nullptr), memory_size(0), starts() {}
+    state() noexcept : p(), n(), end(nullptr), last_32(0), last_end(0), begin(nullptr), limit(nullptr), error(UNINITIALIZED), read_again(0), memory(nullptr), memory_size(0), starts() {}
     ~state() { std::free(memory); }
     state(const state&) = delete;
     state& operator=(const state&) = delete;
@@ -778,15 +779,18 @@ struct state {
         }
         return to_double_slow(v, s);
     }
+    static simdjson_inline bool is_usual_integer(place v, const tfsjson_string& s, bool is_negative) noexcept {
+        return s.flags >> 4 == 1 && s.len <= 18 && is_usual(v, s, is_negative); /* 18 digits always fit */
+    }
     simdjson_inline simdjson_result<uint64_t> to_uint64(place v, const tfsjson_string& s) noexcept {
-        if (!simdjson_likely(s.flags >> 4 == 1 && is_usual(v, s, false))) {
+        if (!simdjson_likely(is_usual_integer(v, s, false))) {
             return to_uint64_slow(v, s);
         }
         return to_integer(s.buf, s.len);
     }
     simdjson_inline simdjson_result<int64_t> to_int64(place v, const tfsjson_string& s) noexcept {
         const bool is_negative = *s.buf == '-';
-        if (!simdjson_likely(s.flags >> 4 == 1 && is_usual(v, s, is_negative))) {
+        if (!simdjson_likely(is_usual_integer(v, s, is_negative))) {
             return to_int64_slow(v, s);
         }
         const int64_t x = (int64_t)to_integer(s.buf + is_negative, s.len - is_negative);

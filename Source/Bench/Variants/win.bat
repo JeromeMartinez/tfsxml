@@ -1,25 +1,28 @@
 @echo off
-rem win.bat : programmes du banc d'essai avec MSVC (et MinGW), et code assembleur de MSVC
+rem win.bat : programmes du banc d'essai avec MSVC (et MinGW) : version publiee et version finale
 set A=64
 if "%PROCESSOR_ARCHITECTURE%"=="ARM64" set A=arm64
 for /f "usebackq delims=" %%i in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -property installationPath`) do call "%%i\VC\Auxiliary\Build\vcvars%A%.bat"
 mkdir w
 cl 2>&1 | findstr Version
-cl /nologo /O2 /EHsc /std:c++17 /DLIBRARY=0 "/DFORMAT=\"xml.h\"" /IVariants\xml\h4 /I.. /I. /c bench.cpp /Fow\bench_xml.obj
-for %%h in (h4 h6) do (
-  cl /nologo /O2 /EHsc /std:c++17 /DLIBRARY=1 "/DFORMAT=\"xml.h\"" /IVariants\xml\%%h /I.. /I. /c bench.cpp /Fow\benchp_%%h.obj /FAc /Faw\benchp_%%h.cod
+for %%l in (0 1) do (
+  for %%f in (json xml) do (
+    cl /nologo /O2 /EHsc /std:c++17 /DLIBRARY=%%l "/DFORMAT=\"%%f.h\"" /IVariants\%%f\h0 /I.. /I. /c bench.cpp /Fow\b_%%f_%%l_old.obj
+    cl /nologo /O2 /EHsc /std:c++17 /DLIBRARY=%%l "/DFORMAT=\"%%f.h\"" /I.. /I. /c bench.cpp /Fow\b_%%f_%%l_new.obj
+  )
 )
-for %%v in (G K) do (
-  cl /nologo /O2 /IVariants\xml\v /c Variants\xml\v\%%v.c /Fow\%%v.obj /FAc /Faw\%%v.cod
-  link /nologo w\bench_xml.obj w\%%v.obj /out:w\xml_%%v_msvc.exe
+cl /nologo /O2 /IVariants\json\h0\tfsjson /c Variants\json\v\J0.c /Fow\json_old.obj
+cl /nologo /O2 /I..\tfsjson /c ..\tfsjson\tfsjson.c /Fow\json_new.obj
+cl /nologo /O2 /IVariants\xml\h0\tfsxml /c Variants\xml\v\T0.c /Fow\xml_old.obj
+cl /nologo /O2 /I..\tfsxml /c ..\tfsxml\tfsxml.c /Fow\xml_new.obj
+for %%l in (0 1) do (
+  for %%f in (json xml) do (
+    for %%v in (old new) do link /nologo w\b_%%f_%%l_%%v.obj w\%%f_%%v.obj /out:w\%%f_%%l_%%v_msvc.exe
+  )
 )
-link /nologo w\benchp_h4.obj w\G.obj /out:w\xmlpp_Gh4_msvc.exe
-link /nologo w\benchp_h4.obj w\K.obj /out:w\xmlpp_Kh4_msvc.exe
-link /nologo w\benchp_h6.obj w\K.obj /out:w\xmlpp_Kh6_msvc.exe
 if "%A%"=="arm64" goto end
-gcc -O2 -IVariants/xml/v -c Variants/xml/v/K.c -o w/K.o
-for %%h in (h4 h6) do (
-  g++ -std=c++17 -O2 -DLIBRARY=1 "-DFORMAT=\"xml.h\"" -IVariants/xml/%%h -I.. -I. -static bench.cpp w/K.o -o w/xmlpp_K%%h_mingw.exe
-)
+gcc -O2 -I../tfsjson -c ../tfsjson/tfsjson.c -o w/json_new.o
+gcc -O2 -I../tfsxml -c ../tfsxml/tfsxml.c -o w/xml_new.o
+for %%f in (json xml) do g++ -std=c++17 -O2 -DLIBRARY=0 "-DFORMAT=\"%%f.h\"" -I.. -I. -static bench.cpp w/%%f_new.o -o w/%%f_0_new_mingw.exe
 :end
 dir w\*.exe

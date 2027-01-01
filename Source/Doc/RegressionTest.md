@@ -108,6 +108,12 @@ size of the content, so the sanitizers detect a read outside of it.
 `Files/Stream/Lengths.xml` and `Json/Stream/Lengths.json` mix lengths up to
 40 bytes, they are tested with all the split points.
 
+`test_all_short_contents` builds all the contents made of a start then 4 parts of
+a list (brackets, quotes, whitespaces, control character, names...), valid or
+not: the results must be the same with all the content at once and byte per byte.
+`test_truncated` does the same with contents cut at each place, with whitespaces
+of 0 to 47 bytes around each item.
+
 `test_mixed_contents` builds XML contents with texts of 0 to 149 bytes,
 references (valid or not) and CDATA sections, always the same ones, and compares
 all the ways to decode them with the expected content, with all data at once and

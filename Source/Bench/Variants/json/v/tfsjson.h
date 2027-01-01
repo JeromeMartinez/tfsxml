@@ -51,7 +51,7 @@ extern "C"
  *
  * @param buf    pointer to the part of the buffer not yet consumed by the parser
  * @param len    length of this part
- * @param flags, depth, types, known, name, names  private data, can change between versions of the library
+ * @param flags, depth, types, known, strings  private data, can change between versions of the library
  *
  * @note use tfsjson_feed for providing more data
  *
@@ -73,8 +73,7 @@ typedef struct tfsjson_parser {
     unsigned    depth;
     unsigned    types;
     uint64_t    known;
-    unsigned    name;
-    unsigned char names[64];
+    unsigned    strings;
 } tfsjson_parser;
 
 /** Part of the content (name, value), it points to the buffer of the caller

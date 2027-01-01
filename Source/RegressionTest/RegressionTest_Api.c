@@ -1385,6 +1385,215 @@ static void test_lengths(void) {
     CHECK(!errors);
 }
 
+/* End tag longer or shorter than the last start tag, with another ">" where it would finish if it had the same length as this start tag (the length of
+ * the last start tag is used for predicting the length of the end tag) */
+static void test_end_tags(void) {
+    static const char letters[] = "abcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyz";
+    static char xml[500];
+    int last, end, next, is_read;
+    unsigned errors = 0;
+    for (end = 1; end < 30; end++) {
+        for (next = 1; next < 30; next++) {
+            last = end + 2 + next;
+            /* End of an entered element */
+            sprintf(xml, "<r><%.*s><%.*s/></%.*s><%.*s>y</%.*s></r>%80s", end, letters, last, letters, end, letters, next, letters, next, letters, "");
+            errors += !(!start(xml) && next_is("r") && !tfsxml_enter(&seq_p)
+                && !tfsxml_next(&seq_p, &seq_n) && seq_n.len == (unsigned)end && !tfsxml_enter(&seq_p)
+                && !tfsxml_next(&seq_p, &seq_n) && seq_n.len == (unsigned)last
+                && tfsxml_next(&seq_p, &seq_n) == -1 && seq_n.len == (unsigned)end
+                && !tfsxml_next(&seq_p, &seq_n) && seq_n.len == (unsigned)next && value_is("y") && tfsxml_next(&seq_p, &seq_n) == -1);
+            /* End of an element which is not entered, malformed: not the name of the start tag. Its value is followed by a sub-element or not */
+            for (is_read = 0; is_read < 4; is_read++) {
+                sprintf(xml, "<r><%.*s>x%s</%.*s><%.*s>y</%.*s></r>%80s", last, letters, is_read < 2 ? "" : "<i>z</i>", end, letters, next, letters, next, letters, "");
+                errors += !(!start(xml) && next_is("r") && !tfsxml_enter(&seq_p)
+                    && !tfsxml_next(&seq_p, &seq_n) && seq_n.len == (unsigned)last && (!(is_read & 1) || value_is("x"))
+                    && !tfsxml_next(&seq_p, &seq_n) && seq_n.len == (unsigned)next && value_is("y") && tfsxml_next(&seq_p, &seq_n) == -1);
+            }
+        }
+    }
+    CHECK(!errors);
+}
+
+/* Element with its value read, then its end tag, spaces and another tag, with names of these lengths. The content is truncated at each place, in a buffer with
+ * the exact size, so a read outside of it is detected by the sanitizers */
+static int last_bytes_are_right(int name, int spaces, int next, int is_end, const char* after) {
+    static const char letters[] = "abcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyz";
+    static char xml[400];
+    const int size = is_end
+        ? sprintf(xml, "<%.*s><%.*s>x</%.*s>%*s</%.*s%s>", next, letters, name, letters, name, letters, spaces, "", next, letters, after)
+        : sprintf(xml, "<r><%.*s>x</%.*s>%*s<%.*s%s>y</%.*s></r>", name, letters, name, letters, spaces, "", next, letters, after, next, letters);
+    const int value = (int)(strstr(xml, ">x<") - xml) + 1;
+    const int place = value + 3 + name + 1 + spaces + 1 + is_end; /* Next name */
+    const int end = place + next + (is_end ? (int)strlen(after) + 1 : 0); /* Position after this name, or after the end tag */
+    int i, ok = 1;
+    for (i = value + 3; ok && i <= size; i++) {
+        char* const copy = (char*)malloc((size_t)i);
+        const char* content = copy;
+        tfsxml_parser p;
+        tfsxml_string n, v;
+        int result;
+        if (!copy) {
+            return 0;
+        }
+        memcpy(copy, xml, (size_t)i);
+        ok = !tfsxml_init(&p, copy, (unsigned)i, 0) && !tfsxml_next(&p, &n) && !tfsxml_enter(&p) && !tfsxml_next(&p, &n) && n.len == (unsigned)name
+            && !tfsxml_value(&p, &v) && v.buf == copy + value && v.len == 1;
+        result = tfsxml_next(&p, &n);
+        if (ok && i < end + !is_end) {
+            const int consumed = (int)(p.buf - copy);
+            ok = result == 1 && !tfsxml_feed(&p, xml + consumed, (unsigned)(size - consumed));
+            content = xml;
+            result = tfsxml_next(&p, &n);
+        }
+        ok = ok && result == -is_end && n.buf == content + place && n.len == (unsigned)next && p.buf == content + end;
+        free(copy);
+    }
+    return ok;
+}
+
+static void test_last_bytes(void) {
+    static const int lengths[] = { 0, 1, 14, 15, 16, 17, 31, 32, 33, 50 };
+    int i, j, k, is_end, errors = 0;
+    for (i = 1; i < 10; i++) {
+        for (j = 0; j < 10; j++) {
+            for (k = 1; k < 10; k++) {
+                for (is_end = 0; is_end < 2; is_end++) {
+                    errors += !last_bytes_are_right(lengths[i], lengths[j], lengths[k], is_end, "");
+                    errors += !last_bytes_are_right(lengths[i], lengths[j], lengths[k], is_end, " ");
+                }
+            }
+        }
+    }
+    CHECK(!errors);
+}
+
+/* Functions called by is_same_by_parts() */
+enum { step_init, step_next, step_attr, step_value, step_enter, step_text };
+
+static int call_step(tfsxml_parser* q, int step, tfsxml_string* a, tfsxml_string* b, const char* buf, unsigned len) {
+    switch (step) {
+        case step_init:  return tfsxml_init(q, buf, len, 0);
+        case step_next:  return tfsxml_next(q, a);
+        case step_attr:  return tfsxml_attr(q, a, b);
+        case step_value: return tfsxml_value(q, a);
+        case step_enter: return tfsxml_enter(q);
+        default:         return tfsxml_text(q, a);
+    }
+}
+
+/* This content is read by 2 parsers: one has all of it, the other one has only the first bytes, in a buffer with the exact size (so a read outside of it is
+ * detected by the sanitizers), and gets more bytes when it needs them. The results must be the same: the codes for the most usual cases are used only if
+ * enough bytes are available
+ * calls: what is done with each element, 0: attributes then enter, 1: value, or enter for the root, 2: text before it then enter, 3: skipped, or enter for the root */
+static int is_same_by_parts(const char* xml, unsigned size, unsigned first, unsigned more, int calls) {
+    char* const buffer = (char*)malloc(first);
+    const char* begin = buffer; /* Place of the start of the content for the second parser */
+    tfsxml_parser p, p2;
+    tfsxml_string a, b, a2, b2;
+    unsigned given = first, count = 0;
+    int step = step_init, level = 0, ok = buffer ? 1 : 0;
+    if (buffer) {
+        memcpy(buffer, xml, first);
+    }
+    while (ok) {
+        const int result = call_step(&p, step, &a, &b, xml, size);
+        int result2;
+        while ((result2 = call_step(&p2, step, &a2, &b2, begin, given)) == TFSXML_MORE && given < size) {
+            const unsigned place = step == step_init ? 0 : (unsigned)(p2.buf - begin);
+            given = more < size - given ? given + more : size;
+            begin = xml;
+            if (step != step_init) {
+                tfsxml_feed(&p2, xml + place, given - place);
+            }
+        }
+        ok = result == result2 && count++ < 4 * size + 10;
+        if (result == TFSXML_MORE || (step == step_init && result)) {
+            break;
+        }
+        ok = ok && p.buf - xml == p2.buf - begin;
+        if (!result && step != step_init && step != step_enter) {
+            ok = ok && a.buf - xml == a2.buf - begin && a.len == a2.len && (step != step_next || tfsxml_type(&a) == tfsxml_type(&a2)) && !((a.flags ^ a2.flags) & TFSXML_ENCODED)
+                && (step != step_attr || (b.buf - xml == b2.buf - begin && b.len == b2.len && !((b.flags ^ b2.flags) & TFSXML_ENCODED)));
+        }
+        if (step == step_next) {
+            if (result) {
+                ok = ok && !a.buf == !a2.buf && (!a.buf || (a.buf - xml == a2.buf - begin && a.len == a2.len)); /* Name in the end tag */
+                if (!level--) {
+                    break;
+                }
+            }
+            else if (tfsxml_type(&a) == TFSXML_ELEMENT && (!(calls & 1) || !level || calls == 1)) {
+                step = !calls ? step_attr : (calls == 1 && level ? step_value : step_enter);
+                continue;
+            }
+        }
+        else if (step == step_attr) {
+            step = result ? step_enter : step_attr;
+            continue;
+        }
+        else if (step == step_enter) {
+            level += !result;
+        }
+        step = calls == 2 && step != step_text ? step_text : step_next;
+    }
+    free(buffer);
+    return ok;
+}
+
+/* All the contents, valid or not, with one of these starts then 4 of these parts */
+static void test_all_short_contents(void) {
+    static const char* const starts[] = { "", "<a", "<a>", "<a b='c'", "<a><b>", "<a><b>c</b" };
+    static const char* const parts[] = { "<", ">", "/", "d", " ", "\n", "=", "\"", "'", "&", "!", "\x01", "<e>", "</b>" };
+    const unsigned count = sizeof(parts) / sizeof(parts[0]);
+    unsigned start_index, i, errors = 0;
+    for (start_index = 0; start_index < sizeof(starts) / sizeof(starts[0]); start_index++) {
+        for (i = 0; i < count * count * count * count; i++) {
+            char xml[120];
+            unsigned len, j, x = i;
+            strcpy(xml, starts[start_index]);
+            for (j = 0; j < 4; j++, x /= count) {
+                strcat(xml, parts[x % count]);
+            }
+            len = (unsigned)strlen(xml);
+            memset(xml + len, ' ', 64); /* So the codes for the most usual cases are used */
+            for (j = 0; j < 4; j++) {
+                errors += !is_same_by_parts(xml, len + 64, 1, 1, (int)j);
+            }
+        }
+    }
+    CHECK(!errors);
+}
+
+/* Content cut at each place */
+static void test_truncated(void) {
+    static const char* const contents[] = {
+        "<a>_<b_c=\"d\"_e='f'_>g</b>_<c_/>_<d>e_</d_>_<e>f&lt;_</e>_</a>",
+        "<a>_<abcdefghijklmnopqrstuvwxyz_abcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyz_=_\"_\">_g_</abcdefghijklmnopqrstuvwxyz>_<!-- _ -->_<b_abcdefghijklmnopqrstuvwxyzabcde=\"c\">_</b>_</a>"
+    };
+    static const char* const lines[] = { "", "\n", "\r\n", "\t" };
+    unsigned content, line, spaces, first, i, errors = 0;
+    for (content = 0; content < sizeof(contents) / sizeof(contents[0]); content++) {
+        for (line = 0; line < sizeof(lines) / sizeof(lines[0]); line++) {
+            for (spaces = line ? 0 : 1; spaces < 40; spaces++) {
+                char xml[1000];
+                unsigned size = 0;
+                for (i = 0; contents[content][i]; i++) {
+                    if (contents[content][i] == '_') {
+                        size += (unsigned)sprintf(xml + size, "%s%*s", lines[line], (int)spaces, "");
+                    }
+                    else {
+                        xml[size++] = contents[content][i];
+                    }
+                }
+                for (first = 1; first <= size; first++) {
+                    errors += !is_same_by_parts(xml, size, first, size, (int)(first + spaces) & 3);
+                }
+            }
+        }
+    }
+    CHECK(!errors);
+}
+
 int test_api(void) {
     failures = 0;
     test_init();
@@ -1403,6 +1612,10 @@ int test_api(void) {
     test_truncated_texts();
     test_ends();
     test_lengths();
+    test_end_tags();
+    test_last_bytes();
+    test_all_short_contents();
+    test_truncated();
     test_skip();
     return failures;
 }

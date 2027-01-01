@@ -29,7 +29,9 @@ SOFTWARE.
 #include "tfsjson/tfsjson.h"
 #include <algorithm>
 #include <cstdio>
+#include <cstring>
 #include <string>
+#include <vector>
 
 static int failures;
 
@@ -211,6 +213,26 @@ static void test_xml()
             break;
         }
         CHECK(!doc.is_complete());
+    }
+
+    /* Count of attributes with all separators, the buffer has the exact size, so a read outside of it is detected by the sanitizers */
+    {
+        static const struct { const char* xml; int count; } contents[] = {
+            { "<a/>", 0 }, { "<a></a>", 0 }, { "<a />", 0 }, { "<a\n></a>", 0 }, { "<a b='1'/>", 1 }, { "<a\nb='1'\tc='2'></a>", 2 }, { "<a\r\n b='1'\r\n c='2'\n/>", 2 }
+        };
+        for (const auto& content : contents) {
+            const std::vector<char> data(content.xml, content.xml + std::strlen(content.xml));
+            tfsxml::document doc(data.data(), data.size());
+            tfsxml::element last;
+            int count = 0;
+            for (auto root : doc) {
+                for (auto a : root.attributes()) {
+                    count += a.value == (count ? "2" : "1");
+                }
+                last = root;
+            }
+            CHECK(count == content.count && last.name() == "a" && last.attributes().begin() == last.attributes().end() && doc.is_complete());
+        }
     }
 
     /* Not XML, truncated content */

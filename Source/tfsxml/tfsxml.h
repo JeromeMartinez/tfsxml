@@ -568,7 +568,11 @@ private:
 class string : public tfsxml_string {
 public:
     string() : tfsxml_string() {}
-    string(const tfsxml_string& s) : tfsxml_string(s) {}
+    /* Not the default copy: a trivial one is done in registers with a read of len and flags at once just after they are written
+     * one by one, which is slow */
+    string(const tfsxml_string& s) { set(s); }
+    string(const string& s) : tfsxml_string() { set(s); }
+    string& operator=(const string& s) { set(s); return *this; }
 
     /** true if there is a content, even if it is empty */
     explicit operator bool() const { return buf != nullptr; }
@@ -630,6 +634,8 @@ public:
     T get(T default_value = T()) const { to(default_value); return default_value; }
 
 private:
+    void set(const tfsxml_string& s) { buf = s.buf; len = s.len; flags = s.flags; }
+
     bool is_same(const char* s, std::size_t size) const { return len == size && (size ? !std::memcmp(buf, s, size) : buf != nullptr); }
 
     /* Comparison during the decoding, s is what is not yet compared */

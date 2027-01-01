@@ -107,22 +107,27 @@ enum tfsxml_state {
 ------------------------------------------------------------------------- **/
 
 /* LIKELY: usual case. GENERIC: function handling all the cases, called if the short code for the most usual ones is not enough, it must not slow
- * down this short code. COLD: same, and seldom called */
+ * down this short code. COLD: same, and seldom called. KEEP_JUMP: in the code after a condition, the compiler can not replace the jump by a conditional move
+ * of x, so what follows does not wait for x if the processor predicts the jump */
 #if defined(__GNUC__)
     #define TFSXML_LIKELY(x) __builtin_expect(!!(x), 1)
     #define TFSXML_GENERIC __attribute__((noinline))
     #define TFSXML_COLD __attribute__((noinline, cold))
     #define TFSXML_INLINE __inline__ __attribute__((always_inline))
+    #define TFSXML_KEEP_JUMP(x) __asm__("" : "+r"(x))
 #elif defined(_MSC_VER)
+    #include <intrin.h>
     #define TFSXML_LIKELY(x) (x)
     #define TFSXML_GENERIC __declspec(noinline)
     #define TFSXML_COLD __declspec(noinline)
     #define TFSXML_INLINE __forceinline
+    #define TFSXML_KEEP_JUMP(x) _ReadWriteBarrier()
 #else
     #define TFSXML_LIKELY(x) (x)
     #define TFSXML_GENERIC
     #define TFSXML_COLD
     #define TFSXML_INLINE
+    #define TFSXML_KEEP_JUMP(x) (void)0
 #endif
 
 /* Words of 8 bytes: several characters are searched in 8 bytes at once, without branch on each byte
@@ -133,7 +138,6 @@ enum tfsxml_state {
     #if defined(__GNUC__)
         #define tfsxml_first_bit(mask) ((size_t)(sizeof(mask) == 4 ? (unsigned)__builtin_ctz((unsigned)(mask)) : (unsigned)__builtin_ctzll(mask)))
     #else
-        #include <intrin.h>
         static __forceinline size_t tfsxml_first_bit(uint64_t mask) {
             unsigned long i;
             _BitScanForward64(&i, mask);
@@ -355,7 +359,12 @@ TFSXML_AVX2 static const char* tfsxml_find_content_avx2(const char* p, const cha
         if (_mm256_movemask_epi8(_mm256_or_si256(found_x, found_y))) {
             const uint64_t found = (unsigned)_mm256_movemask_epi8(found_x) | (uint64_t)_mm256_movemask_epi8(found_y) << 32;
             const uint64_t reference = (unsigned)_mm256_movemask_epi8(reference_x) | (uint64_t)_mm256_movemask_epi8(reference_y) << 32;
-            *flags |= (reference & (found - 1)) || _mm256_movemask_epi8(references) ? TFSXML_REFERENCE : 0;
+#ifdef _MSC_VER
+            /* No jump before the last AVX2 instruction, else MSVC does not clean the registers after it, and the next SSE2 instructions are slow */
+            *flags |= (unsigned)_mm256_movemask_epi8(references) | (reference & (found - 1)) ? TFSXML_REFERENCE : 0;
+#else
+            *flags |= _mm256_movemask_epi8(references) || (reference & (found - 1)) ? TFSXML_REFERENCE : 0;
+#endif
             return p + tfsxml_first_bit(found);
         }
         references = _mm256_or_si256(references, _mm256_or_si256(reference_x, reference_y));
@@ -439,22 +448,25 @@ static const char* tfsxml_find_end(const char* p, const char* end, char c, int c
 #define TFSXML_SHORT_ITEMS (3 * TFSXML_SHORT + 3)
 
 /* Place of the first byte which is found, found is not 0 and has this count of bits for each byte
- * The length of a name is usually predicted by the processor, so jumps are used: what follows does not wait for this length. The empty assembly instruction
- * prevents the compiler from replacing a jump by a conditional move, this is not possible with MSVC and WebAssembly */
+ * The length of a name is usually predicted by the processor, so jumps are used: what follows does not wait for this length. WebAssembly is faster without
+ * them */
 #ifdef TFSXML_WORD
 #if defined(TFSXML_BLOCK_16) && !defined(TFSXML_NEON)
 typedef unsigned tfsxml_jump;
-#define TFSXML_JUMP_IF(x) if (x)
 #else
 typedef uint64_t tfsxml_jump;
-#define TFSXML_JUMP_IF(x) if (TFSXML_LIKELY(x)) /* Else the compiler may move the code of the jump away, this is slower with ARM64 */
+#endif
+#if defined(__aarch64__) && defined(__GNUC__) && !defined(__clang__) && __GNUC__ >= 9
+    #define TFSXML_OFTEN(x) __builtin_expect_with_probability(!!(x), 1, 0.6) /* Else GCC moves the last jump away, and 2 more jumps are slower */
+#else
+    #define TFSXML_OFTEN(x) (x)
 #endif
 static TFSXML_INLINE size_t tfsxml_first_jump(tfsxml_jump found, int bits) {
-#if defined(__GNUC__) && !defined(__wasm__)
+#ifndef __wasm__
     size_t i = 0;
     #define TFSXML_JUMP(count) \
-        TFSXML_JUMP_IF(!(found & (((uint64_t)1 << (count) * bits) - 1))) { \
-            __asm__("" : "+r"(i)); \
+        if (TFSXML_OFTEN(!(found & (((uint64_t)1 << (count) * bits) - 1)))) { \
+            TFSXML_KEEP_JUMP(i); \
             i += count; \
             found >>= (count) * bits; \
         }
@@ -471,14 +483,15 @@ static TFSXML_INLINE size_t tfsxml_first_jump(tfsxml_jump found, int bits) {
 }
 #endif
 
-/* Same as len, but what follows does not wait for it if it is the expected one, because the processor predicts the branch. The empty assembly instruction
- * prevents the compiler from removing this branch. ARM64 processors are faster without it */
-static TFSXML_INLINE size_t tfsxml_expect(size_t len, size_t expected) {
-#if defined(__GNUC__) && defined(TFSXML_SSE2)
-    if (TFSXML_LIKELY(len == expected)) {
-        __asm__("" : "+r"(expected));
-        return expected;
+/* Same as len, but what follows does not wait for it if it is the expected one, because the processor predicts the jump. The expected one is read twice, and
+ * the compiler can not know that both are the same. ARM64 processors are faster without it */
+static TFSXML_INLINE size_t tfsxml_expect(size_t len, unsigned* expected) {
+#ifdef TFSXML_SSE2
+    const size_t result = *(volatile unsigned*)expected;
+    if (TFSXML_LIKELY(len == *expected)) {
+        return result;
     }
+    *expected = (unsigned)len; /* So the jump can not be replaced by a conditional move */
 #else
     (void)expected;
 #endif
@@ -486,7 +499,7 @@ static TFSXML_INLINE size_t tfsxml_expect(size_t len, size_t expected) {
 }
 
 /* Element name, or another control character. expected: length of the last start tag name (for tfsxml_expect), NULL if this name is not the one of an end tag */
-static TFSXML_INLINE int tfsxml_short_name(const char* p, size_t* len, const unsigned* expected) {
+static TFSXML_INLINE int tfsxml_short_name(const char* p, size_t* len, unsigned* expected) {
 #if defined(TFSXML_BLOCK_16) && !defined(TFSXML_NEON)
     tfsxml_block x;
     tfsxml_mask found;
@@ -495,7 +508,7 @@ static TFSXML_INLINE int tfsxml_short_name(const char* p, size_t* len, const uns
     if (!TFSXML_LIKELY(found)) {
         return 0;
     }
-    *len = expected ? tfsxml_expect(TFSXML_FIRST(found), *expected) : tfsxml_first_jump(found, 1);
+    *len = expected ? tfsxml_expect(TFSXML_FIRST(found), expected) : tfsxml_first_jump(found, 1);
     return 1;
 #elif defined(TFSXML_WORD)
     size_t i;
@@ -548,9 +561,18 @@ static TFSXML_INLINE const char* tfsxml_short_attr(const char* p) {
     return p + tfsxml_first_jump(found, 1);
 #else
     size_t i;
-    for (i = 0; i < 2 * TFSXML_SHORT; i++) {
-        if (tfsxml_is_attr_name_end(p[i])) {
+    for (i = 0; i < 2 * TFSXML_SHORT; i += 4) { /* 4 by 4: less jumps */
+        if (!TFSXML_LIKELY(!tfsxml_is_attr_name_end(p[i]))) {
             return p + i;
+        }
+        if (!TFSXML_LIKELY(!tfsxml_is_attr_name_end(p[i + 1]))) {
+            return p + i + 1;
+        }
+        if (!TFSXML_LIKELY(!tfsxml_is_attr_name_end(p[i + 2]))) {
+            return p + i + 2;
+        }
+        if (!TFSXML_LIKELY(!tfsxml_is_attr_name_end(p[i + 3]))) {
+            return p + i + 3;
         }
     }
     return NULL;
@@ -1239,14 +1261,24 @@ int tfsxml_next(tfsxml_parser* priv, tfsxml_string* n) {
                 return tfsxml_next_last(priv, n);
             }
             if (priv->flags) {
-                if (p[1] != '/' || !tfsxml_short_text(p + 2, '>', &len, &flags)) { /* p is at "<" */
+                if (p[1] != '/') { /* p is at "<" */
                     return tfsxml_next_generic(priv, n);
                 }
-                p += 3 + tfsxml_expect(len, priv->checked);
+                p += 2;
+                while (!TFSXML_LIKELY(tfsxml_short_text(p, '>', &len, &flags))) {
+                    p += TFSXML_SHORT;
+                    if (priv->buf + priv->len - p < (int)TFSXML_SHORT_ITEMS) {
+                        return tfsxml_next_generic(priv, n);
+                    }
+                }
+                p += 1 + tfsxml_expect(len, &priv->checked);
             }
             if (*p != '<') {
-                if (!tfsxml_short_text(p, '<', &len, &flags)) {
-                    return tfsxml_next_generic(priv, n);
+                while (!TFSXML_LIKELY(tfsxml_short_text(p, '<', &len, &flags))) {
+                    p += TFSXML_SHORT;
+                    if (priv->buf + priv->len - p < (int)TFSXML_SHORT_ITEMS) {
+                        return tfsxml_next_generic(priv, n);
+                    }
                 }
                 p += len;
             }
@@ -1258,7 +1290,10 @@ int tfsxml_next(tfsxml_parser* priv, tfsxml_string* n) {
             }
             if (TFSXML_LIKELY(p[len] == '>' || tfsxml_is_name_end(p[len]))) {
                 n->buf = p;
-                n->len = priv->checked = (unsigned)len;
+                n->len = (unsigned)len;
+#ifdef TFSXML_SSE2
+                priv->checked = (unsigned)len;
+#endif
                 n->flags = TFSXML_TYPE(TFSXML_ELEMENT);
                 tfsxml_move(priv, p + len);
                 priv->flags = TFSXML_HEADER | TFSXML_OPEN;
@@ -1414,7 +1449,7 @@ int tfsxml_attr(tfsxml_parser* priv, tfsxml_string* n, tfsxml_string* v) {
     /* Most usual cases: short name after 1 space, no space around "=", quoted value, or end of the header */
     if (TFSXML_LIKELY(priv->flags == (TFSXML_HEADER | TFSXML_OPEN) && priv->len >= TFSXML_SHORT_ITEMS)) {
         const char* p = priv->buf;
-        if (*p == '>') {
+        if (TFSXML_LIKELY(*p == '>')) { /* Else it is put away, as it returns an error */
             tfsxml_move(priv, p + 1);
             priv->flags = TFSXML_OPEN;
             return -1;
@@ -1422,7 +1457,17 @@ int tfsxml_attr(tfsxml_parser* priv, tfsxml_string* n, tfsxml_string* v) {
         if (*p != '/') {
             const char* q;
             if (TFSXML_LIKELY(*p == ' ')) {
+                TFSXML_KEEP_JUMP(p);
                 p++;
+            }
+            if (!TFSXML_LIKELY((unsigned char)*p > ' ')) {
+                /* Usually a line feed and an indentation */
+                const char* const last = priv->buf + priv->len - TFSXML_SHORT_ITEMS;
+                while (tfsxml_is_space(*p)) {
+                    if (p++ >= last) {
+                        return tfsxml_attr_generic(priv, n, v);
+                    }
+                }
             }
             q = tfsxml_short_attr(p);
             if (TFSXML_LIKELY(q && *q == '=')) {
@@ -1433,7 +1478,7 @@ int tfsxml_attr(tfsxml_parser* priv, tfsxml_string* n, tfsxml_string* v) {
                 n->flags = 0;
                 q += 2;
                 v->buf = q;
-                if (!TFSXML_LIKELY(q[-1] == '"' ? tfsxml_short_text(q, '"', &len, &flags) : q[-1] == '\'' && tfsxml_short_text(q, '\'', &len, &flags))) {
+                if (!TFSXML_LIKELY(TFSXML_LIKELY(q[-1] == '"') ? tfsxml_short_text(q, '"', &len, &flags) : q[-1] == '\'' && tfsxml_short_text(q, '\'', &len, &flags))) {
                     return tfsxml_attr_long(priv, n, v);
                 }
                 v->len = (unsigned)len;

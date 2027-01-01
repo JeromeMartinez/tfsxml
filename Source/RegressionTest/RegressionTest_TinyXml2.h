@@ -97,6 +97,22 @@ inline void put(std::string& out, long long value)
     out += buf;
 }
 
+/* Integer read in text, for the dump. If it is too big for its type, the result of sscanf() depends on the platform (different in a 32-bit program with
+ * glibc). If value is the one of this platform, it is replaced by the one of most of the platforms: the low 32 bits */
+inline long long portable(const char* text, int value)
+{
+    int expected;
+    long long number;
+    return text && sscanf(text, "%d", &expected) == 1 && expected == value && sscanf(text, "%lld", &number) == 1 ? (int)number : value;
+}
+
+inline long long portable(const char* text, unsigned value)
+{
+    unsigned expected;
+    unsigned long long number;
+    return text && sscanf(text, "%u", &expected) == 1 && expected == value && sscanf(text, "%llu", &number) == 1 ? (unsigned)number : value;
+}
+
 inline int id(const id_map& ids, const void* p)
 {
     if (!p) {
@@ -134,11 +150,11 @@ inline void dump_element(std::string& out, const Element* e, const id_map& ids)
     out += " int=";
     put(out, (long long)e->QueryIntText(&i));
     out += ',';
-    put(out, (long long)i);
+    put(out, portable(e->GetText(), i));
     out += " unsigned=";
     put(out, (long long)e->QueryUnsignedText(&u));
     out += ',';
-    put(out, (long long)u);
+    put(out, portable(e->GetText(), u));
     out += " int64=";
     put(out, (long long)e->QueryInt64Text(&i64));
     out += ',';
@@ -191,9 +207,9 @@ inline void dump_element(std::string& out, const Element* e, const id_map& ids)
         out += " line=";
         put(out, (long long)a->GetLineNum());
         out += " values=";
-        put(out, (long long)a->IntValue());
+        put(out, portable(a->Value(), a->IntValue()));
         out += ',';
-        put(out, (long long)a->UnsignedValue());
+        put(out, portable(a->Value(), a->UnsignedValue()));
         out += ',';
         put(out, (long long)a->Int64Value());
         out += ',';
@@ -217,12 +233,12 @@ inline void dump_element(std::string& out, const Element* e, const id_map& ids)
         out += " query=";
         put(out, (long long)e->QueryIntAttribute(a->Name(), &qi));
         out += ',';
-        put(out, (long long)qi);
+        put(out, portable(a->Value(), qi));
         out += ',';
         put(out, (long long)e->QueryStringAttribute(a->Name(), &qs));
         put(out, (long long)(qs == a->Value()));
         out += ',';
-        put(out, (long long)e->IntAttribute(a->Name(), 5));
+        put(out, portable(a->Value(), e->IntAttribute(a->Name(), 5)));
         out += ',';
         put(out, (long long)e->BoolAttribute(a->Name(), true));
         out += '\n';
@@ -479,8 +495,8 @@ inline std::string decode_with_tfsxml(const std::string& value, bool isAttribute
     if (tfsxml_init(&p, xml.data(), (unsigned)xml.size(), 0) || tfsxml_next(&p, &n) || (isAttribute ? tfsxml_attr(&p, &n, &v) : tfsxml_value(&p, &v))) {
         return "no value";
     }
-    std::string out(v.len + 1, '\0'), other;
-    out.resize(tfsxml_decode_buffer(&out[0], v.len + 1, &v));
+    std::string out((size_t)v.len + 1, '\0'), other;
+    out.resize((size_t)tfsxml_decode_buffer(&out[0], v.len + 1, &v));
     tfsxml_decode(&other, &v, tfsxml_decode_string);
     return out == other ? out : "different with tfsxml_decode_buffer (" + out + ") and tfsxml_decode (" + other + ")";
 }

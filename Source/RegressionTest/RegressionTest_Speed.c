@@ -201,7 +201,7 @@ static int lean_refill(lean* l) {
     if (!l->chunk || l->exposed >= l->size) {
         return 0;
     }
-    keep = l->p.len;
+    keep = (size_t)l->p.len;
     add = l->size - l->exposed < l->chunk ? l->size - l->exposed : l->chunk;
     if (keep + add > l->buffer_cap) {
         unsigned char* buffer = (unsigned char*)malloc(keep + add);
@@ -219,7 +219,7 @@ static int lean_refill(lean* l) {
     memcpy(l->buffer + keep, l->data + l->exposed, add);
     l->exposed += add;
     l->p.buf = (const char*)l->buffer;
-    l->p.len = (unsigned)(keep + add);
+    l->p.len = keep + add;
     return 1;
 }
 
@@ -235,7 +235,7 @@ static void lean_count(lean* l, int mode, const tfsxml_string* v) {
         l->count += (unsigned long)l->decoded.len;
     }
     else {
-        l->count += v->len;
+        l->count += (unsigned long)v->len;
     }
 }
 
@@ -308,7 +308,7 @@ static unsigned long lean_walk(const unsigned char* data, size_t size, int mode,
         data = l.buffer;
         size = l.exposed;
     }
-    if (!tfsxml_init(&l.p, data, (unsigned)size, 0)) {
+    if (!tfsxml_init(&l.p, data, size, 0)) {
         lean_level(&l, mode, 0, value_depth);
     }
     free(l.buffer);
@@ -361,7 +361,7 @@ static void json_count(lean* l, int mode, const tfsjson_string* v) {
         l->count += (unsigned long)l->decoded.len;
     }
     else {
-        l->count += v->len;
+        l->count += (unsigned long)v->len;
     }
 }
 
@@ -395,7 +395,7 @@ static void speed_run_json(const char* name, const trace* t, double duration) {
             double run_start = now(), run;
             tfsjson_parser p;
             l.count = 0;
-            if (!tfsjson_init(&p, t->buf, (unsigned)t->len, 0)) {
+            if (!tfsjson_init(&p, t->buf, t->len, 0)) {
                 json_level(&l, &p, mode, 0);
             }
             run = now() - run_start;

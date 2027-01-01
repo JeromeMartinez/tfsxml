@@ -695,7 +695,7 @@ static const char* first_digit(const char* p, const char* end, long long& expone
 /* Is the absolute value of a number lower (-1) or higher (1) than x, which is the middle of 2 float numbers and so has less than 130 digits? */
 static int compare(const tfsjson_string& s, double x) {
     char text[160];
-    const char* const a_end = s.buf + s.len;
+    const char* const a_end = s.buf + (size_t)s.len;
     const char* const b_end = text + std::snprintf(text, sizeof(text), "%.130e", x);
     long long a_exponent, b_exponent;
     const char* a = first_digit(s.buf, a_end, a_exponent);
@@ -760,13 +760,13 @@ static error_code integer_error(place v, unsigned len, error_code e) { return e 
 
 simdjson_result<uint64_t> state::to_uint64_slow(place v, const tfsjson_string& s) noexcept {
     uint64_t x;
-    const error_code e = integer_error(v, s.len, read_integer(s.buf, end, false, false, x));
+    const error_code e = integer_error(v, (unsigned)s.len, read_integer(s.buf, end, false, false, x));
     return e ? simdjson_result<uint64_t>(failed(v, e)) : simdjson_result<uint64_t>(std::move(x));
 }
 
 simdjson_result<int64_t> state::to_int64_slow(place v, const tfsjson_string& s) noexcept {
     uint64_t x;
-    const error_code e = integer_error(v, s.len, read_integer(s.buf, end, false, true, x));
+    const error_code e = integer_error(v, (unsigned)s.len, read_integer(s.buf, end, false, true, x));
     return e ? simdjson_result<int64_t>(failed(v, e)) : simdjson_result<int64_t>((int64_t)x);
 }
 
@@ -774,7 +774,7 @@ simdjson_result<double> state::double_in_string(place v, tfsjson_string& s) noex
     tfsjson_string number;
     double x;
     SIMDJSON_TRY(scalar(v, json_type::string, s));
-    error_code e = read_double(s.buf, s.buf + s.len, true, number);
+    error_code e = read_double(s.buf, s.buf + (size_t)s.len, true, number);
     if (e || tfsjson_to_double(&number, &x)) {
         return failed(v, e ? e : NUMBER_ERROR);
     }
@@ -792,14 +792,14 @@ simdjson_result<float> state::float_in_string(place v, tfsjson_string& s) noexce
 simdjson_result<uint64_t> state::uint64_in_string(place v, tfsjson_string& s) noexcept {
     uint64_t x;
     SIMDJSON_TRY(scalar(v, json_type::string, s));
-    const error_code e = integer_error(v, s.len + 1, read_integer(s.buf, s.buf + s.len, true, false, x));
+    const error_code e = integer_error(v, (unsigned)s.len + 1, read_integer(s.buf, s.buf + (size_t)s.len, true, false, x));
     return e ? simdjson_result<uint64_t>(failed(v, e)) : simdjson_result<uint64_t>(std::move(x));
 }
 
 simdjson_result<int64_t> state::int64_in_string(place v, tfsjson_string& s) noexcept {
     uint64_t x;
     SIMDJSON_TRY(scalar(v, json_type::string, s));
-    const error_code e = integer_error(v, s.len + 1, read_integer(s.buf, s.buf + s.len, true, true, x));
+    const error_code e = integer_error(v, (unsigned)s.len + 1, read_integer(s.buf, s.buf + (size_t)s.len, true, true, x));
     return e ? simdjson_result<int64_t>(failed(v, e)) : simdjson_result<int64_t>((int64_t)x);
 }
 
@@ -865,8 +865,8 @@ error_code state::start(const char* buf, size_t len, size_t total) noexcept {
         return error;
     }
     begin = p.buf;
-    end = begin + p.len;
-    root = p.len;
+    end = begin + (size_t)p.len;
+    root = (unsigned)p.len;
     capacity = (total > len ? total : len) - (size_t)(begin - buf);
     last_32 = last_end = 0; /* Known with the first string */
     decoded_end = 3; /* See read_text_by_blocks() */
@@ -1123,7 +1123,7 @@ error_code state::find_unordered(place v, text_view key) noexcept {
         is_first = true;
     }
     SIMDJSON_TRY(leave(v.level()));
-    initial = p.len;
+    initial = (unsigned)p.len;
     flags = p.flags;
     while (!(status = next(v.level(), '}'))) {
         if (is_same(n, key)) {
@@ -1252,7 +1252,7 @@ walk::~walk() {
 error_code walk::read(const tfsjson_string& s) noexcept {
     std::string_view decoded;
     SIMDJSON_TRY(it.text(s, 0).get(decoded));
-    text = s.flags & TFSJSON_ENCODED ? text_view(decoded) : text_view(s.buf, s.len);
+    text = s.flags & TFSJSON_ENCODED ? text_view(decoded) : text_view(s.buf, (size_t)s.len);
     return SUCCESS;
 }
 
@@ -1971,7 +1971,7 @@ void document_stream::next() noexcept {
 namespace internal {
 
 text_view unescape(const tfsjson_string& s, uint8_t*& dst, int mode) noexcept {
-    const text_view result = read_text((char*)dst, s.buf, s.len, mode);
+    const text_view result = read_text((char*)dst, s.buf, (size_t)s.len, mode);
     dst += result.data ? result.size : 0;
     return result;
 }

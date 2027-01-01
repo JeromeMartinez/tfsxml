@@ -28,7 +28,9 @@ SOFTWARE.
 #include "tfsxml/tfsxml.h"
 #include "tfsjson/tfsjson.h"
 #include <algorithm>
+#include <cfloat>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <string>
 #include <vector>
@@ -76,7 +78,7 @@ static void test_view(const String& plain, const String& encoded, const std::str
     /* All lengths, in any order */
     for (unsigned i = 0; i < 2000; i++) {
         const std::string end(i * 997 % 2000, 'c');
-        const std::string text = std::string(encoded.buf, encoded.len) + end;
+        const std::string text = std::string(encoded.buf, static_cast<std::size_t>(encoded.len)) + end;
         const std::string expected = decoded + end;
         String longer = encoded;
         longer.buf = text.data();
@@ -139,6 +141,37 @@ static void test_views()
         CHECK(i == 3 && s[2] && s[2] == "" && s[2] == std::string());
         test_view<tfsjson::string_view, tfsjson::buffer>(s[0], s[1], "a\"b");
         test_view<tfsjson::string_view, std::string>(s[0], s[1], "a\"b");
+    }
+}
+
+/* The maximum of float is accepted with the usual counts of digits, its text may be a bit higher than its value */
+template<typename Document>
+static void test_floats(const std::string& start, const std::string& end)
+{
+    static const struct {
+        const char* text;
+        float expected; /* 42: not converted */
+    } floats[] = {
+        { "1.5", 1.5f }, { "-0.1", -.1f }, { "1e-46", 0 },
+        { "3.40282346e+38", FLT_MAX }, { "3.40282347e+38", FLT_MAX }, { "3.4028235e38", FLT_MAX }, { "-3.4028235E38", -FLT_MAX }, { "3.40282356e38", FLT_MAX },
+        { "3.40282357e38", 42 }, { "-3.40282357e38", 42 }, { "1e39", 42 }, { "-1e39", 42 }, { "1e309", 42 }
+    };
+    for (const auto& f : floats) {
+        const std::string content = start + f.text + end;
+        int count = 0;
+        Document doc(content);
+        for (auto root : doc) {
+            for (auto item : root) {
+                const auto v = item.value();
+                float value = 42;
+                long double long_value = 42;
+                double double_value = 42;
+                CHECK(v.to(value) == (f.expected != 42) && value == f.expected);
+                CHECK(v.to(long_value) == v.to(double_value) && long_value == double_value);
+                count++;
+            }
+        }
+        CHECK(count == 1);
     }
 }
 
@@ -378,11 +411,46 @@ static void test_json()
     }
 }
 
+/* Contents of more than 4 GiB, if it is possible (64-bit program and enough memory). This memory is usually not really used, because it is only read */
+static void test_big()
+{
+    std::size_t size = (static_cast<std::size_t>(1) << 16 << 16) + 1000; /* 1000 in a 32-bit program */
+    char* const buf = size > 1000 ? static_cast<char*>(calloc(size, 1)) : nullptr;
+    std::size_t len = 0;
+    if (!buf) {
+        return;
+    }
+    memcpy(buf, "<a>", 3);
+    memcpy(buf + size - 4, "</a>", 4);
+    {
+        tfsxml::document doc(buf, size);
+        for (auto e : doc) {
+            len = e.value().raw().size();
+        }
+        CHECK(len == size - 7 && doc.is_complete());
+    }
+    memcpy(buf, " [\"", 3);
+    memcpy(buf + size - 4, "  \"]", 4);
+    {
+        tfsjson::document doc(buf, size);
+        for (auto list : doc) {
+            for (auto e : list) {
+                len = e.value().raw().size();
+            }
+        }
+        CHECK(len == size - 5 && doc.is_complete());
+    }
+    free(buf);
+}
+
 int main()
 {
     test_views();
+    test_floats<tfsxml::document>("<a><b>", "</b></a>");
+    test_floats<tfsjson::document>("[", "]");
     test_xml();
     test_json();
+    test_big();
     printf("C++ layers unit tests: %s\n", failures ? "FAILED" : "OK");
     return failures ? 1 : 0;
 }

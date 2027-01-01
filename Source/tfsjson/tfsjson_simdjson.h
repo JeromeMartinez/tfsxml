@@ -754,7 +754,7 @@ struct state {
 
     error_code start(const char* buf, size_t len, size_t capacity) noexcept;
     void rewind() noexcept;
-    simdjson_inline place current() noexcept { return place(this, p.len, p.depth); }
+    simdjson_inline place current() noexcept { return place(this, (unsigned)p.len, p.depth); }
     simdjson_inline place root_place() noexcept { return place(this, root, root_level); }
     simdjson_result<const char*> location() noexcept;
     bool is_finished() noexcept;
@@ -813,7 +813,7 @@ struct state {
 
     /* What follows a number or a literal is valid */
     simdjson_inline bool is_ended(const tfsjson_string& s) const noexcept {
-        const char* const after = s.buf + s.len;
+        const char* const after = s.buf + (size_t)s.len;
         return TFSJSON_SIMDJSON_LIKELY(after < end) ? (characters[(unsigned char)*after] & is_end) != 0 : after == end;
     }
 
@@ -825,7 +825,7 @@ struct state {
         }
         /* First digit then next character: from 0x000A to 0x09FF if it is valid */
         const unsigned first = ((unsigned)(unsigned char)s.buf[is_negative] << 8 | (unsigned char)s.buf[is_negative + 1]) ^ 0x3030;
-        return first - 0x000A < 0x0A00 - 0x000A && characters[(unsigned char)s.buf[s.len]] & is_end;
+        return first - 0x000A < 0x0A00 - 0x000A && characters[(unsigned char)s.buf[(size_t)s.len]] & is_end;
     }
     simdjson_inline simdjson_result<double> to_double(place v, const tfsjson_string& s) noexcept {
         double x;
@@ -841,14 +841,14 @@ struct state {
         if (!TFSJSON_SIMDJSON_LIKELY(is_usual_integer(v, s, false))) {
             return to_uint64_slow(v, s);
         }
-        return to_integer(s.buf, s.len);
+        return to_integer(s.buf, (unsigned)s.len);
     }
     simdjson_inline simdjson_result<int64_t> to_int64(place v, const tfsjson_string& s) noexcept {
         const bool is_negative = *s.buf == '-';
         if (!TFSJSON_SIMDJSON_LIKELY(is_usual_integer(v, s, is_negative))) {
             return to_int64_slow(v, s);
         }
-        const int64_t x = (int64_t)to_integer(s.buf + is_negative, s.len - is_negative);
+        const int64_t x = (int64_t)to_integer(s.buf + is_negative, (unsigned)s.len - is_negative);
         return is_negative ? -x : x + 0;
     }
     static simdjson_inline uint64_t to_integer(const char* p, unsigned len) noexcept {
@@ -868,12 +868,12 @@ struct state {
 #if defined(TFSJSON_SIMDJSON_SSE2) || defined(TFSJSON_SIMDJSON_NEON) || defined(TFSJSON_SIMDJSON_SIMD128)
         if (TFSJSON_SIMDJSON_LIKELY(s.len <= 32 && !(s.flags & TFSJSON_ENCODED) && (uintptr_t)s.buf <= last_32)) {
             char* const out = (char*)((uintptr_t)s.buf + copy);
-            if (TFSJSON_SIMDJSON_LIKELY(copy_32(out, s.buf, s.len))) {
-                return std::string_view(out, s.len);
+            if (TFSJSON_SIMDJSON_LIKELY(copy_32(out, s.buf, (unsigned)s.len))) {
+                return std::string_view(out, (size_t)s.len);
             }
         }
 #endif
-        return to_result(text_slow(s.buf, s.len, mode));
+        return to_result(text_slow(s.buf, (unsigned)s.len, mode));
     }
     /* mode: 0, or what is done with the lone surrogates */
     enum { replacement = 1, wobbly = 2 };   /* Replaced by U+FFFD, or encoded as the other characters */
@@ -1444,7 +1444,7 @@ protected:
     }
     /* If this is a document, nothing is expected after the value */
     template<typename T> simdjson_inline simdjson_result<T> finish(const internal::place& v, const tfsjson_string& s, simdjson_result<T>&& x) noexcept {
-        if (!x.error() && !internal::access<Self>::is_end(v, s.buf + s.len + (tfsjson_type(&s) == TFSJSON_STRING))) {
+        if (!x.error() && !internal::access<Self>::is_end(v, s.buf + (size_t)s.len + (tfsjson_type(&s) == TFSJSON_STRING))) {
             return v.it->failed(v, TRAILING_CONTENT);
         }
         return std::move(x);
@@ -1740,7 +1740,7 @@ public:
         object_position x;
         internal::state* it;
         if (!internal::access<Self>::get(static_cast<const Self&>(*this), it)) {
-            x.len = it->p.len;
+            x.len = (unsigned)it->p.len;
             x.level = it->p.depth;
             x.flags = it->p.flags;
         }
@@ -1846,7 +1846,7 @@ public:
     }
     /** Name as it is in the content */
     simdjson_inline raw_json_string key() const noexcept { return first; }
-    simdjson_inline std::string_view escaped_key() const noexcept { return std::string_view(first.s.buf, first.s.len); }
+    simdjson_inline std::string_view escaped_key() const noexcept { return std::string_view(first.s.buf, (size_t)first.s.len); }
     /** Same with the quotes and what is before the colon */
     std::string_view key_raw_json_token() const noexcept {
         const char* last = second.start();
@@ -1860,7 +1860,7 @@ public:
         SIMDJSON_TRY(unescaped_key(allow_replacement).get(x));
         return std::u8string_view((const char8_t*)x.data(), x.size());
     }
-    simdjson_inline std::u8string_view escaped_u8key() const noexcept { return std::u8string_view((const char8_t*)first.s.buf, first.s.len); }
+    simdjson_inline std::u8string_view escaped_u8key() const noexcept { return std::u8string_view((const char8_t*)first.s.buf, (size_t)first.s.len); }
 #endif
     simdjson_inline ondemand::value& value() & noexcept { return second; }
     simdjson_inline ondemand::value value() && noexcept { return second; }
@@ -1914,7 +1914,7 @@ public:
         if (!TFSJSON_SIMDJSON_LIKELY(!status)) {
             return error_code(status);
         }
-        return ondemand::value(internal::place(it, it->p.len, level));
+        return ondemand::value(internal::place(it, (unsigned)it->p.len, level));
     }
     simdjson_inline array_iterator& operator++() noexcept { status = TFSJSON_SIMDJSON_LIKELY(!status) ? it->next(level, ']') : (int)internal::state::finished; return *this; }
     simdjson_inline bool operator==(const array_iterator&) const noexcept { return at_end(); }
@@ -1944,7 +1944,7 @@ public:
         if (!TFSJSON_SIMDJSON_LIKELY(!status)) {
             return error_code(status);
         }
-        return field(it->n, internal::place(it, it->p.len, level));
+        return field(it->n, internal::place(it, (unsigned)it->p.len, level));
     }
     simdjson_inline object_iterator& operator++() noexcept { status = TFSJSON_SIMDJSON_LIKELY(!status) ? it->next(level, '}') : (int)internal::state::finished; return *this; }
     simdjson_inline bool operator==(const object_iterator&) const noexcept { return at_end(); }

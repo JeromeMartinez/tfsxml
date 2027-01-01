@@ -104,7 +104,7 @@ int main(int argc, char* argv[]) {
     }
     fclose(f);
 
-    if (tfsjson_init(&p, buf, (unsigned)size, 0)) {
+    if (tfsjson_init(&p, buf, size, 0)) {
         fprintf(stderr, "%s is not JSON\n", argv[1]);
         free(buf);
         return 1;

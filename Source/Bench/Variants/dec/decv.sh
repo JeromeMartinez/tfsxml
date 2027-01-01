@@ -1,3 +1,0 @@
-# decv.sh "variantes" tours "options" fichiers : ns par texte a decoder (avec place, sans place), meilleur des tours, en alternance
-V=${V:-../json/v}; for v in $1; do ${CC:-gcc} -O2 -w $3 -I$V "-DLIB=\"$V/$v.c\"" decv.c -lm -o a_$v || exit 1; done
-for r in $(seq $2); do for v in $1; do echo "$v $(./a_$v ${4:-esc.json})"; done; done | awk '{if(!($1 in b)){o[++n]=$1; b[$1]=$2; c[$1]=$3} if($2<b[$1])b[$1]=$2; if($3<c[$1])c[$1]=$3} END{for(i=1;i<=n;i++){v=o[i]; printf "REF %-6s avec place %6.1f ns (%+5.1f %%)   sans place %6.1f ns (%+5.1f %%)\n",v,b[v],100*(b[o[1]]/b[v]-1),c[v],100*(c[o[1]]/c[v]-1)}}'

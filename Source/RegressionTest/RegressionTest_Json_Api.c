@@ -99,13 +99,19 @@ static int sign(int value) {
 static tfsjson_string make(const char* s) {
     tfsjson_string r;
     r.buf = s;
-    r.len = (unsigned)strlen(s);
+    r.len = strlen(s);
     r.flags = 0;
     return r;
 }
 
 static void test_init(void) {
+    const tfsjson_uint64 big = (tfsjson_uint64)1 << 32;
     CHECK(tfsjson_init(&p, "1 ", 2, 1) == -1); /* Version */
+    if (big != (size_t)big) {
+        /* A 32-bit program has no buffer with such length */
+        CHECK(tfsjson_init(&p, "1 ", big + 2, 0) == -1);
+        CHECK(!tfsjson_init(&p, "[", 1, 0) && tfsjson_feed(&p, "[1]", big + 3) == -1 && !tfsjson_feed(&p, "[1]", 3) && next_is(NULL, TFSJSON_ARRAY));
+    }
     CHECK(start("") == 1);
     CHECK(start(" \r\n\t") == 1);
     CHECK(start("\xEF\xBB") == 1);
@@ -224,7 +230,7 @@ static void test_sequences(void) {
         for (step = 0; step < 7; step++) {
             for (;;) {
                 result = step & 1 ? tfsjson_enter(&p) : tfsjson_next(&p, &n);
-                if (result != 1 || p.buf + p.len == json + len) {
+                if (result != 1 || p.buf + (size_t)p.len == json + len) {
                     break;
                 }
                 p.len++;
@@ -235,7 +241,7 @@ static void test_sequences(void) {
         if (tfsjson_next(&p, &n) != 1) {
             continue;
         }
-        while ((result = tfsjson_leave(&p)) == 1 && p.buf + p.len != json + len) {
+        while ((result = tfsjson_leave(&p)) == 1 && p.buf + (size_t)p.len != json + len) {
             p.len++;
         }
         CHECK(!result);
@@ -333,7 +339,7 @@ static void test_long_string(void) {
         trace_puts(&t, "\",2]");
         for (other = 0; other < 2; other++) {
             CHECK(!tfsjson_init(&p, t.buf, 3, 0) && next_is(NULL, TFSJSON_ARRAY) && !tfsjson_enter(&p) && next_is(NULL, TFSJSON_STRING));
-            while ((result = tfsjson_value(&p, &v)) == 1 && p.buf + p.len < t.buf + t.len) {
+            while ((result = tfsjson_value(&p, &v)) == 1 && p.buf + (size_t)p.len < t.buf + t.len) {
                 if (other) {
                     CHECK(tfsjson_enter(&p) == -1); /* No impact */
                 }
@@ -379,7 +385,7 @@ static void test_long_names(void) {
                         const int is_value = with_value && (step & 1);
                         const int result = is_value ? tfsjson_value(&p, &strings[pass][step]) : tfsjson_next(&p, &strings[pass][step]);
                         results[pass][step] = result;
-                        if (result != 1 || p.buf + p.len == t.buf + t.len) {
+                        if (result != 1 || p.buf + (size_t)p.len == t.buf + t.len) {
                             break;
                         }
                         p.len++;
@@ -468,15 +474,15 @@ static void test_depth(void) {
         Comparison, decoding in a buffer, conversions
 ------------------------------------------------------------------------- **/
 
-static int int64_is(const char* s, int64_t expected) {
+static int int64_is(const char* s, tfsjson_int64 expected) {
     const tfsjson_string a = make(s);
-    int64_t result = 42;
+    tfsjson_int64 result = 42;
     return !tfsjson_to_int64(&a, &result) && result == expected;
 }
 
-static int uint64_is(const char* s, uint64_t expected) {
+static int uint64_is(const char* s, tfsjson_uint64 expected) {
     const tfsjson_string a = make(s);
-    uint64_t result = 42;
+    tfsjson_uint64 result = 42;
     return !tfsjson_to_uint64(&a, &result) && result == expected;
 }
 
@@ -489,8 +495,8 @@ static int double_is(const char* s, double expected) {
 /* Result is not modified if the content is not converted */
 static int is_not_number(const char* s, int with_double) {
     const tfsjson_string a = make(s);
-    int64_t i = 42;
-    uint64_t u = 42;
+    tfsjson_int64 i = 42;
+    tfsjson_uint64 u = 42;
     double d = 42;
     return tfsjson_to_int64(&a, &i) == -1 && i == 42 && tfsjson_to_uint64(&a, &u) == -1 && u == 42
         && (!with_double || (tfsjson_to_double(&a, &d) == -1 && d == 42));
@@ -507,18 +513,18 @@ static void test_conversions(void) {
         "", " ", "-", "+", "a", "1a", "a1", "--1", "+-1", "1 2", ".", "-.", "e1", "1e", "1e+", "1e1.5", "1.2.3", "0x10", "1,5", "inf", "nan", "null", "true"
     };
     static const char* const not_integers[] = { "1.0", "1e3", "0.5", "18446744073709551616", "99999999999999999999999" };
-    const uint64_t int64_max = ~(uint64_t)0 >> 1;
-    const int64_t int64_min = -(int64_t)int64_max - 1;
+    const tfsjson_uint64 int64_max = ~(tfsjson_uint64)0 >> 1;
+    const tfsjson_int64 int64_min = -(tfsjson_int64)int64_max - 1;
     tfsjson_string a;
-    int64_t i64 = 42;
-    uint64_t u64 = 42;
+    tfsjson_int64 i64 = 42;
+    tfsjson_uint64 u64 = 42;
     double d = 42;
     int i;
     unsigned pos;
 
     CHECK(int64_is("0", 0) && int64_is("-0", 0) && int64_is("12", 12) && int64_is("-12", -12) && int64_is("+7", 7) && int64_is(" \t\r\n12 \n", 12) && int64_is("0012", 12));
-    CHECK(int64_is("9223372036854775807", (int64_t)int64_max) && int64_is("-9223372036854775808", int64_min));
-    CHECK(uint64_is("0", 0) && uint64_is("-0", 0) && uint64_is("18446744073709551615", ~(uint64_t)0));
+    CHECK(int64_is("9223372036854775807", (tfsjson_int64)int64_max) && int64_is("-9223372036854775808", int64_min));
+    CHECK(uint64_is("0", 0) && uint64_is("-0", 0) && uint64_is("18446744073709551615", ~(tfsjson_uint64)0));
     a = make("9223372036854775808");
     CHECK(tfsjson_to_int64(&a, &i64) == -1 && i64 == 42);
     a = make("-9223372036854775809");
@@ -611,6 +617,37 @@ static void test_conversions(void) {
     }
     CHECK(!tfsjson_next(&p, &n) && !tfsjson_value(&p, &a));
     CHECK(!tfsjson_to_int64(&a, &i64) && i64 == 12 && !tfsjson_to_uint64(&a, &u64) && u64 == 12 && !tfsjson_to_double(&a, &d) && d == 12);
+    {
+        /* Any count of whitespaces around a content with escape sequences, 64 characters without them */
+        static const char* const contents[] = { "\\u0031", "0000000000000000000000000000000000000000000000000000000000000\\u003001", "tru\\u0065", "0000000000000000000000000000000000000000000000000000000000000\\u0030001", "1\\u00201", "1 \\u0031", "\\u0031\\t1" };
+        static const char* const spaces[] = { "\\u0020", "\\n", "\\t\\r", " " };
+        unsigned content, space;
+        trace t;
+        trace_init(&t);
+        for (content = 0; content < sizeof(contents) / sizeof(*contents); content++) {
+            for (space = 0; space < sizeof(spaces) / sizeof(*spaces); space++) {
+                const int is_number = content < 2, is_boolean = content == 2;
+                t.len = 0;
+                trace_puts(&t, "[\"");
+                for (i = 0; i < 100; i++) {
+                    trace_puts(&t, spaces[space]);
+                }
+                trace_puts(&t, contents[content]);
+                for (i = 0; i < 100; i++) {
+                    trace_puts(&t, spaces[space]);
+                }
+                trace_puts(&t, "\"]");
+                CHECK(!start(t.buf) && !tfsjson_next(&p, &n) && !tfsjson_enter(&p) && !tfsjson_next(&p, &n) && !tfsjson_value(&p, &a));
+                i64 = is_number ? 42 : 1;
+                u64 = is_number ? 42 : 1;
+                d = is_number ? 42 : 1;
+                i = is_boolean ? 42 : 1;
+                CHECK(tfsjson_to_int64(&a, &i64) == (is_number ? 0 : -1) && i64 == 1 && tfsjson_to_uint64(&a, &u64) == (is_number ? 0 : -1) && u64 == 1);
+                CHECK(tfsjson_to_double(&a, &d) == (is_number ? 0 : -1) && d == 1 && tfsjson_to_bool(&a, &i) == (is_boolean ? 0 : -1) && i == 1);
+            }
+        }
+        trace_free(&t);
+    }
 }
 
 /** -------------------------------------------------------------------------
@@ -733,7 +770,7 @@ static void test_escapes(void) {
             break;
         }
         memcpy(content, json.buf, json.len);
-        if (tfsjson_init(&p, content, (unsigned)json.len, 0) || tfsjson_next(&p, &n) || tfsjson_enter(&p) || tfsjson_next(&p, &n) || tfsjson_value(&p, &v)
+        if (tfsjson_init(&p, content, json.len, 0) || tfsjson_next(&p, &n) || tfsjson_enter(&p) || tfsjson_next(&p, &n) || tfsjson_value(&p, &v)
             || v.len != json.len - 9 || !(v.flags & TFSJSON_ENCODED) != !count) {
             errors++;
             v.len = 0;
@@ -812,7 +849,7 @@ static int lengths_are_right(const char* line, const char* space, unsigned space
                 && !(v.flags & TFSJSON_ENCODED);
         }
     }
-    ok = ok && tfsjson_next(&p, &n) == -1 && n.buf == places[3] && n.len == 1 && p.buf == places[3] + 1 && p.buf + p.len == json + size
+    ok = ok && tfsjson_next(&p, &n) == -1 && n.buf == places[3] && n.len == 1 && p.buf == places[3] + 1 && p.buf + (size_t)p.len == json + size
         && tfsjson_next(&p, &n) == TFSJSON_MORE;
     free(json);
     return ok;
@@ -1025,7 +1062,7 @@ static void test_digits(void) {
                         char json[80], number[30];
                         char* q = number;
                         unsigned len;
-                        int64_t i;
+                        tfsjson_int64 i;
                         if (negative) {
                             *q++ = '-';
                         }
@@ -1051,8 +1088,8 @@ static void test_digits(void) {
                         }
                         /* The caller may keep only the first characters */
                         while (!tail && --v.len > negative) {
-                            number[v.len] = '\0';
-                            errors += !is_same_as_libc(&v, number, v.len);
+                            number[(size_t)v.len] = '\0';
+                            errors += !is_same_as_libc(&v, number, (unsigned)v.len);
                         }
                     }
                 }
@@ -1060,6 +1097,62 @@ static void test_digits(void) {
         }
     }
     CHECK(!errors);
+}
+
+/** -------------------------------------------------------------------------
+        Contents of more than 4 GiB
+------------------------------------------------------------------------- **/
+
+/* begin, NUL characters, end: this memory is usually not really used, because it is only read. Return the count of NUL characters */
+static size_t big_content(char* buf, size_t size, const char* begin, const char* end) {
+    const size_t begin_len = strlen(begin), end_len = strlen(end);
+    memset(buf, 0, 100);
+    memset(buf + size - 100, 0, 100);
+    memcpy(buf, begin, begin_len);
+    memcpy(buf + size - end_len, end, end_len);
+    return size - begin_len - end_len;
+}
+
+/* Return the count of failures, -1 if it is not possible (32-bit program or not enough memory) */
+int test_json_big(void) {
+    const size_t size = ((size_t)1 << 16 << 16) + 1000; /* 1000 in a 32-bit program */
+    char* const buf = size > 1000 ? (char*)calloc(size, 1) : NULL;
+    char small[8];
+    int value = 42;
+    size_t len;
+    if (!buf) {
+        return -1;
+    }
+    failures = 0;
+
+    /* Name, the data is cut at its start, then just before its end, then just after */
+    len = big_content(buf, size, "{\"", "\":true}");
+    CHECK(!tfsjson_init(&p, buf, 200, 0) && next_is(NULL, TFSJSON_OBJECT) && !tfsjson_enter(&p) && tfsjson_next(&p, &n) == TFSJSON_MORE);
+    CHECK(!tfsjson_feed(&p, p.buf, (size_t)(buf + size - 7 - p.buf)) && tfsjson_next(&p, &n) == TFSJSON_MORE);
+    CHECK(!tfsjson_feed(&p, p.buf, (size_t)(buf + size - 6 - p.buf)) && tfsjson_next(&p, &n) == TFSJSON_MORE);
+    CHECK(!tfsjson_feed(&p, p.buf, (size_t)(buf + size - p.buf)) && !tfsjson_next(&p, &n) && n.buf == buf + 2 && n.len == len);
+    CHECK(value_is("true", TFSJSON_BOOLEAN) && end_is("}"));
+
+    /* String */
+    len = big_content(buf, size, "[\"", "\\n\",1]");
+    CHECK(!tfsjson_init(&p, buf, size, 0) && next_is(NULL, TFSJSON_ARRAY) && !tfsjson_enter(&p) && next_is(NULL, TFSJSON_STRING));
+    CHECK(!tfsjson_value(&p, &v) && v.buf == buf + 2 && v.len == len + 2 && next_is(NULL, TFSJSON_NUMBER));
+    CHECK((v.flags & TFSJSON_ENCODED) && tfsjson_decode_buffer(small, sizeof(small), &v) == len + 1 && !small[7]);
+
+    /* Skipped array */
+    big_content(buf, size, "[[\"", "\"],1]");
+    CHECK(!tfsjson_init(&p, buf, size, 0) && next_is(NULL, TFSJSON_ARRAY) && !tfsjson_enter(&p) && next_is(NULL, TFSJSON_ARRAY));
+    CHECK(next_is(NULL, TFSJSON_NUMBER) && value_is("1", TFSJSON_NUMBER) && end_is("]"));
+
+    /* The length has the same low bits as the one of "true" */
+    big_content(buf, size, "true", "");
+    v.buf = buf;
+    v.len = size - 1000 + 4;
+    v.flags = 0;
+    CHECK(tfsjson_to_bool(&v, &value) == -1 && value == 42);
+
+    free(buf);
+    return failures;
 }
 
 int test_json_api(void) {

@@ -253,7 +253,7 @@ static int time_refill(time_walker* w) {
         add = w->chunk;
     }
     w->exposed += add;
-    w->p.len += (unsigned)add;
+    w->p.len += add;
     return add != 0;
 }
 
@@ -385,18 +385,18 @@ static double time_measure(const trace* content, int is_json, int mode, size_t c
     w.chunk = chunk;
     if (is_json) {
         tfsjson_parser p;
-        if (!tfsjson_init(&p, w.data, (unsigned)w.size, 0)) {
+        if (!tfsjson_init(&p, w.data, w.size, 0)) {
             if (chunk && p.len > chunk) {
-                w.exposed -= p.len - chunk;
-                p.len = (unsigned)chunk;
+                w.exposed -= (size_t)p.len - chunk;
+                p.len = chunk;
             }
             time_json_walk(&p, &w, mode);
         }
     }
-    else if (!tfsxml_init(&w.p, w.data, (unsigned)w.size, 0)) {
+    else if (!tfsxml_init(&w.p, w.data, w.size, 0)) {
         if (chunk && w.p.len > chunk) {
-            w.exposed -= w.p.len - chunk;
-            w.p.len = (unsigned)chunk;
+            w.exposed -= (size_t)w.p.len - chunk;
+            w.p.len = chunk;
         }
         time_walk(&w, mode);
     }

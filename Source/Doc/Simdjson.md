@@ -7,13 +7,31 @@ namespace, same values, same conversions, same checks of what is read.
 
 A program reading JSON with the On-Demand API of simdjson can use tfsjson
 instead, without changing its code:
-- the compiled code is a lot smaller, see the [benchmark](../../README.md#benchmark)
+- the compiled code is a lot smaller: 34 KB instead of 544 KB with x86-64, 31 KB
+  instead of 165 KB with ARM64, 44 KB instead of 203 KB with WebAssembly
 - the time does not depend on the count of bytes after the requested values, and
   there is no index of the whole content in memory
 - no padding is needed after the content
 
-With AVX-512 processors simdjson is faster on most contents, see the
-[benchmark](../../README.md#benchmark) for choosing.
+Speed in comparison with simdjson, with the same program for both (see the
+[benchmark](../../README.md#benchmark) for the contents and the speeds):
+
+| Processor | Mixed, 1 KB to 10 MB | Long texts | Numbers | Small objects | Find |
+|---|---:|---:|---:|---:|---:|
+| ARM64, Neoverse-V3 | +36% to +44% | +84% | +20% | +25% | +144% |
+| ARM64, Neoverse-N2 | +6% to +13% | +73% | +4% | +10% | +147% |
+| WebAssembly, Intel Xeon at 2.8 GHz | +70% to +85% | +259% | +63% | +50% | +418% |
+| x86-64, AMD EPYC 7763 (Zen 3, no AVX-512) | -4% to +1% | +99% | -12% | -18% | +103% |
+| x86-64, AMD EPYC 9V74 (Zen 4) | -17% to -14% | +86% | -12% | -31% | +53% |
+| x86-64, AMD EPYC 9V45 (Zen 5) | -21% to -18% | +81% | 0% | -37% | +47% |
+| x86-64, Intel Xeon at 2.8 GHz | -7% to -1% | +81% | +20% | -11% | +106% |
+| x86-64, Intel Xeon 8573C | -19% to -12% | +45% | +9% | -25% | +22% |
+| x86-64, Intel Xeon 6975P-C | -21% to -13% | +47% | +10% | -25% | +25% |
+
+simdjson first finds the structure of the whole content, with AVX-512 if the
+processor has it, and is then the fastest one with small values on x86-64. The
+layer is faster with ARM64, with WebAssembly, with long texts, and if only a part
+of the content is needed.
 
 ## Usage
 
@@ -171,7 +189,7 @@ same program also compares the results of both, as well as the differential
 fuzzing.
 
 Results when the layer was written:
-- test files, random contents (1.6 million) and differential fuzzing: no
+- test files, random contents (4 million) and differential fuzzing: no
   difference with simdjson except the ones above
 - tests of the On-Demand API of simdjson 5.6.0, built with the layer instead of
   simdjson (C++17): 42 programs of 49 without failure, all the failures of the

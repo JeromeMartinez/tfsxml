@@ -1,7 +1,0 @@
-#!/bin/bash
-# bl.sh "variantes" places tours : programme C du banc d'essai XML ; K places des fonctions tirees au hasard (les memes graines pour chaque variante) ; moyenne sur les places du meilleur des tours
-S=${S:-/tmp/claude-0/s/457732040271/scratchpad/x6}; B=${B:-/home/user/tfsxml/Source/Bench}; cd $S; mkdir -p a; K=${2:-6}; I=${I:-0}; J=$(nproc)
-[ a/bench$TAG.o -nt $B/bench.cpp ] || ${CXX:-g++} -std=c++17 -O2 -DLIBRARY=0 '-DFORMAT="xml.h"' -I$B/.. -I$B -c $B/bench.cpp -o a/bench$TAG.o
-for v in $1; do [ a/l_$v$TAG.s -nt v/$v.c ] || ${CC:-gcc} -O2 -ffunction-sections $CF -Iv -S v/$v.c -o a/l_$v$TAG.s; done
-for v in $1; do for k in $(seq $I $((I+K-1))); do b=a/l_$v.$k$TAG; if [ ! -x $b ] || [ v/$v.c -nt $b ]; then echo "python3 pad.py a/l_$v$TAG.s $b.s $k && ${CC:-gcc} -c $b.s -o $b.o && ${CXX:-g++} a/bench$TAG.o $b.o -o $b && rm -f $b.s $b.o"; fi; done; done | xargs -P $J -d '\n' -n 1 bash -c
-for r in $(seq ${3:-1}); do for k in $(seq $I $((I+K-1))); do for v in $1; do echo "$v $k $(a/l_$v.$k$TAG $((r % 2)) | cut -f2- | tr '\t' ' ')"; done; done; done | awk '{if(!($1 in n)){o[++m]=$1; n[$1]=NF} K[$2]=1; for(i=3;i<=NF;i++)if($i>b[$1,$2,i])b[$1,$2,i]=$i} END{for(k in K)c++; printf "REF %-7s%20s%20s%20s%20s%20s%20s%20s\n","","1Ko","100Ko","10Mo","longs","attributs","petits","find"; for(j=1;j<=m;j++){v=o[j]; printf "REF %-7s",v; for(i=3;i<=n[v];i++){s=0;x=0;y=1e9;for(k in K){z=b[v,k,i];s+=z/c;if(z>x)x=z;if(z<y)y=z} a[v,i]=s; printf " %5d (%+5.1f) ±%.1f",s,100*(s/a[o[1],i]-1),50*(x-y)/s} print ""}}'

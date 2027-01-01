@@ -115,15 +115,15 @@ namespace lib0
     /* Not inline, so the usual case is without function call, as with the other libraries */
     static NOINLINE void add_encoded(sink& Sink, char Type, const tfsxml_string& Value)
     {
-        char* const Data = Buffer.reserve(Value.len + 64);
-        Sink.add(Type, std::string_view(Data, tfsxml_decode_buffer(Data, Value.len + 64, &Value)));
+        char* const Data = Buffer.reserve((size_t)Value.len + 64);
+        Sink.add(Type, std::string_view(Data, (size_t)tfsxml_decode_buffer(Data, Value.len + 64, &Value)));
     }
     static void add(sink& Sink, char Type, const tfsxml_string& Value)
     {
         if (Value.flags & TFSXML_ENCODED)
             add_encoded(Sink, Type, Value);
         else
-            Sink.add(Type, std::string_view(Value.buf, Value.len));
+            Sink.add(Type, std::string_view(Value.buf, (size_t)Value.len));
     }
     /* Any content: each element is entered, its text is used if it has no sub-element */
     static int level(tfsxml_parser& P, sink& Sink, int Depth)
@@ -145,10 +145,10 @@ namespace lib0
             if (tfsxml_type(&Name) != TFSXML_ELEMENT)
                 continue;
             Has_Elements = true;
-            Sink.add('<', std::string_view(Name.buf, Name.len));
+            Sink.add('<', std::string_view(Name.buf, (size_t)Name.len));
             while ((Result = tfsxml_attr(&P, &Name, &Value)) == TFSXML_OK)
             {
-                Sink.add('A', std::string_view(Name.buf, Name.len));
+                Sink.add('A', std::string_view(Name.buf, (size_t)Name.len));
                 add(Sink, 'V', Value);
             }
             if (Depth < Depth_Max && (Result == TFSXML_MORE || (Result = tfsxml_enter(&P)) == TFSXML_MORE || (Result == TFSXML_OK && level(P, Sink, Depth + 1) == TFSXML_MORE)))
@@ -162,7 +162,7 @@ namespace lib0
     static bool read(const content& Content, sink& Sink)
     {
         tfsxml_parser P;
-        if (tfsxml_init(&P, Content.Data, (unsigned)Content.Size, 0))
+        if (tfsxml_init(&P, Content.Data, Content.Size, 0))
             return false;
         tfsxml_finish(&P);
         return level(P, Sink, 0) != TFSXML_MORE;
@@ -172,7 +172,7 @@ namespace lib0
         static const char* const Path[] = { "library", "info", "title" };
         tfsxml_parser P;
         tfsxml_string Name, Value;
-        if (tfsxml_init(&P, Content.Data, (unsigned)Content.Size, 0))
+        if (tfsxml_init(&P, Content.Data, Content.Size, 0))
             return false;
         tfsxml_finish(&P);
         for (int i = 0; !tfsxml_next(&P, &Name);)

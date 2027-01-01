@@ -120,7 +120,7 @@ static void check_helpers(const unsigned char* data, size_t size, unsigned seed)
         b[seed % 5] = '\0';
     }
     s.buf = a;
-    s.len = (unsigned)strlen(a);
+    s.len = strlen(a);
     s.flags = 0;
     if (sign(tfsjson_strcmp_charp(s, b)) != sign(strcmp(a, b))) {
         fail("tfsjson_strcmp_charp", NULL, NULL);
@@ -158,14 +158,14 @@ static void check_numbers(const unsigned char* data, size_t size) {
     char* end;
     tfsjson_string s;
     double value, expected;
-    int64_t integer;
+    tfsjson_int64 integer;
     if (!size || size >= sizeof(text)) {
         return;
     }
     memcpy(text, data, size);
     text[size] = '\0';
     s.buf = (const char*)data;
-    s.len = (unsigned)size;
+    s.len = size;
     s.flags = 0;
     if (!tfsjson_to_double(&s, &value)) {
         expected = strtod(text, &end);
@@ -180,7 +180,7 @@ static void check_numbers(const unsigned char* data, size_t size) {
         fail("tfsjson_to_double (not converted)", NULL, NULL);
     }
     if (!tfsjson_to_int64(&s, &integer)) {
-        if (integer != (int64_t)strtoll(text, NULL, 10)) {
+        if (integer != (tfsjson_int64)strtoll(text, NULL, 10)) {
             fail("tfsjson_to_int64", NULL, NULL);
         }
     }

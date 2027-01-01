@@ -1,10 +1,11 @@
 # hbg.py places tours : banc d'essai, versions publiee (old) et finale (new), C et C++ ; places des fonctions au hasard, ordre tournant ; moyenne sur les places du meilleur des tours
 import sys,os,subprocess
 K,R=int(sys.argv[1]),int(sys.argv[2]); CF=os.environ.get('CF','').split(); env=dict(os.environ,PADMAX='255')
-V='Variants/'; D=V+'g/'; os.makedirs(D,exist_ok=True)
+V='Variants/'; D=V+'g/'; os.makedirs(D,exist_ok=True); F=os.environ.get('F','json xml').split()
 def sh(c): subprocess.check_call(c)
 jobs=[]; progs=[]
 for f,old in (('json','J0'),('xml','T0')):
+    if f not in F: continue
     lib={'old':('%s%s/v/%s.c'%(V,f,old),'%s%s/h0/tfs%s'%(V,f,f)),'new':('../tfs%s/tfs%s.c'%(f,f),'../tfs'+f)}
     for v,(c,h) in lib.items():
         sh(['gcc','-O2','-ffunction-sections']+CF+['-I'+h,'-S',c,'-o','%s%s_%s.s'%(D,f,v)])
@@ -16,7 +17,7 @@ subprocess.run(['xargs','-P',str(os.cpu_count()),'-d','\n','-n','1','bash','-c']
 best={}; turn=0
 for r in range(R):
     for k in range(K):
-        for f in ('json','xml'):
+        for f in F:
             for l in '01':
                 turn+=1
                 for v in (('old','new') if turn&1 else ('new','old')):
@@ -24,7 +25,7 @@ for r in range(R):
                     for i,x in enumerate(float(y) for y in out.rstrip().split('\t')[1:8]):
                         if x>best.get((f,l,v,k,i),0): best[f,l,v,k,i]=x
         turn+=1
-for f in ('json','xml'):
+for f in F:
     for l in '01':
         print('REF %s %s'%(f.upper(),('C','C++')[int(l)]))
         for v in ('old','new'):

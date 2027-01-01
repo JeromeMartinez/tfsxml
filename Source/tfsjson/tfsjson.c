@@ -52,6 +52,9 @@ SOFTWARE.
  * else, with AVX2, places of the quotes and backslashes from the start of the announced value (0 if not known, 1 if it is a string which is not short)
  *
  * priv strings: 1 if the last string of an array is not short, the next ones are probably similar (only for choosing the fastest code, with AVX2)
+ *
+ * priv after: with AVX2, address of the element following the announced value if this value is a short string, else this address is not the right one.
+ * It is only compared with the real address, see tfsjson_position()
  */
 #define TFSJSON_FLAG_IS_PENDING     (1U << 0)
 #define TFSJSON_FLAG_NEED_COMMA     (1U << 1)
@@ -827,6 +830,7 @@ int tfsjson_init(tfsjson_parser* priv, const void* buf, unsigned len, unsigned v
     priv->types = 1;
     priv->known = 0;
     priv->strings = 0;
+    priv->after = 0;
 #ifdef TFSJSON_AVX2
     tfsjson_detect();
 #endif
@@ -880,9 +884,7 @@ int tfsjson_finish(tfsjson_parser* priv) {
 static TFSJSON_GENERIC int tfsjson_next_generic(tfsjson_parser* priv, tfsjson_string* n) {
     const char* p;
     const char* end;
-    unsigned kind = tfsjson_resumed(priv);
-    unsigned flags = (priv->flags & TFSJSON_RESUME_ENCODED) ? TFSJSON_FLAG_MUST_BE_DECODED : 0;
-    unsigned type;
+    unsigned kind, flags, type;
 
     n->buf = NULL;
     n->len = 0;
@@ -893,6 +895,8 @@ static TFSJSON_GENERIC int tfsjson_next_generic(tfsjson_parser* priv, tfsjson_st
         const int result = (priv->flags & TFSJSON_FLAG_IS_PENDING) ? tfsjson_skip_value(priv) : tfsjson_leave(priv);
         return result ? result : tfsjson_next(priv, n);
     }
+    kind = tfsjson_resumed(priv);
+    flags = (priv->flags & TFSJSON_RESUME_ENCODED) ? TFSJSON_FLAG_MUST_BE_DECODED : 0;
     priv->flags &= ~TFSJSON_RESUME_MASK;
 
     /* No comma between root values */
@@ -1175,6 +1179,17 @@ static int tfsjson_next_short(tfsjson_parser* priv, tfsjson_string* n, const cha
 
 static int tfsjson_next_avx2(tfsjson_parser* priv, tfsjson_string* n, const char* p);
 
+/* Return p. It is usually already known by the previous call, and the processor predicts that, so what follows does not wait for the end of the
+ * calls done since. The address is read again (volatile), else the compiler would use p */
+static TFSJSON_INLINE const char* tfsjson_position(const tfsjson_parser* priv, const char* p) {
+    const uint64_t after = *(const volatile uint64_t*)&priv->after;
+    if (TFSJSON_LIKELY(priv->after == (uint64_t)p)) {
+        p = (const char*)after;
+        TFSJSON_KEEP_JUMP(p);
+    }
+    return p;
+}
+
 /* Long indentation: this function is only for keeping the usual path of tfsjson_next_avx2() as short as possible */
 static TFSJSON_GENERIC int tfsjson_next_indented(tfsjson_parser* priv, tfsjson_string* n, const char* p) {
     return tfsjson_next_avx2(priv, n, p + 32);
@@ -1182,7 +1197,8 @@ static TFSJSON_GENERIC int tfsjson_next_indented(tfsjson_parser* priv, tfsjson_s
 
 /* Member of an object, p is after the comma or after the opening bracket. One load of 64 bytes for finding the name and the end of a short string:
  * this is faster than several searches because each one must wait for the position found by the previous one */
-TFSJSON_AVX2 static int tfsjson_next_avx2(tfsjson_parser* priv, tfsjson_string* n, const char* p) {
+TFSJSON_AVX2 static int tfsjson_next_avx2(tfsjson_parser* priv, tfsjson_string* n, const char* previous) {
+    const char* p = tfsjson_position(priv, previous);
     const __m256i quote_table = TFSJSON_QUOTE_TABLE;
     const __m256i space_table = TFSJSON_SPACE_TABLE;
     const __m256i x = TFSJSON_LOAD_32(p), y = TFSJSON_LOAD_32(p + 32);
@@ -1221,6 +1237,7 @@ TFSJSON_AVX2 static int tfsjson_next_avx2(tfsjson_parser* priv, tfsjson_string* 
         tfsjson_move(priv, p);
         priv->flags = TFSJSON_FLAG_IS_PENDING;
         priv->known = quotes;
+        priv->after = (uint64_t)p + _tzcnt_u64(quotes ^ 1) + 2; /* After its closing quote and the comma */
         return 0;
     }
     if (start == 32 && p - priv->buf < 32 && priv->len >= 33 + TFSJSON_NEXT_MIN) {
@@ -1230,7 +1247,8 @@ TFSJSON_AVX2 static int tfsjson_next_avx2(tfsjson_parser* priv, tfsjson_string* 
 }
 
 /* Same with an item of an array, if the last string of an array is not short */
-TFSJSON_AVX2 static int tfsjson_next_string_avx2(tfsjson_parser* priv, tfsjson_string* n, const char* p) {
+TFSJSON_AVX2 static int tfsjson_next_string_avx2(tfsjson_parser* priv, tfsjson_string* n, const char* previous) {
+    const char* const p = tfsjson_position(priv, previous);
     const __m256i quote_table = TFSJSON_QUOTE_TABLE;
     const __m256i space_table = TFSJSON_SPACE_TABLE;
     const __m256i x = TFSJSON_LOAD_32(p), y = TFSJSON_LOAD_32(p + 32);
@@ -1246,6 +1264,7 @@ TFSJSON_AVX2 static int tfsjson_next_string_avx2(tfsjson_parser* priv, tfsjson_s
     tfsjson_move(priv, p + start);
     priv->flags = TFSJSON_FLAG_IS_PENDING;
     priv->known = quotes >> start;
+    priv->after = (uint64_t)p + start + _tzcnt_u64(quotes >> start ^ 1) + 2;
     return 0;
 }
 #endif

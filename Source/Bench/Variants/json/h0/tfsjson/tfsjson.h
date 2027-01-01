@@ -51,7 +51,7 @@ extern "C"
  *
  * @param buf    pointer to the part of the buffer not yet consumed by the parser
  * @param len    length of this part
- * @param flags, depth, types, known  private data, can change between versions of the library
+ * @param flags, depth, types, known, strings  private data, can change between versions of the library
  *
  * @note use tfsjson_feed for providing more data
  *
@@ -73,6 +73,7 @@ typedef struct tfsjson_parser {
     unsigned    depth;
     unsigned    types;
     uint64_t    known;
+    unsigned    strings;
 } tfsjson_parser;
 
 /** Part of the content (name, value), it points to the buffer of the caller
@@ -245,7 +246,8 @@ void tfsjson_decode(void* s, const tfsjson_string* v, void (*func)(void* func_s,
  *
  * @return  length of the whole decoded content (without the NUL character), the content is truncated if it is not lower than size
  *
- * @note the decoded content is never longer than the encoded one, a buffer of v->len + 1 bytes is always enough
+ * @note the decoded content is never longer than the encoded one, a buffer of v->len + 1 bytes is always enough (a bit faster with v->len + 64 bytes)
+ * @note the bytes of the buffer after the NUL character may be modified
  * @note the buffer must not be the parsed one
  */
 unsigned tfsjson_decode_buffer(char* buf, unsigned size, const tfsjson_string* v);
@@ -508,7 +510,7 @@ private:
 
     char*       memory;
     std::size_t capacity;
-    char        local[256];
+    char        local[256 + 64];
 };
 
 /** Part of the content, not decoded, it can be provided to the C functions */
@@ -545,8 +547,9 @@ public:
         if (TFSJSON_LIKELY(!is_encoded())) {
             return View(buf, len);
         }
-        char* const s = decoded.reserve(static_cast<std::size_t>(len) + 1);
-        const unsigned size = tfsjson_decode_buffer(s, len + 1, this);
+        const unsigned room = len < ~64U ? 64 : 1; /* tfsjson_decode_buffer() is faster with 64 bytes after the content */
+        char* const s = decoded.reserve(static_cast<std::size_t>(len) + room);
+        const unsigned size = tfsjson_decode_buffer(s, len + room, this);
         return View(s, size);
     }
 
@@ -583,7 +586,7 @@ public:
 private:
     void set(const tfsjson_string& s) { buf = s.buf; len = s.len; flags = s.flags; }
 
-    bool is_same(const char* s, std::size_t size) const { return buf && len == size && (!size || !std::memcmp(buf, s, size)); }
+    bool is_same(const char* s, std::size_t size) const { return len == size && (size ? !std::memcmp(buf, s, size) : buf != nullptr); }
 
     /* Comparison during the decoding, s is what is not yet compared */
     struct comparison {

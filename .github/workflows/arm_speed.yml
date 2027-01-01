@@ -20,7 +20,8 @@ jobs:
           echo "REF $(lscpu | grep -E 'Model name' | head -1)"
           cd Source/Bench
           [ "$(uname -m)" = x86_64 ] && export CF="-march=x86-64 -mtune=generic"
-          python3 Variants/hbg.py 10 2
+          F=json python3 Variants/hbg.py 10 4
+          python3 Variants/hgp.py 8 3
 
   Windows:
     runs-on: ${{ matrix.os }}
@@ -41,7 +42,7 @@ jobs:
         run: |
           echo "REF Model name: $(powershell -Command '(Get-CimInstance Win32_Processor).Name' | head -1)"
           echo "REF Windows"
-          bash Variants/win.sh 6
+          bash Variants/win.sh 10
 
   Tables:
     runs-on: ${{ matrix.os }}

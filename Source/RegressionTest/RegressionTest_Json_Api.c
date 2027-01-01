@@ -886,13 +886,14 @@ static void test_empty_levels(void) {
 /* This content is read by 2 parsers: one has all of it, the other one has only the first bytes, in a buffer with the exact size (so a read outside of it is
  * detected by the sanitizers), and gets more bytes when it needs them. The results must be the same: the codes for the most usual cases are used only if
  * enough bytes are available
- * calls: what is done with each element, 0: value, or enter if it is an object or an array, 1: same only for the root, the other ones are skipped */
-static int is_same_by_parts(const char* json, unsigned size, unsigned first, unsigned more, int calls) {
+ * skipped: what is done with each element (except the root), bit x is for the elements x, x + 4, x + 8...: 0: value, or enter if it is an object or an array,
+ * 1: nothing, the next call skips it */
+static int is_same_by_parts(const char* json, unsigned size, unsigned first, unsigned more, unsigned skipped) {
     char* const buffer = (char*)malloc(first);
     const char* begin = buffer; /* Place of the start of the content for the second parser */
     tfsjson_parser p2;
     tfsjson_string n2;
-    unsigned given = first, count = 0;
+    unsigned given = first, count = 0, elements = 0;
     int step = -1, level = 0, ok = buffer ? 1 : 0; /* step: -1: init, 0: next, 1: value, 2: enter */
     if (buffer) {
         memcpy(buffer, json, first);
@@ -923,7 +924,7 @@ static int is_same_by_parts(const char* json, unsigned size, unsigned first, uns
             if (result && !level--) {
                 break;
             }
-            if (!result && (!calls || !level)) {
+            if (!result && (!level || !(skipped >> (elements++ & 3) & 1))) {
                 step = type == TFSJSON_OBJECT || type == TFSJSON_ARRAY ? 2 : 1;
             }
         }
@@ -956,7 +957,7 @@ static void test_all_short_contents(void) {
             len = (unsigned)strlen(json);
             memset(json + len, ' ', 80); /* So the codes for the most usual cases are used */
             errors += !is_same_by_parts(json, len + 80, 1, 1, 0);
-            errors += !is_same_by_parts(json, len + 80, 1, 1, 1);
+            errors += !is_same_by_parts(json, len + 80, 1, 1, 1 + i % 15);
         }
     }
     CHECK(!errors);
@@ -985,7 +986,8 @@ static void test_truncated(void) {
                     }
                 }
                 for (first = 1; first <= size; first++) {
-                    errors += !is_same_by_parts(json, size, first, size, (int)(first + spaces) & 1);
+                    const unsigned turn = first + spaces;
+                    errors += !is_same_by_parts(json, size, first, size, turn & 1 ? turn >> 1 & 15 : 0);
                 }
             }
         }

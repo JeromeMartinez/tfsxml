@@ -219,7 +219,7 @@ static void decode_append(void* s, const char* buf, unsigned len) {
 static void put_string(walker* w, const tfsxml_string* s) {
     trace decoded;
     trace_init(&decoded);
-    put_escaped(w, s->buf, s->len);
+    put_escaped(w, s->buf, (size_t)s->len);
     tfsxml_decode(&decoded, s, decode_append);
     if (decoded.len > s->len) {
         error(w, "decoded content is longer than the encoded content");
@@ -233,7 +233,7 @@ static void put_string(walker* w, const tfsxml_string* s) {
 
 /* Count of bytes of data consumed by the parser */
 static size_t consumed(const walker* w) {
-    return w->is_init ? w->exposed - w->p.len : 0;
+    return w->is_init ? w->exposed - (size_t)w->p.len : 0;
 }
 
 static void put_result(walker* w, int type, int result, const tfsxml_string* a, const tfsxml_string* b) {
@@ -290,7 +290,7 @@ static int refill(walker* w) {
     if (w->exposed >= w->size) {
         return 0;
     }
-    keep = w->is_init ? w->p.len : w->exposed;
+    keep = w->is_init ? (size_t)w->p.len : w->exposed;
     add = chunk_size(w);
     buffer = (unsigned char*)malloc(keep + add);
     if (!buffer) {
@@ -310,7 +310,7 @@ static int refill(walker* w) {
     w->exposed += add;
     if (w->is_init) {
         w->p.buf = (const char*)buffer;
-        w->p.len = (unsigned)w->buffer_size;
+        w->p.len = w->buffer_size;
     }
     return 1;
 }
@@ -554,7 +554,7 @@ static int walk_init(walker* w, size_t first) {
     w->buffer_size = first;
     w->exposed = first;
     for (;;) {
-        result = tfsxml_init(&w->p, w->buffer, (unsigned)w->buffer_size, 0);
+        result = tfsxml_init(&w->p, w->buffer, w->buffer_size, 0);
         if (!result || !refill(w)) {
             break;
         }
@@ -755,8 +755,8 @@ static int finish_call(finish_walker* w, int type, tfsxml_string* a, tfsxml_stri
         }
         if (w->exposed < w->size) {
             size_t len;
-            unsigned char* buffer = finish_more(w, w->p.buf, w->p.len, &len);
-            if (tfsxml_feed(&w->p, buffer, (unsigned)len)) {
+            unsigned char* buffer = finish_more(w, w->p.buf, (size_t)w->p.len, &len);
+            if (tfsxml_feed(&w->p, buffer, len)) {
                 return -101;
             }
             free(w->buffer);
@@ -778,8 +778,8 @@ static void finish_put(trace* out, const char* name, int result, const tfsxml_st
     trace_puts(out, tmp);
     if (s && s->buf) {
         char* decoded = (char*)check_alloc(malloc((size_t)s->len + 1));
-        const unsigned len = tfsxml_decode_buffer(decoded, s->len + 1, s);
-        trace_append(out, s->buf, s->len);
+        const size_t len = (size_t)tfsxml_decode_buffer(decoded, s->len + 1, s);
+        trace_append(out, s->buf, (size_t)s->len);
         trace_puts(out, " -> ");
         trace_append(out, decoded, len <= s->len ? len : 0);
         snprintf(tmp, sizeof(tmp), " type %d equal %d", (int)tfsxml_type(s), tfsxml_equal(*s, decoded));
@@ -804,7 +804,7 @@ int walk_finish(const unsigned char* data, size_t size, unsigned chunk_seed, tra
         unsigned char* buffer = finish_more(&w, (const char*)w.buffer, len, &len);
         free(w.buffer);
         w.buffer = buffer;
-        result = tfsxml_init(&w.p, buffer, (unsigned)len, 0);
+        result = tfsxml_init(&w.p, buffer, len, 0);
     } while (result == TFSXML_MORE && w.exposed < size);
     finish_put(out, "init", result, NULL);
     if (result) {

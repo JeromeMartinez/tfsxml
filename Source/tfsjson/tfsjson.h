@@ -68,7 +68,7 @@ extern "C"
  *
  * @param buf    pointer to the part of the buffer not yet consumed by the parser
  * @param len    length of this part
- * @param flags, depth, types, known, after, strings  private data, can change between versions of the library
+ * @param flags, depth, known, after, types, strings  private data, can change between versions of the library
  *
  * @note use tfsjson_feed for providing more data
  *
@@ -85,12 +85,12 @@ extern "C"
  */
 typedef struct tfsjson_parser {
     const char*    buf;
-    unsigned       len;
+    tfsjson_uint64 len;
     unsigned       flags;
     unsigned       depth;
-    unsigned       types;
     tfsjson_uint64 known;
     tfsjson_uint64 after;
+    unsigned       types;
     unsigned       strings;
 } tfsjson_parser;
 
@@ -101,9 +101,9 @@ typedef struct tfsjson_parser {
  * @param flags  private data, can change between versions of the library
  */
 typedef struct tfsjson_string {
-    const char* buf;
-    unsigned    len;
-    unsigned    flags;
+    const char*    buf;
+    tfsjson_uint64 len;
+    unsigned       flags;
 } tfsjson_string;
 
 /** Bit of tfsjson_string::flags, set if the content is not the same after decoding. If not set, buf and len are the decoded content */
@@ -137,10 +137,10 @@ typedef enum tfsjson_type_t {
  * @param version   API version supported by the client, must be 0
  *
  * @return  0 if the parser is ready
- *          -1 if the content is not JSON or if the API version is not supported
+ *          -1 if the content is not JSON, the API version is not supported or a 32-bit program provides a length of 4 GiB or more
  *          1 if need of more data (init must be called again, with the whole content)
  */
-int tfsjson_init(tfsjson_parser* priv, const void* buf, unsigned len, unsigned version);
+int tfsjson_init(tfsjson_parser* priv, const void* buf, tfsjson_uint64 len, unsigned version);
 
 /** Provide more data
  *
@@ -149,12 +149,12 @@ int tfsjson_init(tfsjson_parser* priv, const void* buf, unsigned len, unsigned v
  * @param len   length of the new buffer (not consumed bytes included)
  *
  * @return  0 if the parser uses the new buffer
- *          -1 if the new buffer is shorter than what is not yet consumed (no change)
+ *          -1 if the new buffer is shorter than what is not yet consumed, or if a 32-bit program provides a length of 4 GiB or more (no change)
  *
  * @note to be used when a function returned 1, then the same function must be called again
  * @note strings previously provided still point to the old buffer
  */
-int tfsjson_feed(tfsjson_parser* priv, const void* buf, unsigned len);
+int tfsjson_feed(tfsjson_parser* priv, const void* buf, tfsjson_uint64 len);
 
 /** Indicate that there is no more data after the current buffer
  *
@@ -248,7 +248,7 @@ tfsjson_type_t tfsjson_type(const tfsjson_string* v);
  *
  * @param func_s    string to append to
  * @param func_buf  decoded content
- * @param func_len  length of the decoded content
+ * @param func_len  length of the decoded content (at most 1 GiB, a longer one is provided in several blocks)
  *
  * @note content other than strings is provided as is
  * @note invalid escape sequences are provided as is, lone surrogates are replaced by U+FFFD
@@ -268,7 +268,7 @@ void tfsjson_decode(void* s, const tfsjson_string* v, void (*func)(void* func_s,
  * @note the bytes of the buffer after the NUL character may be modified
  * @note the buffer must not be the parsed one
  */
-unsigned tfsjson_decode_buffer(char* buf, unsigned size, const tfsjson_string* v);
+tfsjson_uint64 tfsjson_decode_buffer(char* buf, tfsjson_uint64 size, const tfsjson_string* v);
 
 /** -------------------------------------------------------------------------
         Conversion to numbers and booleans
@@ -342,7 +342,7 @@ int tfsjson_strcmp_charp(tfsjson_string a, const char* b);
  * @note similar to C strncmp function
  * @note a is compared as is, without decoding of escape sequences
  */
-int tfsjson_strncmp_charp(tfsjson_string a, const char* b, unsigned n);
+int tfsjson_strncmp_charp(tfsjson_string a, const char* b, tfsjson_uint64 n);
 
 /** Locate substring
  *
@@ -367,11 +367,12 @@ inline void tfsjson_decode_string(void* d, const char* buf, unsigned len) { stat
 
 /* Decoded content at this place of s, which is cut after it. There is no filling with zeros before the decoding with C++23 */
 inline void tfsjson_decode_at(std::string& s, std::string::size_type place, const tfsjson_string& b) {
+    const std::string::size_type size = static_cast<std::string::size_type>(b.len) + 1;
 #ifdef __cpp_lib_string_resize_and_overwrite
-    s.resize_and_overwrite(place + b.len + 1, [&](char* buf, std::string::size_type) { return place + tfsjson_decode_buffer(buf + place, b.len + 1, &b); });
+    s.resize_and_overwrite(place + size, [&](char* buf, std::string::size_type) { return place + static_cast<std::string::size_type>(tfsjson_decode_buffer(buf + place, size, &b)); });
 #else
-    s.resize(place + b.len + 1);
-    s.resize(place + tfsjson_decode_buffer(&s[place], b.len + 1, &b));
+    s.resize(place + size);
+    s.resize(place + static_cast<std::string::size_type>(tfsjson_decode_buffer(&s[place], size, &b)));
 #endif
 }
 
@@ -385,7 +386,7 @@ inline void tfsjson_decode(std::string& s, const tfsjson_string& b) {
         tfsjson_decode_at(s, s.size(), b);
     }
     else if (b.len) {
-        s.append(b.buf, b.len);
+        s.append(b.buf, static_cast<std::string::size_type>(b.len));
     }
 }
 
@@ -396,7 +397,7 @@ inline void tfsjson_decode(std::string& s, const tfsjson_string& b) {
  */
 inline std::string tfsjson_decode(const tfsjson_string& b) {
     if (b.len && !(b.flags & TFSJSON_ENCODED)) {
-        return std::string(b.buf, b.len);
+        return std::string(b.buf, static_cast<std::string::size_type>(b.len));
     }
     std::string s;
     tfsjson_decode(s, b);
@@ -563,19 +564,18 @@ public:
     template<typename View = string_view>
     View view(buffer& decoded) const {
         if (TFSJSON_LIKELY(!is_encoded())) {
-            return View(buf, len);
+            return View(buf, static_cast<std::size_t>(len));
         }
-        const unsigned room = len < ~64U ? 64 : 1; /* tfsjson_decode_buffer() is faster with 64 bytes after the content */
-        char* const s = decoded.reserve(static_cast<std::size_t>(len) + room);
-        const unsigned size = tfsjson_decode_buffer(s, len + room, this);
-        return View(s, size);
+        char* const s = decoded.reserve(static_cast<std::size_t>(len) + 64); /* tfsjson_decode_buffer() is faster with 64 bytes after the content */
+        const tfsjson_uint64 size = tfsjson_decode_buffer(s, len + 64, this);
+        return View(s, static_cast<std::size_t>(size));
     }
 
     /** Same with a std::string, slower */
     template<typename View = string_view>
     View view(std::string& decoded) const {
         if (TFSJSON_LIKELY(!is_encoded())) {
-            return View(buf, len);
+            return View(buf, static_cast<std::size_t>(len));
         }
         tfsjson_decode_at(decoded, 0, *this);
         return View(decoded.data(), decoded.size());
@@ -588,7 +588,7 @@ public:
 
     /** Content as is, without decoding */
     template<typename View = string_view>
-    View raw() const { return View(buf, len); }
+    View raw() const { return View(buf, static_cast<std::size_t>(len)); }
 
     /** Convert to an integer, a floating point number or a boolean
      *
@@ -750,7 +750,7 @@ private:
 
     void init(const void* data, std::size_t size) {
         is_malformed = false;
-        init_result = size > (std::numeric_limits<unsigned>::max)() ? TFSJSON_END : tfsjson_init(&p, data, static_cast<unsigned>(size), 0);
+        init_result = tfsjson_init(&p, data, size, 0);
         if (!init_result) {
             tfsjson_finish(&p);
         }

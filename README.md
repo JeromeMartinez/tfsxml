@@ -85,6 +85,10 @@ Strings returned before point to the previous buffer. When there is no more data
 call `tfsxml_finish(&p)`: if it returns `0` the whole content is parsed, else call
 the same function again, it returns `1` only if the content is truncated.
 
+The content, and each name or value, can have more than 4 GiB. With a 32-bit program,
+such content must be provided in chunks, and a value of more than 4 GiB can only be
+skipped, because a value is returned in a single buffer.
+
 See [HowToUse_Stream.c](Source/Example/HowToUse_Stream.c) for a complete example.
 
 ## C++
@@ -250,7 +254,9 @@ replaced by `tfsxml_parser p`. It is an error with a C++ compiler and with recen
 compilers, but only a warning with older C compilers: it must be fixed, as
 `tfsxml_parser` is bigger. `tfsxml_init()` returns `1` instead of `-1` if the
 buffer has only a BOM and whitespaces. `tfsxml_enter()` returns `-1` after 1023
-entered levels. Other functions are the same.
+entered levels. Lengths are 64-bit integers (`tfsxml_uint64`, they were `unsigned`),
+also in a 32-bit program, so they must be converted for `printf()` (`%.*s` with
+`(int)s.len`). Other functions are the same.
 
 The tinyxml2 compatibility layer (`tfsxml_tinyxml2` library, C++11) is built
 by default, `-DTFSXML_BUILD_TINYXML2=OFF` (CMake) or `--disable-tinyxml2`

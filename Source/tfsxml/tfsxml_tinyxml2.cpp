@@ -354,7 +354,6 @@ public:
 
 private:
     void SetPosition(char* p);
-    bool HasMore();
     char* Tail(char* p);
     char* Markup();
     char* StartTag(char* lt, char* nameEnd);
@@ -418,21 +417,9 @@ TfsxmlParser::TfsxmlParser(XMLDocument* document, char* begin_, char* end_, bool
 /* Position of tfsxml: between 2 items, nothing is skipped */
 void TfsxmlParser::SetPosition(char* p)
 {
-    const size_t left = (size_t)(end - p);
     priv.buf = p;
-    priv.len = left > UINT_MAX ? UINT_MAX : (unsigned)left;
+    priv.len = (size_t)(end - p);
     priv.flags = 0;
-}
-
-/* More data is needed by tfsxml: the window of data is extended if the content is bigger than what tfsxml supports at once */
-bool TfsxmlParser::HasMore()
-{
-    const size_t left = (size_t)(end - priv.buf);
-    if (left <= priv.len || priv.len == UINT_MAX) {
-        return false;
-    }
-    priv.len = left > UINT_MAX ? UINT_MAX : (unsigned)left;
-    return true;
 }
 
 /* The end of a text which is not a CDATA section is ended by NUL later, because it is the "<" of the next markup */
@@ -508,17 +495,15 @@ void TfsxmlParser::Run()
         if (*p != '<' || p[1] == '!') {
             /* Text, maybe with CDATA sections. tfsxml needs more data at the end of the content. tinyxml2 ends a DOCTYPE at the first ">", even in the
              * internal subset or in a quoted string */
-            do {
-                result = tfsxml_text(&priv, &s);
-            } while (result > 0 && HasMore());
+            result = tfsxml_text(&priv, &s);
             if (!result && s.len) {
                 if (s.flags & TFSXML_ENCODED) {
-                    AddTexts(start, p, p + s.len);
+                    AddTexts(start, p, p + (size_t)s.len);
                 }
                 else {
-                    AddText(start, p, p + s.len, textFlags, false);
+                    AddText(start, p, p + (size_t)s.len, textFlags, false);
                 }
-                p += s.len;
+                p += (size_t)s.len;
                 continue;
             }
             if (result > 0 || !strncmp(p + 1, "!DOCTYPE", 8)) {
@@ -526,15 +511,13 @@ void TfsxmlParser::Run()
                 continue;
             }
         }
-        do {
-            result = tfsxml_next(&priv, &s);
-        } while (result > 0 && HasMore());
+        result = tfsxml_next(&priv, &s);
         if (result > 0) {
             p = Tail(p);
             continue;
         }
         *p = '\0';
-        if (nameEnd && nameEnd == s.buf + s.len && *nameEnd != '\n') {
+        if (nameEnd && nameEnd == s.buf + (size_t)s.len && *nameEnd != '\n') {
             p = StartTag(p, nameEnd);
         }
         else if (p[1] == '!' || p[1] == '?') {
@@ -626,7 +609,7 @@ char* TfsxmlParser::Tail(char* p)
 char* TfsxmlParser::Markup()
 {
     char* const p = (char*)s.buf;
-    char* const e = p + s.len; /* ">" */
+    char* const e = p + (size_t)s.len; /* ">" */
     if (*p == '?') {
         if (!AddDeclaration(p - 1, e - 1)) {
             return 0;
@@ -667,25 +650,21 @@ TFSXML_FORCEINLINE char* TfsxmlParser::StartTag(char* lt, char* nameEnd)
     ResetAttributes();
     for (;;) {
         /* tinyxml2 needs a name, "=" and a quoted value, the end of the tag is checked by ParseAttributes() */
-        int result;
-        do {
-            result = tfsxml_attr(&priv, &s, &v);
-        } while (result > 0 && HasMore());
-        if (result) {
+        if (tfsxml_attr(&priv, &s, &v)) {
             break;
         }
         char* const attr = (char*)s.buf;
-        char* const attrEnd = attr + s.len;
+        char* const attrEnd = attr + (size_t)s.len;
         char* const value = (char*)v.buf;
         char* q = tfsxml_skip_whitespaces(attrEnd);
         if (!TFSXML_IS(*attr, TFSXML_NAME_START) || tfsxml_name_end(attr) != attrEnd) {
             break;
         }
         q = tfsxml_skip_whitespaces(q + 1); /* After "=", else the value is not after a quote at this place */
-        if ((*q != '"' && *q != '\'') || q + 1 != value || !AddAttribute(attr, attrEnd, value, value + v.len, rawFlags | (v.flags & TFSXML_ENCODED ? entityFlags : 0))) {
+        if ((*q != '"' && *q != '\'') || q + 1 != value || !AddAttribute(attr, attrEnd, value, value + (size_t)v.len, rawFlags | (v.flags & TFSXML_ENCODED ? entityFlags : 0))) {
             break;
         }
-        p = value + v.len + 1;
+        p = value + (size_t)v.len + 1;
     }
     return ParseAttributes(lt, lt + 1, nameEnd, p, XMLElement::OPEN);
 }

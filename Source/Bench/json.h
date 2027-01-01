@@ -122,15 +122,15 @@ namespace lib0
     /* Not inline, so the usual case is without function call, as with the other libraries */
     static NOINLINE void add_encoded(sink& Sink, char Type, const tfsjson_string& Value)
     {
-        char* const Data = Buffer.reserve(Value.len + 64);
-        Sink.add(Type, std::string_view(Data, tfsjson_decode_buffer(Data, Value.len + 64, &Value)));
+        char* const Data = Buffer.reserve((size_t)Value.len + 64);
+        Sink.add(Type, std::string_view(Data, (size_t)tfsjson_decode_buffer(Data, Value.len + 64, &Value)));
     }
     static void add(sink& Sink, char Type, const tfsjson_string& Value)
     {
         if (Value.flags & TFSJSON_ENCODED)
             add_encoded(Sink, Type, Value);
         else
-            Sink.add(Type, std::string_view(Value.buf, Value.len));
+            Sink.add(Type, std::string_view(Value.buf, (size_t)Value.len));
     }
     /* Return false if the content is truncated or refused */
     static bool level(tfsjson_parser& P, sink& Sink, int Depth)
@@ -176,7 +176,7 @@ namespace lib0
     static bool read(const content& Content, sink& Sink)
     {
         tfsjson_parser P;
-        if (tfsjson_init(&P, Content.Data, (unsigned)Content.Size, 0))
+        if (tfsjson_init(&P, Content.Data, Content.Size, 0))
             return false;
         tfsjson_finish(&P);
         return level(P, Sink, 0);
@@ -185,7 +185,7 @@ namespace lib0
     {
         tfsjson_parser P;
         tfsjson_string Name, Value;
-        if (tfsjson_init(&P, Content.Data, (unsigned)Content.Size, 0))
+        if (tfsjson_init(&P, Content.Data, Content.Size, 0))
             return false;
         tfsjson_finish(&P);
         if (tfsjson_next(&P, &Name) || tfsjson_enter(&P))

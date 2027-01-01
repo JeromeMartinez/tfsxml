@@ -345,7 +345,7 @@ static void check_helpers(const unsigned char* data, size_t size, unsigned seed)
     b[b_len] = '\0';
     b_len = strlen(b);
     a.buf = (const char*)data;
-    a.len = (unsigned)split;
+    a.len = split;
     a.flags = 0;
 
     /* strcmp */

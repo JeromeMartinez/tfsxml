@@ -17,6 +17,7 @@ merging a change and before a release.
 | Portability | CI | warning or failure with GCC, Clang, MSVC (CMake, and the solutions of Visual Studio 2022 and 2026), Emscripten (WebAssembly with its SIMD instructions), C89, C++, signed and unsigned `char`, without C library |
 | C++ layers | `RegressionTest_Cpp` | results of the C++ part of `tfsxml.h` and `tfsjson.h` different from the expected ones |
 | Time complexity | `RegressionTest` | time not linear with the size of the content (e.g. quadratic) |
+| Contents of more than 4 GiB | `RegressionTest`, `RegressionTest_Cpp` | wrong result with a text, attribute value, name or skipped element of more than 4 GiB |
 | tfsjson | `RegressionTest`, `Fuzz_Json` | same checks as above with the JSON parser (except speed and comparison with a reference version) |
 | Speed | `RegressionTest --speed` | slower than the reference version |
 | tinyxml2 compatibility layer | `RegressionTest_TinyXml2` | dump of a test file different from its `.xml.txt` file |
@@ -138,6 +139,16 @@ line numbers are read in the order of the document then from its end.
 It is run with the unit tests, `--no-time` disables it. When a pattern could
 have a non linear time, add it in `time_patterns`.
 
+### Contents of more than 4 GiB
+
+`test_big` (`RegressionTest_Api.c`), `test_json_big` (`RegressionTest_Json_Api.c`)
+and `test_big` (`RegressionTest_Cpp.cpp`) read a text, an attribute value, a name
+and a skipped element of more than 4 GiB, at once and in chunks. The content is
+made of NUL characters between its start and its end, and it is only read, so it
+usually does not use the corresponding memory. Nothing is tested if this memory
+is not available. `RegressionTest --no-time` disables it. A 32-bit program has no
+such buffer, its unit tests only check that such length is refused.
+
 ### Fuzz target
 
 `Source/Fuzz/Fuzz.c` has the libFuzzer interface. For each input:
@@ -255,7 +266,7 @@ Direct use of the tool:
 ```sh
 RegressionTest Files                           # Unit tests, expected traces, streaming
 RegressionTest --no-streaming Files            # Faster, without streaming checks
-RegressionTest --no-time Files                 # Without time complexity checks
+RegressionTest --no-time Files                 # Without time complexity checks and contents of more than 4 GiB
 RegressionTest --check-only Dir                # All files of Dir, streaming and harness checks only
 RegressionTest --dump File.xml                 # Traces of all walk modes
 RegressionTest --dump --mode=random --seed=7 --chunks=1,3,5 File.xml

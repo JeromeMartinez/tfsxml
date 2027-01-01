@@ -30,6 +30,7 @@ SOFTWARE.
 #include <algorithm>
 #include <cfloat>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <string>
 #include <vector>
@@ -77,7 +78,7 @@ static void test_view(const String& plain, const String& encoded, const std::str
     /* All lengths, in any order */
     for (unsigned i = 0; i < 2000; i++) {
         const std::string end(i * 997 % 2000, 'c');
-        const std::string text = std::string(encoded.buf, encoded.len) + end;
+        const std::string text = std::string(encoded.buf, static_cast<std::size_t>(encoded.len)) + end;
         const std::string expected = decoded + end;
         String longer = encoded;
         longer.buf = text.data();
@@ -401,6 +402,38 @@ static void test_json()
     }
 }
 
+/* Contents of more than 4 GiB, if it is possible (64-bit program and enough memory). This memory is usually not really used, because it is only read */
+static void test_big()
+{
+    std::size_t size = (static_cast<std::size_t>(1) << 16 << 16) + 1000; /* 1000 in a 32-bit program */
+    char* const buf = size > 1000 ? static_cast<char*>(calloc(size, 1)) : nullptr;
+    std::size_t len = 0;
+    if (!buf) {
+        return;
+    }
+    memcpy(buf, "<a>", 3);
+    memcpy(buf + size - 4, "</a>", 4);
+    {
+        tfsxml::document doc(buf, size);
+        for (auto e : doc) {
+            len = e.value().raw().size();
+        }
+        CHECK(len == size - 7 && doc.is_complete());
+    }
+    memcpy(buf, " [\"", 3);
+    memcpy(buf + size - 4, "  \"]", 4);
+    {
+        tfsjson::document doc(buf, size);
+        for (auto list : doc) {
+            for (auto e : list) {
+                len = e.value().raw().size();
+            }
+        }
+        CHECK(len == size - 5 && doc.is_complete());
+    }
+    free(buf);
+}
+
 int main()
 {
     test_views();
@@ -408,6 +441,7 @@ int main()
     test_floats<tfsjson::document>("[", "]");
     test_xml();
     test_json();
+    test_big();
     printf("C++ layers unit tests: %s\n", failures ? "FAILED" : "OK");
     return failures ? 1 : 0;
 }

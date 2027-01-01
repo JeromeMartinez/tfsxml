@@ -118,8 +118,7 @@ Other differences (no impact on the results):
   `GetLineNum()`
 - 4 to 8 times faster than tinyxml2 on x86-64, with less memory, see the
   [benchmark](../../README.md#benchmark)
-- content bigger than 4 GiB is supported (tfsxml is called with windows of
-  data)
+- content bigger than 4 GiB is supported
 
 ## Several threads
 

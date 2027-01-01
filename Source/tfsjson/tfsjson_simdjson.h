@@ -55,47 +55,50 @@ SOFTWARE.
 #include <string>
 #include <type_traits>
 #include <utility>
+#if defined(_MSVC_LANG) && _MSVC_LANG > __cplusplus
+    #define TFSJSON_SIMDJSON_CPLUSPLUS _MSVC_LANG
+#else
+    #define TFSJSON_SIMDJSON_CPLUSPLUS __cplusplus
+#endif
+#if TFSJSON_SIMDJSON_CPLUSPLUS >= 201703L || defined(_LIBCPP_VERSION) /* libc++ has it with all versions of C++ */
+    #include <string_view>
+    #define TFSJSON_SIMDJSON_STRING_VIEW 1
+#endif
+#if TFSJSON_SIMDJSON_CPLUSPLUS >= 202002L
+    #include <array>
+    #include <concepts>
+    #include <optional>
+    #include <ranges>
+    #include <version>
+#endif
+#if defined(__STDCPP_FLOAT32_T__) || defined(__STDCPP_FLOAT64_T__)
+    #include <stdfloat>
+#endif
 
 #ifndef TFSJSON_SIMDJSON_NAMESPACE
     #define TFSJSON_SIMDJSON_NAMESPACE simdjson
+    #define TFSJSON_SIMDJSON_DEFAULT_NAMESPACE 1
 #endif
 
 /* This is not the original simdjson */
 #define TFSJSON_SIMDJSON 1
 
-/* Version of simdjson which is emulated */
-#ifndef SIMDJSON_VERSION
-    #define SIMDJSON_VERSION "5.6.0"
-#endif
-
 /** -------------------------------------------------------------------------
-        Same macros as simdjson
+        Same macros as simdjson (they are the ones of simdjson if it is already included)
 ------------------------------------------------------------------------- **/
 
-#if defined(_MSVC_LANG) && _MSVC_LANG > __cplusplus
-    #define SIMDJSON_CPLUSPLUS _MSVC_LANG
-#else
-    #define SIMDJSON_CPLUSPLUS __cplusplus
-#endif
+#ifndef SIMDJSON_TRY
+
+/* Version of simdjson which is emulated */
+#define SIMDJSON_VERSION "5.6.0"
+
+#define SIMDJSON_CPLUSPLUS TFSJSON_SIMDJSON_CPLUSPLUS
 #define SIMDJSON_CPLUSPLUS11 1
 #define SIMDJSON_CPLUSPLUS14 (SIMDJSON_CPLUSPLUS >= 201402L)
 #define SIMDJSON_CPLUSPLUS17 (SIMDJSON_CPLUSPLUS >= 201703L)
 #define SIMDJSON_CPLUSPLUS20 (SIMDJSON_CPLUSPLUS >= 202002L)
 #define SIMDJSON_CPLUSPLUS23 (SIMDJSON_CPLUSPLUS >= 202302L)
 #define SIMDJSON_CPLUSPLUS26 (SIMDJSON_CPLUSPLUS >= 202602L)
-
-#if SIMDJSON_CPLUSPLUS17 || defined(_LIBCPP_VERSION) /* libc++ has it with all versions of C++ */
-    #include <string_view>
-    #define TFSJSON_SIMDJSON_STRING_VIEW 1
-#endif
-#if SIMDJSON_CPLUSPLUS20
-    #include <concepts>
-    #include <ranges>
-    #include <vector>
-#endif
-#if defined(__STDCPP_FLOAT32_T__) || defined(__STDCPP_FLOAT64_T__)
-    #include <stdfloat>
-#endif
 
 #ifndef SIMDJSON_EXCEPTIONS
     #if defined(__cpp_exceptions) || defined(_CPPUNWIND) || defined(__EXCEPTIONS)
@@ -144,6 +147,7 @@ SOFTWARE.
 
 /** Return from the current function if there is an error */
 #define SIMDJSON_TRY(EXPR) { auto tfsjson_simdjson_error = (EXPR); if (tfsjson_simdjson_error) { return tfsjson_simdjson_error; } }
+#endif
 
 /* A few instructions for the short strings, same conditions as in tfsjson.c. TFSJSON_NO_WORD: none */
 #if defined(TFSJSON_NO_WORD)
@@ -179,7 +183,11 @@ public:
 
     constexpr string_view() noexcept : first(nullptr), count(0) {}
     constexpr string_view(const char* data, size_t size) noexcept : first(data), count(size) {}
+#ifdef __GNUC__
+    constexpr string_view(const char* data) noexcept : first(data), count(__builtin_strlen(data)) {}
+#else
     string_view(const char* data) noexcept : first(data), count(std::strlen(data)) {}
+#endif
     string_view(const std::string& s) noexcept : first(s.data()), count(s.size()) {}
 
     constexpr const char* data() const noexcept { return first; }
@@ -221,6 +229,14 @@ public:
     size_t find_first_not_of(string_view characters, size_t position = 0) const noexcept { return search(characters, position, false); }
     explicit operator std::string() const { return std::string(first, count); }
 
+    friend bool operator==(string_view a, string_view b) noexcept { return a.size() == b.size() && !a.compare(b); }
+    friend bool operator!=(string_view a, string_view b) noexcept { return !(a == b); }
+    friend bool operator<(string_view a, string_view b) noexcept { return a.compare(b) < 0; }
+    friend bool operator>(string_view a, string_view b) noexcept { return a.compare(b) > 0; }
+    friend bool operator<=(string_view a, string_view b) noexcept { return a.compare(b) <= 0; }
+    friend bool operator>=(string_view a, string_view b) noexcept { return a.compare(b) >= 0; }
+    friend std::ostream& operator<<(std::ostream& out, string_view s) { return out.write(s.data(), (std::streamsize)s.size()); }
+
 private:
     size_t search(string_view characters, size_t position, bool is_in) const noexcept {
         while (position < count && (characters.find(first[position]) != npos) != is_in) {
@@ -231,13 +247,6 @@ private:
     const char* first;
     size_t      count;
 };
-inline bool operator==(string_view a, string_view b) noexcept { return a.size() == b.size() && !a.compare(b); }
-inline bool operator!=(string_view a, string_view b) noexcept { return !(a == b); }
-inline bool operator<(string_view a, string_view b) noexcept { return a.compare(b) < 0; }
-inline bool operator>(string_view a, string_view b) noexcept { return a.compare(b) > 0; }
-inline bool operator<=(string_view a, string_view b) noexcept { return a.compare(b) <= 0; }
-inline bool operator>=(string_view a, string_view b) noexcept { return a.compare(b) >= 0; }
-inline std::ostream& operator<<(std::ostream& out, string_view s) { return out.write(s.data(), (std::streamsize)s.size()); }
 }
 }
 namespace std {
@@ -647,6 +656,9 @@ struct place {
     simdjson_inline const char* start() const noexcept;
 };
 
+/* Constructors from a place: not from a class based on it, e.g. an array must be created from a value with the conversion of value */
+template<typename T> using only_place = typename std::enable_if<std::is_same<T, place>::value, int>::type;
+
 /* Called with each value found with wildcards */
 struct found_value {
     void (*call)(void* callback, place v);
@@ -678,6 +690,7 @@ struct state {
     char*          memory;          /* 2 copies of the strings, at the same position as in the content: short ones, and the others which may be decoded */
     size_t         memory_size;
     size_t         decoded_end;     /* End of the last string of the second copy */
+    size_t         max_depth;       /* Only for validate() and visit() */
     unsigned       starts[1025];    /* Position of the array or object which was the last one entered at each level, 1 if not known, 0 if none */
 
     state() noexcept : p(), n(), end(nullptr), last_32(0), last_end(0), begin(nullptr), limit(nullptr), error(UNINITIALIZED), memory(nullptr), memory_size(0), starts() {}
@@ -866,12 +879,12 @@ struct state {
     error_code validate() noexcept;
 
 private:
+    friend class walk;
     /* The array or object at this place is entered (and maybe left), the current place is in it */
     bool is_entered(place v) const noexcept { return starts[v.level() >> 1] == v.len() && p.len < v.len(); }
     bool is_in(place v) const noexcept { return p.depth >= v.level() && starts[v.level() >> 1] == v.len(); }
     error_code set_error(error_code e) noexcept;
     error_code start_at_root(place v) noexcept;
-    error_code validate_values() noexcept;
 };
 
 simdjson_inline const char* place::start() const noexcept { return it->end - len(); }
@@ -887,14 +900,17 @@ template<typename T> struct access<simdjson_result<T>> {
     static simdjson_inline error_code get(const simdjson_result<T>& x, state*& it) noexcept { return simdjson_likely(!x.error()) ? access<T>::get(x.value_unsafe(), it) : x.error(); }
 };
 
-/* Copy of a string in the class chosen by the caller */
-template<typename String> simdjson_inline auto assign(String& receiver, std::string_view x, int) -> decltype(receiver.assign(x.data(), x.size()), void()) { receiver.assign(x.data(), x.size()); }
-template<typename String> simdjson_inline void assign(String& receiver, std::string_view x, long) { receiver = String(x); }
+/* Copy of a string in the class chosen by the caller, the last parameter is 0 */
+template<typename String, typename View> simdjson_inline auto assign(String& receiver, View x, int) -> decltype(receiver.assign(x.data(), x.size()), void()) { receiver.assign(x.data(), x.size()); }
+template<typename String, typename View> simdjson_inline auto assign(String& receiver, View x, long) -> decltype(receiver = String(x), void()) { receiver = String(x); }
+#if SIMDJSON_SUPPORTS_CHAR8_T
+template<typename String> simdjson_inline void assign(String& receiver, std::string_view x, ...) { assign(receiver, std::u8string_view((const char8_t*)x.data(), x.size()), 0); }
+#endif
 }
 
 #if SIMDJSON_SUPPORTS_CONCEPTS
 /** -------------------------------------------------------------------------
-        C++20: types of the user, see tag_invoke() at the end of this file
+        C++20: types of the user and of the standard library in get()
 ------------------------------------------------------------------------- **/
 
 struct deserialize_tag;
@@ -920,14 +936,51 @@ template<> struct is_builtin_deserializable<ondemand::value> : std::true_type {}
 template<> struct is_builtin_deserializable<ondemand::raw_json_string> : std::true_type {};
 template<typename T> concept is_builtin_deserializable_v = is_builtin_deserializable<T>::value;
 
+namespace internal {
+/* Add an element to a container: first function it has in this list */
+template<int N> struct priority : priority<N - 1> {};
+template<> struct priority<0> {};
+#define TFSJSON_SIMDJSON_ADD(PRIORITY, FUNCTION) \
+    template<typename T, typename V> constexpr auto add(priority<PRIORITY>, T& x, V&& v) -> decltype(x.FUNCTION(std::move(v))) { return x.FUNCTION(std::move(v)); }
+TFSJSON_SIMDJSON_ADD(6, emplace_back)
+TFSJSON_SIMDJSON_ADD(5, emplace)
+TFSJSON_SIMDJSON_ADD(4, push_back)
+TFSJSON_SIMDJSON_ADD(3, push)
+TFSJSON_SIMDJSON_ADD(2, add)
+TFSJSON_SIMDJSON_ADD(1, append)
+TFSJSON_SIMDJSON_ADD(0, insert)
+#undef TFSJSON_SIMDJSON_ADD
+}
+
 namespace concepts {
-/** Class similar to std::optional */
+/** Classes similar to std::optional */
 template<typename T> concept optional_type = requires(std::remove_cvref_t<T> x, typename std::remove_cvref_t<T>::value_type v) {
     { x.value() } -> std::same_as<typename std::remove_cvref_t<T>::value_type&>;
     { x.value_or(v) } -> std::convertible_to<typename std::remove_cvref_t<T>::value_type>;
     { static_cast<bool>(x) } -> std::same_as<bool>;
     { x.reset() } noexcept -> std::same_as<void>;
     x.emplace(std::move(v));
+};
+/** Classes similar to std::unique_ptr */
+template<typename T> concept smart_pointer = requires(std::remove_cvref_t<T> x) {
+    { x.get() } -> std::same_as<typename std::remove_cvref_t<T>::element_type*>;
+    { *x } -> std::same_as<typename std::remove_cvref_t<T>::element_type&>;
+};
+/** Classes similar to std::string */
+template<typename T> concept constructible_from_string_view = std::is_constructible_v<T, std::string_view> && std::is_default_constructible_v<T>
+    && !std::is_same_v<T, std::string_view> && !optional_type<T>;
+#if SIMDJSON_SUPPORTS_CHAR8_T
+/** Classes similar to std::u8string */
+template<typename T> concept constructible_from_u8string_view = std::is_constructible_v<T, std::u8string_view> && std::is_default_constructible_v<T>
+    && !std::is_same_v<T, std::u8string_view> && !optional_type<T> && !constructible_from_string_view<T>;
+#endif
+/** Classes similar to std::map, the keys being strings */
+template<typename T> concept string_view_keyed_map = std::is_convertible_v<typename T::key_type, std::string_view> && !std::is_convertible_v<typename T::key_type, const char*>
+    && requires(T& x, typename T::key_type key, typename T::mapped_type v) { { x.emplace(key, v) } -> std::same_as<std::pair<typename T::iterator, bool>>; };
+/** Classes similar to std::vector or std::set */
+template<typename T> concept appendable_containers = !std::is_const_v<T> && !string_view_keyed_map<T> && requires(T& x, typename std::remove_cvref_t<T>::value_type v) {
+    internal::add(internal::priority<6>(), x, std::move(v));
+    requires !requires { x = std::move(v); }; /* Else it is a string or an optional type */
 };
 }
 
@@ -944,6 +997,32 @@ inline constexpr struct deserialize_tag {
     simdjson_inline constexpr auto operator()(V& v, T& out) const noexcept(nothrow_custom_deserializable<T, V>) { return tag_invoke(*this, v, out); }
 } deserialize{};
 #define TFSJSON_SIMDJSON_NOEXCEPT(T, V) noexcept(nothrow_gettable<T, V>)
+
+namespace internal {
+/* String literal as parameter of a template */
+template<size_t N> struct fixed_string {
+    char text[N];
+    consteval fixed_string(const char (&s)[N]) noexcept {
+        for (size_t i = 0; i < N; i++) {
+            text[i] = s[i];
+        }
+    }
+    constexpr std::string_view view() const noexcept { return std::string_view(text, N - 1); }
+};
+
+/* Function or variable of object::for_each() */
+template<typename Handler, typename V> struct is_nothrow_handler { enum { value = nothrow_deserializable<Handler, V> }; };
+template<typename Handler, typename V> requires std::is_invocable_v<Handler&, V> struct is_nothrow_handler<Handler, V> : std::is_nothrow_invocable<Handler&, V> {};
+template<typename Handler, typename... Args> simdjson_inline error_code call(Handler& handler, Args... args) noexcept(std::is_nothrow_invocable_v<Handler&, Args...>) {
+    if constexpr (std::is_convertible_v<std::invoke_result_t<Handler&, Args...>, error_code>) {
+        return handler(args...);
+    }
+    else {
+        handler(args...);
+        return SUCCESS;
+    }
+}
+}
 #else
 #define TFSJSON_SIMDJSON_NOEXCEPT(T, V) noexcept
 #endif
@@ -1270,6 +1349,10 @@ public:
     simdjson_inline simdjson_result<value> at_path(std::string_view json_path) noexcept;
     /** callback is called with each value found, "*" is for all the elements */
     template<typename Func> simdjson_inline error_code for_each_at_path_with_wildcard(std::string_view json_path, Func&& callback) noexcept;
+    /** All that is in the value is checked and provided to the visitor in the same order, the current place is not changed (a document is read again from its start)
+     *  Methods of the visitor return an error_code: on_object_start(), on_object_end(uint32_t), on_array_start(), on_array_end(uint32_t) (count of values), on_key(std::string_view),
+     *  on_string(std::string_view), on_int64(int64_t, const char*), on_uint64(uint64_t, const char*), on_double(double, const char*) (number and place in the content), on_bool(bool), on_null() */
+    template<typename Visitor> error_code visit(Visitor& visitor);
     /** Current place in the content, OUT_OF_BOUNDS at the end */
     simdjson_inline simdjson_result<const char*> current_location() const noexcept {
         internal::state* it;
@@ -1340,7 +1423,7 @@ template<typename Self, typename Base> using document_conversions = value_functi
 class value : public value_conversions<value, internal::place> {
 public:
     simdjson_inline value() noexcept {}
-    simdjson_inline value(const internal::place& v) noexcept : value_conversions<value, internal::place>(v.it, v.len_level) {}
+    template<typename Place, internal::only_place<Place> = 0> simdjson_inline value(const Place& v) noexcept : value_conversions<value, internal::place>(v.it, v.len_level) {}
 
     /** Value with the type T (or the one of out). It can be specialized for other types */
     template<typename T> simdjson_inline simdjson_result<T> get() TFSJSON_SIMDJSON_NOEXCEPT(T, value) {
@@ -1494,6 +1577,30 @@ public:
     }
 };
 
+#if SIMDJSON_SUPPORTS_CONCEPTS
+/** Names which are known by the compiler, see object::for_each() */
+template<internal::fixed_string... Keys> class key_selector {
+    static_assert(sizeof...(Keys) != 0, "At least one name is needed.");
+
+public:
+    static constexpr size_t size() noexcept { return sizeof...(Keys); }
+    static constexpr std::string_view key_at(size_t i) noexcept { return std::array<std::string_view, sizeof...(Keys)>{ Keys.view()... }[i]; }
+    /** Index of a name, size() if it is not in the list */
+    static simdjson_inline size_t find(std::string_view name) noexcept {
+        size_t i = 0;
+        static_cast<void>(((name.size() == Keys.view().size() && !std::memcmp(name.data(), Keys.text, Keys.view().size()) ? true : (i++, false)) || ...));
+        return i;
+    }
+};
+
+/** Result of object::for_each(): first error, and count of the names which were found before it */
+struct [[nodiscard]] for_each_result {
+    error_code error = SUCCESS;
+    size_t     matched_count = 0;
+    constexpr operator error_code() const noexcept { return error; }
+};
+#endif
+
 /** Place in an object, see get_current_position() */
 class object_position {
 public:
@@ -1535,6 +1642,20 @@ public:
         return value(v.it->current());
     }
     simdjson_inline simdjson_result<value> operator[](std::string_view key) noexcept { return find_field_unordered(key); }
+#if SIMDJSON_SUPPORTS_CONCEPTS
+    /** The object is read only once, from its start and up to the last requested name. If a name is there several times, only the first one is used
+     *  Selector: key_selector<"a", "b">. Func: called with the index of the name and the value, it may return an error */
+    template<typename Selector, typename Func> requires std::is_invocable_v<Func&, size_t, value>
+    for_each_result for_each(Func&& func) noexcept(std::is_nothrow_invocable_v<Func&, size_t, value>);
+    /** Same with for each name either a variable which receives the value, or a function called with the value */
+    template<typename Selector, typename... Handlers> requires(Selector::size() == sizeof...(Handlers) && (!std::is_invocable_v<Handlers&, size_t, value> && ...))
+    for_each_result for_each(Handlers&&... handlers) noexcept((internal::is_nothrow_handler<std::remove_reference_t<Handlers>, value>::value && ...));
+    /** Same with the list of names: for_each<"a", "b">(a, b) */
+    template<internal::fixed_string... Keys, typename... Handlers> requires(sizeof...(Keys) == sizeof...(Handlers))
+    for_each_result for_each(Handlers&&... handlers) noexcept((internal::is_nothrow_handler<std::remove_reference_t<Handlers>, value>::value && ...)) {
+        return this->template for_each<key_selector<Keys...>>(std::forward<Handlers>(handlers)...);
+    }
+#endif
 
     /** For going back to the current place later with revert_position() */
     simdjson_inline object_position get_current_position() const noexcept {
@@ -1567,7 +1688,7 @@ public:
 class array : public array_functions<array, internal::place> {
 public:
     simdjson_inline array() noexcept {}
-    simdjson_inline array(const internal::place& v) noexcept : array_functions<array, internal::place>(v.it, v.len_level) {}
+    template<typename Place, internal::only_place<Place> = 0> simdjson_inline array(const Place& v) noexcept : array_functions<array, internal::place>(v.it, v.len_level) {}
     TFSJSON_SIMDJSON_GET(array)
 };
 
@@ -1575,7 +1696,7 @@ public:
 class object : public object_functions<object, internal::place> {
 public:
     simdjson_inline object() noexcept {}
-    simdjson_inline object(const internal::place& v) noexcept : object_functions<object, internal::place>(v.it, v.len_level) {}
+    template<typename Place, internal::only_place<Place> = 0> simdjson_inline object(const Place& v) noexcept : object_functions<object, internal::place>(v.it, v.len_level) {}
     TFSJSON_SIMDJSON_GET(object)
 };
 #undef TFSJSON_SIMDJSON_GET
@@ -1803,6 +1924,43 @@ template<typename Self, typename Base> simdjson_inline simdjson_result<object_it
     return object_iterator(v);
 }
 template<typename Self, typename Base> simdjson_inline simdjson_result<object_iterator> object_functions<Self, Base>::end() noexcept { return object_iterator(); }
+#if SIMDJSON_SUPPORTS_CONCEPTS
+template<typename Self, typename Base> template<typename Selector, typename Func> requires std::is_invocable_v<Func&, size_t, value>
+for_each_result object_functions<Self, Base>::for_each(Func&& func) noexcept(std::is_nothrow_invocable_v<Func&, size_t, value>) {
+    for_each_result result;
+    bool is_found[Selector::size()] = {};
+    for (auto x : *this) {
+        field f;
+        if ((result.error = std::move(x).get(f))) {
+            break;
+        }
+        const size_t i = Selector::find(f.escaped_key());
+        if (i < Selector::size() && !is_found[i]) {
+            is_found[i] = true;
+            if ((result.error = internal::call(func, i, f.value())) || ++result.matched_count == Selector::size()) {
+                break;
+            }
+        }
+    }
+    return result;
+}
+template<typename Self, typename Base> template<typename Selector, typename... Handlers> requires(Selector::size() == sizeof...(Handlers) && (!std::is_invocable_v<Handlers&, size_t, value> && ...))
+for_each_result object_functions<Self, Base>::for_each(Handlers&&... handlers) noexcept((internal::is_nothrow_handler<std::remove_reference_t<Handlers>, value>::value && ...)) {
+    return this->template for_each<Selector>([&](size_t i, value v) noexcept((internal::is_nothrow_handler<std::remove_reference_t<Handlers>, value>::value && ...)) {
+        error_code result = SUCCESS;
+        const auto handle = [&](auto& handler) {
+            if constexpr (std::is_invocable_v<decltype(handler), value>) {
+                result = internal::call(handler, v);
+            }
+            else {
+                result = v.get(handler);
+            }
+        };
+        static_cast<void>(((i-- ? false : (handle(handlers), true)) || ...));
+        return result;
+    });
+}
+#endif
 
 /* Functions of a value which need the classes above */
 template<typename Self, typename Base> simdjson_inline simdjson_result<array> value_functions<Self, Base>::get_array() noexcept {
@@ -2082,11 +2240,15 @@ public:
     simdjson_warn_unused simdjson_result<document> iterate(const char* json, size_t len, size_t capacity) noexcept { return iterate(padded_string_view(json, len, capacity)); }
     simdjson_warn_unused simdjson_result<document> iterate(const uint8_t* json, size_t len, size_t capacity) noexcept { return iterate(padded_string_view(json, len, capacity)); }
     simdjson_warn_unused simdjson_result<document> iterate(std::string_view json, size_t capacity) noexcept { return iterate(padded_string_view(json, capacity)); }
-    simdjson_warn_unused simdjson_result<document> iterate(const std::string& json) noexcept { return iterate(padded_string_view(json)); }
-    simdjson_warn_unused simdjson_result<document> iterate(std::string& json) noexcept { return iterate(padded_string_view(json)); }
+    simdjson_warn_unused simdjson_result<document> iterate(const std::string& json) noexcept { return iterate(json.data(), json.size(), json.size()); }
+    simdjson_warn_unused simdjson_result<document> iterate(std::string& json) noexcept { return iterate(json.data(), json.size(), json.size()); }
     simdjson_warn_unused simdjson_result<document> iterate(const simdjson_result<padded_string>& json) noexcept;
     simdjson_warn_unused simdjson_result<document> iterate(const simdjson_result<padded_string_view>& json) noexcept;
     simdjson_warn_unused simdjson_result<document> iterate(padded_string&& json) noexcept = delete;
+
+    /** All the content in a single call, see value::visit() */
+    template<typename Visitor> error_code visit(padded_string_view json, Visitor& visitor);
+    static constexpr size_t MAX_ONE_PASS_VISIT = 32; /* Same as simdjson, not used */
 
     /** Several documents in the same content. batch_size is the maximum size of a document */
     simdjson_result<document_stream> iterate_many(const char* buf, size_t len, size_t batch_size, stream_format format) noexcept;
@@ -2159,6 +2321,70 @@ inline simdjson_result<document> parser::iterate(const simdjson_result<padded_st
 }
 
 /** -------------------------------------------------------------------------
+        All the values
+------------------------------------------------------------------------- **/
+
+namespace internal {
+/* Everything in a value is read and checked. Then the current place of the document is the same as before, or the start for the root value */
+class walk {
+public:
+    enum event { object_start, object_end, array_start, array_end, key, string, int64, uint64, floating_point, boolean, null, finished };
+
+    explicit walk(place v) noexcept;
+    ~walk();
+    walk(const walk&) = delete;
+    walk& operator=(const walk&) = delete;
+    error_code next(event& result) noexcept;
+
+    const char*      raw;   /* Value in the content */
+    std::string_view text;  /* Name or string, in the content if there is no escape sequence */
+    ondemand::number value;
+    uint32_t         count; /* Values in the array or object which ends */
+
+private:
+    error_code read(const tfsjson_string& s) noexcept;
+    state&         it;
+    unsigned       first;   /* Level of the value */
+    bool           is_before;
+    tfsjson_parser p;       /* Current place of the document */
+    tfsjson_string n;
+    uint32_t       levels[1024];    /* Count of values * 2, + 1 for an object */
+};
+}
+
+namespace ondemand {
+template<typename Self, typename Base> template<typename Visitor> error_code value_functions<Self, Base>::visit(Visitor& visitor) {
+    typedef internal::walk walk;
+    internal::place v;
+    SIMDJSON_TRY(open(v));
+    SIMDJSON_TRY(v.it->error);
+    for (walk x(v);;) {
+        walk::event e;
+        SIMDJSON_TRY(x.next(e));
+        switch (e) {
+            case walk::object_start:   SIMDJSON_TRY(visitor.on_object_start()); break;
+            case walk::object_end:     SIMDJSON_TRY(visitor.on_object_end(x.count)); break;
+            case walk::array_start:    SIMDJSON_TRY(visitor.on_array_start()); break;
+            case walk::array_end:      SIMDJSON_TRY(visitor.on_array_end(x.count)); break;
+            case walk::key:            SIMDJSON_TRY(visitor.on_key(x.text)); break;
+            case walk::string:         SIMDJSON_TRY(visitor.on_string(x.text)); break;
+            case walk::int64:          SIMDJSON_TRY(visitor.on_int64(x.value.get_int64(), x.raw)); break;
+            case walk::uint64:         SIMDJSON_TRY(visitor.on_uint64(x.value.get_uint64(), x.raw)); break;
+            case walk::floating_point: SIMDJSON_TRY(visitor.on_double(x.value.get_double(), x.raw)); break;
+            case walk::boolean:        SIMDJSON_TRY(visitor.on_bool(*x.raw == 't')); break;
+            case walk::null:           SIMDJSON_TRY(visitor.on_null()); break;
+            case walk::finished:       return SUCCESS;
+        }
+    }
+}
+template<typename Visitor> error_code parser::visit(padded_string_view json, Visitor& visitor) {
+    document doc;
+    SIMDJSON_TRY(iterate(json).get(doc));
+    return doc.visit(visitor);
+}
+}
+
+/** -------------------------------------------------------------------------
         JSON text of a value
 ------------------------------------------------------------------------- **/
 
@@ -2191,6 +2417,293 @@ inline std::ostream& operator<<(std::ostream& out, simdjson_result<document>&& x
 inline std::ostream& operator<<(std::ostream& out, simdjson_result<document_reference>&& x) { return internal::write(out, x.raw_json()); }
 #endif
 }
+
+#if SIMDJSON_SUPPORTS_CONCEPTS
+/** -------------------------------------------------------------------------
+        C++20: types of the standard library, and similar types
+------------------------------------------------------------------------- **/
+
+namespace internal {
+template<typename T> concept is_readable = (std::is_arithmetic_v<T> && !std::is_same_v<T, bool>) || std::floating_point<T> || concepts::constructible_from_string_view<T>
+#if SIMDJSON_SUPPORTS_CHAR8_T
+    || concepts::constructible_from_u8string_view<T>
+#endif
+    || concepts::appendable_containers<T> || concepts::string_view_keyed_map<T> || concepts::smart_pointer<T> || concepts::optional_type<T>;
+
+/* Big elements and strings are read directly in the container, others are faster with a copy */
+template<typename T> concept is_read_in_place = requires(T& x) { { x.emplace_back() } -> std::same_as<typename T::value_type&>; x.pop_back(); }
+    && !std::is_trivially_copyable_v<typename T::value_type> && (sizeof(typename T::value_type) > 32 || concepts::constructible_from_string_view<typename T::value_type>);
+
+/* Call of a function if it is not cancelled: nothing stays after an error or an exception */
+template<typename Func> struct rollback {
+    Func func;
+    bool is_active = true;
+    ~rollback() { if (is_active) { func(); } }
+};
+template<typename Func> rollback(Func) -> rollback<Func>;
+
+/* Others need memory or call functions of the user */
+template<typename T, typename V> struct is_nothrow_readable : std::is_arithmetic<T> {};
+template<concepts::optional_type T, typename V> struct is_nothrow_readable<T, V> { enum { value = nothrow_deserializable<typename T::value_type, V> }; };
+
+template<typename Number, typename T> error_code convert(simdjson_result<Number>&& x, T& out) noexcept {
+    Number n;
+    SIMDJSON_TRY(std::move(x).get(n));
+    if constexpr (std::is_integral_v<T>) {
+        if (n > std::numeric_limits<T>::max() || n < std::numeric_limits<T>::min()) {
+            return NUMBER_OUT_OF_RANGE;
+        }
+    }
+    out = static_cast<T>(n);
+    return SUCCESS;
+}
+}
+
+/** Value with one of these types:
+ *  - number or character (string with only 1 character),
+ *  - string, and all classes which can be created from a string view,
+ *  - container of values: the elements of the array are added to the ones which are already in the container,
+ *  - map of values with strings as keys: the previous content of the map is removed,
+ *  - optional or smart pointer: empty if the value is null.
+ *  After an error, what was read before is kept in the containers. Other types need their own tag_invoke() */
+template<internal::is_readable T, typename V> error_code tag_invoke(deserialize_tag, V& v, T& out) noexcept(internal::is_nothrow_readable<T, V>::value) {
+    if constexpr (std::is_same_v<T, char>) {
+        std::string_view x;
+        SIMDJSON_TRY(v.get_string().get(x));
+        if (x.size() != 1) {
+            return INCORRECT_TYPE;
+        }
+        out = x[0];
+        return SUCCESS;
+    }
+    else if constexpr (std::unsigned_integral<T>) {
+        return internal::convert(v.get_uint64(), out);
+    }
+    else if constexpr (std::signed_integral<T>) {
+        return internal::convert(v.get_int64(), out);
+    }
+    else if constexpr (std::is_same_v<T, float>) {
+        return v.get_float().get(out);
+    }
+    else if constexpr (std::floating_point<T>) {
+        return internal::convert(v.get_double(), out);
+    }
+    else if constexpr (concepts::constructible_from_string_view<T>) {
+        std::string_view x;
+        SIMDJSON_TRY(v.get_string().get(x));
+        internal::assign(out, x, 0);
+        return SUCCESS;
+    }
+#if SIMDJSON_SUPPORTS_CHAR8_T
+    else if constexpr (concepts::constructible_from_u8string_view<T>) {
+        std::u8string_view x;
+        SIMDJSON_TRY(v.get_u8string().get(x));
+        internal::assign(out, x, 0);
+        return SUCCESS;
+    }
+#endif
+    else if constexpr (concepts::appendable_containers<T>) {
+        typedef typename T::value_type element;
+        static_assert(deserializable<element>, "The type of the elements of the container is not supported.");
+        static_assert(std::is_default_constructible_v<element>, "The type of the elements of the container must be default constructible.");
+        ondemand::array elements;
+        if constexpr (std::is_same_v<V, ondemand::array>) {
+            elements = v;
+        }
+        else {
+            SIMDJSON_TRY(v.get_array().get(elements));
+        }
+        for (auto x : elements) {
+            if constexpr (requires(element e) { out.try_emplace_back(std::move(e)); out.size() >= out.max_size(); }) { /* Its capacity is fixed */
+                if (out.size() >= out.max_size()) {
+                    return CAPACITY;
+                }
+            }
+            if constexpr (internal::is_read_in_place<T>) {
+                element& e = out.emplace_back();
+                internal::rollback cancel{[&] { out.pop_back(); }};
+                SIMDJSON_TRY(x.template get<element>(e));
+                cancel.is_active = false;
+            }
+            else {
+                element e;
+                SIMDJSON_TRY(x.template get<element>(e));
+                internal::add(internal::priority<6>(), out, std::move(e));
+            }
+        }
+        return SUCCESS;
+    }
+    else if constexpr (concepts::string_view_keyed_map<T>) {
+        typedef typename T::mapped_type element;
+        static_assert(deserializable<element>, "The type of the values of the map is not supported.");
+        static_assert(std::is_default_constructible_v<element>, "The type of the values of the map must be default constructible.");
+        ondemand::object fields;
+        if constexpr (std::is_same_v<V, ondemand::object>) {
+            fields = v;
+        }
+        else {
+            SIMDJSON_TRY(v.get_object().get(fields));
+        }
+        out.clear();
+        for (auto x : fields) {
+            std::string_view key;
+            element e;
+            SIMDJSON_TRY(x.unescaped_key().get(key));
+            SIMDJSON_TRY(x.value().template get<element>(e));
+            out.emplace(typename T::key_type(key), std::move(e));
+        }
+        return SUCCESS;
+    }
+    else {
+        bool is_null;
+        SIMDJSON_TRY(v.is_null().get(is_null));
+        if (is_null) {
+            out.reset();
+            return SUCCESS;
+        }
+        /* After an error, the previous content is not modified */
+        if constexpr (concepts::smart_pointer<T>) {
+            typedef typename T::element_type element;
+            static_assert(deserializable<element, V>, "The type in the smart pointer is not supported.");
+            static_assert(std::is_default_constructible_v<element>, "The type in the smart pointer must be default constructible.");
+            std::unique_ptr<element> e(new (std::nothrow) element());
+            if (!e) {
+                return MEMALLOC;
+            }
+            SIMDJSON_TRY(v.template get<element>(*e));
+            out = std::move(e);
+        }
+        else {
+            typedef typename T::value_type element;
+            static_assert(deserializable<element, V>, "The type in the optional type is not supported.");
+            static_assert(std::is_default_constructible_v<element>, "The type in the optional type must be default constructible.");
+            if (out) {
+                element e;
+                SIMDJSON_TRY(v.template get<element>(e));
+                out.emplace(std::move(e));
+            }
+            else {
+                out.emplace();
+                internal::rollback cancel{[&] { out.reset(); }};
+                SIMDJSON_TRY(v.template get<element>(*out));
+                cancel.is_active = false;
+            }
+        }
+        return SUCCESS;
+    }
+}
+#endif
+
+#if SIMDJSON_SUPPORTS_CONCEPTS
+/** -------------------------------------------------------------------------
+        C++20: document in a single expression
+------------------------------------------------------------------------- **/
+
+namespace internal {
+/* These types are a place in the document, so they can not be used if the document is temporary */
+template<typename T> concept is_place = std::is_same_v<T, ondemand::array> || std::is_same_v<T, ondemand::object> || std::is_same_v<T, ondemand::value> || std::is_same_v<T, ondemand::document_reference>;
+
+/* Result of from(): document which is converted to the type requested by the caller */
+class from_result {
+public:
+    from_result(ondemand::parser& owner_, padded_string_view json) noexcept : owner(&owner_) { status = owner->iterate(json).get(doc); }
+    from_result(const from_result&) = delete;
+    from_result& operator=(const from_result&) = delete;
+
+    ondemand::parser& parser() noexcept { return *owner; }
+    template<typename T> simdjson_warn_unused simdjson_result<T> result() & TFSJSON_SIMDJSON_NOEXCEPT(T, ondemand::document) {
+        if (status) {
+            return status;
+        }
+        return doc.get<T>();
+    }
+    template<typename T> simdjson_warn_unused error_code get(T& out) & TFSJSON_SIMDJSON_NOEXCEPT(T, ondemand::document) { return status ? status : doc.get<T>(out); }
+    template<typename T> simdjson_warn_unused std::optional<T> optional() & TFSJSON_SIMDJSON_NOEXCEPT(T, ondemand::document) {
+        std::optional<T> out(std::in_place);
+        if (get<T>(*out)) {
+            out.reset();
+        }
+        return out;
+    }
+    template<typename T> requires(!is_place<T>) simdjson_warn_unused simdjson_result<T> result() && TFSJSON_SIMDJSON_NOEXCEPT(T, ondemand::document) { return result<T>(); }
+    template<typename T> requires(!is_place<T>) simdjson_warn_unused error_code get(T& out) && TFSJSON_SIMDJSON_NOEXCEPT(T, ondemand::document) { return get<T>(out); }
+    template<typename T> requires(!is_place<T>) simdjson_warn_unused std::optional<T> optional() && TFSJSON_SIMDJSON_NOEXCEPT(T, ondemand::document) { return optional<T>(); }
+    simdjson_warn_unused simdjson_result<ondemand::array> array() & noexcept { return result<ondemand::array>(); }
+    simdjson_warn_unused simdjson_result<ondemand::object> object() & noexcept { return result<ondemand::object>(); }
+    simdjson_warn_unused simdjson_result<ondemand::number> number() noexcept { return result<ondemand::number>(); }
+#if SIMDJSON_EXCEPTIONS
+    template<typename T> operator T() & noexcept(false) { return result<T>().take_value(); }
+    template<typename T> requires(!is_place<T>) operator T() && noexcept(false) { return result<T>().take_value(); }
+#endif
+
+private:
+    ondemand::parser*  owner;
+    ondemand::document doc;
+    error_code         status;
+};
+
+struct from_function {
+    from_result operator()(padded_string_view json) const noexcept { return from_result(ondemand::parser::get_parser(), json); }
+    from_result operator()(ondemand::parser& parser, padded_string_view json) const noexcept { return from_result(parser, json); }
+};
+}
+
+/** Value of a document in a single expression: "Car car = simdjson::from(json);", or "simdjson::from(json).get(car)" without exceptions.
+ *  A parser can be provided before the content, else it is the one of the thread, see parser::get_parser() */
+inline constexpr internal::from_function from{};
+#endif
+
+#if SIMDJSON_SUPPORTS_RANGES
+/** -------------------------------------------------------------------------
+        C++20: ranges
+------------------------------------------------------------------------- **/
+
+namespace ondemand {
+
+/** array_iterator or object_iterator with the functions needed by std::input_iterator */
+template<typename Iterator> class range_iterator {
+public:
+    typedef std::input_iterator_tag iterator_concept;
+    typedef typename Iterator::value_type value_type;
+    typedef typename Iterator::difference_type difference_type;
+
+    simdjson_inline range_iterator() noexcept {}
+    explicit simdjson_inline range_iterator(const Iterator& it_) noexcept : it(it_) {}
+    simdjson_inline value_type operator*() const noexcept { Iterator x = it; return *x; }
+    simdjson_inline range_iterator& operator++() noexcept { ++it; return *this; }
+    simdjson_inline void operator++(int) noexcept { ++it; }
+    simdjson_inline bool operator==(const range_iterator& other) const noexcept { return it == other.it; }
+
+private:
+    Iterator it;
+};
+typedef range_iterator<array_iterator> array_range_iterator;
+typedef range_iterator<object_iterator> object_range_iterator;
+
+/** Elements of an array or fields of an object as a std::ranges::view. It is empty if there is an error at the start, see error() */
+template<typename Iterator> class range : public std::ranges::view_base {
+public:
+    simdjson_inline range() noexcept : status(SUCCESS) {}
+    explicit simdjson_inline range(simdjson_result<Iterator>&& x) noexcept { status = std::move(x).get(first); }
+    simdjson_inline range_iterator<Iterator> begin() noexcept { return range_iterator<Iterator>(first); }
+    simdjson_inline range_iterator<Iterator> end() noexcept { return range_iterator<Iterator>(); }
+    simdjson_inline error_code error() const noexcept { return status; }
+
+private:
+    Iterator   first;
+    error_code status;
+};
+typedef range<array_iterator> array_range;
+typedef range<object_iterator> object_range;
+
+simdjson_inline array_range get_range(array& x) noexcept { return array_range(x.begin()); }
+simdjson_inline object_range get_key_value_range(object& x) noexcept { return object_range(x.begin()); }
+#if SIMDJSON_EXCEPTIONS
+simdjson_inline array_range get_range(simdjson_result<array> x) { return get_range(x.value()); }
+simdjson_inline object_range get_key_value_range(simdjson_result<object> x) { return get_key_value_range(x.value()); }
+#endif
+}
+#endif
 
 /** -------------------------------------------------------------------------
         Implementation: there is only one
@@ -2229,9 +2742,16 @@ inline internal::available_implementation_list get_available_implementations() n
 namespace builtin { using namespace TFSJSON_SIMDJSON_NAMESPACE; }
 }
 
+/* Not in a namespace, as with simdjson */
+#ifndef TFSJSON_SIMDJSON_DEFAULT_NAMESPACE
+namespace TFSJSON_SIMDJSON_NAMESPACE {
+#endif
 inline TFSJSON_SIMDJSON_NAMESPACE::padded_string operator""_padded(const char* s, size_t len) { return TFSJSON_SIMDJSON_NAMESPACE::padded_string(s, len); }
 #if SIMDJSON_SUPPORTS_CHAR8_T
 inline TFSJSON_SIMDJSON_NAMESPACE::padded_string operator""_padded(const char8_t* s, size_t len) { return TFSJSON_SIMDJSON_NAMESPACE::padded_string(s, len); }
+#endif
+#ifndef TFSJSON_SIMDJSON_DEFAULT_NAMESPACE
+}
 #endif
 
 #endif /* TFSJSON_SIMDJSON_H */

@@ -1189,60 +1189,96 @@ simdjson_result<std::string_view> state::raw_json(place v) noexcept {
 }
 
 /* All the content, from its start to its end */
-error_code state::validate() noexcept {
-    SIMDJSON_TRY(error);
-    rewind();
-    const error_code result = validate_values();
-    rewind();
-    return result;
+walk::walk(place v) noexcept : raw(v.start()), count(0), it(*v.it), first(v.level()), is_before(true), p(v.it->p), n(v.it->n) { it.move(v.len(), v.level(), is_pending); }
+walk::~walk() {
+    it.error = SUCCESS;
+    it.p = p;
+    it.n = n;
+    if (first == state::root_level) {
+        it.rewind();
+    }
 }
-error_code state::validate_values() noexcept {
-    for (;;) {
-        tfsjson_string s;
-        place v = current();
-        const char c = *v.start();
-        const json_type type = type_of(v);
-        if (type == json_type::array || type == json_type::object) {
-            SIMDJSON_TRY(enter(v, c));
-        }
-        else {
-            const error_code e = scalar(v, type, s);
-            switch (type) {
-                case json_type::string:
-                    SIMDJSON_TRY(e ? e : text(s, 0).error());
-                    break;
-                case json_type::number:
-                    SIMDJSON_TRY(e || to_double(v, s).error() ? NUMBER_ERROR : SUCCESS);
-                    break;
-                case json_type::boolean:
-                    SIMDJSON_TRY(e || !is_ended(s) ? c == 't' ? T_ATOM_ERROR : F_ATOM_ERROR : SUCCESS);
-                    break;
-                case json_type::null:
-                    SIMDJSON_TRY(e || !is_ended(s) ? N_ATOM_ERROR : SUCCESS);
-                    break;
-                default:
-                    return TAPE_ERROR;
-            }
-        }
 
-        /* Next value, maybe in an upper level */
-        for (;;) {
-            if (p.depth == root_level) {
-                return p.len ? TRAILING_CONTENT : SUCCESS;
-            }
-            const char bracket = (char)(*(end - starts[p.depth >> 1]) + 2); /* "[" + 2 is "]", "{" + 2 is "}" */
-            const int result = tfsjson_next(&p, &n);
-            if (!result && !n.buf == (bracket == ']')) {
-                break;
-            }
-            if (result != TFSJSON_END || !n.buf || *n.buf != bracket || n.flags) {
-                return result == TFSJSON_MORE ? INCOMPLETE_ARRAY_OR_OBJECT : TAPE_ERROR;
-            }
+error_code walk::read(const tfsjson_string& s) noexcept {
+    SIMDJSON_TRY(it.text(s, 0).get(text));
+    if (!(s.flags & TFSJSON_ENCODED)) {
+        text = std::string_view(s.buf, s.len);
+    }
+    return SUCCESS;
+}
+
+error_code walk::next(event& result) noexcept {
+    tfsjson_string s;
+    if (!is_before) {
+        if (it.p.depth == first) {
+            result = finished;
+            return first == state::root_level && it.p.len ? TRAILING_CONTENT : SUCCESS;
         }
-        if (n.buf) {
-            SIMDJSON_TRY(text(n, 0).error());
+        uint32_t& level = levels[it.p.depth >> 1];
+        const bool is_object = level & 1;
+        const int status = tfsjson_next(&it.p, &it.n);
+        count = level >> 1;
+        if (status == TFSJSON_END && it.n.buf && *it.n.buf == (is_object ? '}' : ']') && !it.n.flags) { /* Flags: after a comma */
+            result = is_object ? object_end : array_end;
+            return SUCCESS;
+        }
+        if (status || !it.n.buf == is_object) {
+            return status == TFSJSON_MORE ? INCOMPLETE_ARRAY_OR_OBJECT : TAPE_ERROR;
+        }
+        if (it.p.depth >> 1 >= it.max_depth) { /* An empty array or object is not counted */
+            return DEPTH_ERROR;
+        }
+        level += 2;
+        is_before = true;
+        if (is_object) {
+            result = key;
+            return read(it.n);
         }
     }
+
+    is_before = false;
+    const place v = it.current();
+    const json_type type = it.type_of(v);
+    raw = v.start();
+    switch (type) {
+        case json_type::array:
+        case json_type::object:
+            if (tfsjson_enter(&it.p)) {
+                return DEPTH_ERROR;
+            }
+            levels[it.p.depth >> 1] = type == json_type::object;
+            result = type == json_type::object ? object_start : array_start;
+            return SUCCESS;
+        case json_type::string:
+            SIMDJSON_TRY(it.scalar(v, type, s));
+            result = string;
+            return read(s);
+        case json_type::number:
+            SIMDJSON_TRY(it.get_number(v, s, value));
+            result = value.is_int64() ? int64 : value.is_uint64() ? uint64 : floating_point;
+            return SUCCESS;
+        case json_type::boolean:
+            result = boolean;
+            return it.scalar(v, type, s) || !it.is_ended(s) ? *raw == 't' ? T_ATOM_ERROR : F_ATOM_ERROR : SUCCESS;
+        case json_type::null:
+            result = null;
+            return it.scalar(v, type, s) || !it.is_ended(s) ? N_ATOM_ERROR : SUCCESS;
+        default:
+            return TAPE_ERROR;
+    }
+}
+
+error_code state::validate() noexcept {
+    walk x(root_place());
+    walk::event e;
+    do {
+        const error_code result = x.next(e);
+        if (result && result != BIGINT_ERROR) {
+            return result;
+        }
+    }
+    while (e != walk::finished);
+    return SUCCESS;
 }
 
 /** -------------------------------------------------------------------------
@@ -1732,6 +1768,7 @@ error_code parser::start(const char* buf, size_t len, size_t capacity) noexcept 
         return CAPACITY;
     }
     SIMDJSON_TRY(allocate(len, depth));
+    it->max_depth = depth;
     return it->start(buf, len, capacity);
 }
 

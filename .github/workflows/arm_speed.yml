@@ -11,7 +11,7 @@ jobs:
     strategy:
       matrix:
         os: [ubuntu-26.04, ubuntu-26.04-arm]
-        Copy: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
+        Copy: [1, 2, 3, 4, 5, 6, 7, 8]
       fail-fast: false
     steps:
       - uses: actions/checkout@v6
@@ -20,19 +20,30 @@ jobs:
           echo "REF $(lscpu | grep -E 'Model name' | head -1)"
           cd Source/Bench
           export PADMAX=255
-          if [ "$(uname -m)" = x86_64 ]; then
-            export CF="-march=x86-64 -mtune=generic"
-            for L in 0 1; do
-              export L
-              echo "REF JSON, L=$L"
-              bash Variants/blv.sh json "J0 PC PD PE PF" 36 1
-            done
-          else
-            for L in 0 1; do
-              export L
-              echo "REF XML, L=$L"
-              bash Variants/blv.sh xml "T0 A1 A3 A5" 12 2
-              echo "REF JSON, L=$L"
-              bash Variants/blv.sh json "J0 PC PE PF" 12 2
-            done
-          fi
+          K="24 1"
+          [ "$(uname -m)" = x86_64 ] && export CF="-march=x86-64 -mtune=generic" || K="12 2"
+          for L in 0 1; do
+            export L
+            echo "REF JSON, L=$L"
+            bash Variants/blv.sh json "J0 PC PI PM" $K
+          done
+
+  Windows:
+    runs-on: windows-2025-vs2026
+    strategy:
+      matrix:
+        Copy: [1, 2, 3]
+      fail-fast: false
+    steps:
+      - uses: actions/checkout@v6
+      - name: Build
+        shell: cmd
+        working-directory: Source/Bench
+        run: Variants\win.bat
+      - name: Measure
+        shell: bash
+        working-directory: Source/Bench
+        run: |
+          echo "REF Model name: $(powershell -Command '(Get-CimInstance Win32_Processor).Name' | head -1)"
+          echo "REF Windows, C"
+          bash Variants/win.sh 6

@@ -994,6 +994,24 @@ static int tfsxml_skip(tfsxml_parser* priv, tfsxml_uint64 count) {
                     }
                     continue;
                 }
+                if (!is_end && p < end) { /* Long tag (the blocks handle the others): the code for reading the attributes is faster than the generic one */
+                    tfsxml_parser tag;
+                    tfsxml_string n, v;
+                    int result;
+                    tag.buf = p;
+                    tag.len = (size_t)(end - p);
+                    tag.flags = TFSXML_HEADER | TFSXML_OPEN;
+                    tag.depth = 0;
+                    tag.checked = 0;
+                    do {
+                        result = tfsxml_attr(&tag, &n, &v);
+                    } while (!result);
+                    if (result < 0) {
+                        p = tag.buf;
+                        level += tag.flags ? 1 : 0;
+                        continue;
+                    }
+                }
                 p = q;
             }
             state = tfsxml_markup_start(&p, end);

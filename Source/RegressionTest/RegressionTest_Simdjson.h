@@ -34,6 +34,7 @@ SOFTWARE.
 #define REGRESSIONTEST_SIMDJSON_H
 
 #ifdef TFSJSON_SIMDJSON_REFERENCE
+    #define SIMDJSON_DEVELOPMENT_CHECKS 0 /* Else values can not be read again with simdjson when the program is built without optimization */
     #include "simdjson.h"
     #ifndef TFSJSON_SIMDJSON_NAMESPACE
         #define TFSJSON_SIMDJSON_NAMESPACE tfsjson_simdjson

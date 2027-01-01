@@ -67,6 +67,7 @@ SOFTWARE.
 #if TFSJSON_SIMDJSON_CPLUSPLUS >= 202002L
     #include <array>
     #include <concepts>
+    #include <new>
     #include <optional>
     #include <ranges>
     #include <version>
@@ -82,6 +83,11 @@ SOFTWARE.
 
 /* This is not the original simdjson */
 #define TFSJSON_SIMDJSON 1
+
+/* Options of simdjson for accepting other contents than JSON */
+#if (defined(SIMDJSON_ENABLE_NAN_INF) && SIMDJSON_ENABLE_NAN_INF) || (defined(SIMDJSON_ALLOW_TRAILING_COMMAS) && SIMDJSON_ALLOW_TRAILING_COMMAS)
+    #error "SIMDJSON_ENABLE_NAN_INF and SIMDJSON_ALLOW_TRAILING_COMMAS are not supported"
+#endif
 
 /** -------------------------------------------------------------------------
         Same macros as simdjson (they are the ones of simdjson if it is already included)
@@ -659,6 +665,13 @@ std::ostream& operator<<(std::ostream& out, number_type type);
 }
 using ondemand::number_type;
 
+/** Functions called by a parser for its memory. nullptr: not enough memory */
+struct buffer_allocator {
+    void* (*allocate)(void* context, size_t size) noexcept;
+    void  (*deallocate)(void* context, void* pointer, size_t size) noexcept;
+    void* context;
+};
+
 /** -------------------------------------------------------------------------
         Internal: current place in the content
 ------------------------------------------------------------------------- **/
@@ -729,10 +742,13 @@ struct state {
     size_t         memory_size;
     size_t         decoded_end;     /* End of the last string of the second copy, at least 3 */
     size_t         max_depth;       /* Only for validate() and visit() */
+    const buffer_allocator* allocator;          /* For the next memory, nullptr for the C library */
+    const buffer_allocator* memory_allocator;   /* Used for the current memory */
     unsigned       starts[1025];    /* Position of the array or object which was the last one entered at each level, 1 if not known, 0 if none */
 
-    state() noexcept : p(), n(), end(nullptr), last_32(0), last_end(0), begin(nullptr), limit(nullptr), error(UNINITIALIZED), read_again(0), memory(nullptr), memory_size(0), starts() {}
-    ~state() { std::free(memory); }
+    state() noexcept : p(), n(), end(nullptr), last_32(0), last_end(0), begin(nullptr), limit(nullptr), error(UNINITIALIZED), read_again(0), memory(nullptr), memory_size(0), allocator(nullptr), memory_allocator(nullptr), starts() {}
+    ~state() { release(); }
+    void release() noexcept;
     state(const state&) = delete;
     state& operator=(const state&) = delete;
 
@@ -2303,7 +2319,7 @@ private:
 /** Parser: its memory is used for the next documents, it can be used by one thread at the same time and for one document at the same time */
 class parser {
 public:
-    explicit parser(size_t max_capacity = SIMDJSON_MAXSIZE_BYTES) noexcept : threaded(false), size(0), max_size(max_capacity), depth(DEFAULT_MAX_DEPTH) {}
+    explicit parser(size_t max_capacity = SIMDJSON_MAXSIZE_BYTES) noexcept : threaded(false), size(0), max_size(max_capacity), depth(DEFAULT_MAX_DEPTH), memory_allocator(nullptr) {}
     parser(parser&&) noexcept = default;
     parser& operator=(parser&&) noexcept = default;
     parser(const parser&) = delete;
@@ -2356,10 +2372,13 @@ public:
     /** Size of the biggest content read, and its limit */
     size_t capacity() const noexcept { return size; }
     size_t max_capacity() const noexcept { return max_size; }
-    void set_max_capacity(size_t max_capacity) noexcept { max_size = max_capacity; }
+    void set_max_capacity(size_t max_capacity) noexcept { max_size = max_capacity > 32 ? max_capacity : 32; }
     size_t max_depth() const noexcept { return depth; }
     /** Not needed: the memory is allocated when it is needed */
     simdjson_warn_unused error_code allocate(size_t capacity, size_t max_depth = DEFAULT_MAX_DEPTH) noexcept;
+    /** For the next memory, which is the one having the strings. It must be valid up to the end of the parser, nullptr for the C library */
+    void set_allocator(const buffer_allocator* allocator) noexcept { memory_allocator = allocator; }
+    const buffer_allocator* get_allocator() const noexcept { return memory_allocator; }
     /** No effect, no thread is created */
     bool threaded;
 
@@ -2378,6 +2397,7 @@ private:
     size_t                           size;
     size_t                           max_size;
     size_t                           depth;
+    const buffer_allocator*          memory_allocator;
 };
 
 inline simdjson_result<document> parser::iterate(const simdjson_result<padded_string>& json) noexcept {

@@ -557,16 +557,28 @@ text_view state::text_slow(const char* buf, unsigned len, int mode) noexcept {
     return text_first(buf, len, mode);
 }
 
+void state::release() noexcept {
+    if (memory_allocator && memory) {
+        memory_allocator->deallocate(memory_allocator->context, memory, memory_size);
+    }
+    else {
+        std::free(memory);
+    }
+    memory = nullptr;
+    memory_size = 0;
+}
+
 /* First string of a content, or not by blocks */
 text_view state::text_first(const char* buf, unsigned len, int mode) noexcept {
     const size_t offset = (size_t)(buf - begin), size = (size_t)root + margin;
     if (memory_size < 2 * size) {
-        std::free(memory);
-        memory = (char*)std::malloc(2 * size);
-        memory_size = memory ? 2 * size : 0;
+        release();
+        memory_allocator = allocator;
+        memory = (char*)(allocator ? allocator->allocate(allocator->context, 2 * size) : std::malloc(2 * size));
         if (!memory) {
             return bad_text(MEMALLOC);
         }
+        memory_size = 2 * size;
     }
     copy = (uintptr_t)memory - (uintptr_t)begin;
     last_32 = capacity >= 32 ? (uintptr_t)begin + capacity - 32 : 0;
@@ -711,10 +723,11 @@ static int compare(const tfsjson_string& s, double x) {
 
 /* Nearest float. x is the nearest double, so this is the same except if x is exactly the middle of 2 float numbers */
 static simdjson_result<float> nearest_float(const tfsjson_string& s, double x) {
+    const double limit = 340282356779733661637539395458142568448.0; /* Middle of the biggest float and of what would be the next one */
     float result = (float)x;
-    if (result != x && !std::isinf(result)) {
+    if (result != x && (!std::isinf(result) || std::fabs(x) == limit)) {
         const float other = std::nextafter(result, x > result ? HUGE_VALF : -HUGE_VALF);
-        if (x - result == other - x) {
+        if (std::isinf(result) || x - result == other - x) {
             const int found = compare(s, std::fabs(x));
             if (found && (std::fabs(other) > std::fabs(result)) == (found > 0)) {
                 result = other;
@@ -1793,6 +1806,7 @@ error_code parser::start(const char* buf, size_t len, size_t capacity) noexcept 
     }
     SIMDJSON_TRY(allocate(len, depth));
     it->max_depth = depth;
+    it->allocator = memory_allocator;
     return it->start(buf, len, capacity);
 }
 
@@ -1911,7 +1925,7 @@ void document_stream::next() noexcept {
     }
 
     /* End of the document */
-    const char* const last = p + (std::min)(size, batch_size);
+    const char* const last = p + (std::min)((std::min)(size, batch_size), SIMDJSON_MAXSIZE_BYTES);
     tfsjson_parser t = parser_at(p, (unsigned)(last - p));
     tfsjson_string s;
     if (is_container(*p)) {

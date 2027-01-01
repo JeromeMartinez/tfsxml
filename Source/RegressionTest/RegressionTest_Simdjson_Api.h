@@ -29,6 +29,7 @@ SOFTWARE.
  * expected results are the ones of simdjson
  */
 
+#include <cstdlib>
 #include <map>
 #include <sstream>
 
@@ -51,6 +52,7 @@ public:
         arrays();
         numbers();
         strings();
+        allocators();
         documents();
         errors();
         pointers();
@@ -279,6 +281,14 @@ private:
         CHECK(is(element("[128]").value.get_int8(), simdjson::NUMBER_OUT_OF_RANGE));
         CHECK(is(element("[-123456789012345678]").value.get_int64(), -123456789012345678LL));
         CHECK(is(element("[\"-12\"]").value.get_int64_in_string(), -12));
+
+        /* Nearest float, and not the nearest double which is then rounded: middle of 2 float numbers, and of the biggest one and what would be the next one */
+        CHECK(is(element("[1.000000059604644775390625]").value.get_float(), 1.0F));
+        CHECK(is(element("[1.00000005960464477539062500000000000000000001]").value.get_float(), 1.00000011920928955F));
+        CHECK(is(element("[340282356779733661637539395458142568447.9]").value.get_float(), 340282346638528859811704183484516925440.0F));
+        CHECK(is(element("[-340282356779733661637539395458142568447]").value.get_float(), -340282346638528859811704183484516925440.0F));
+        CHECK(is(element("[340282356779733661637539395458142568448]").value.get_float(), simdjson::NUMBER_ERROR));
+        CHECK(is(element("[340282356779733661637539395458142568448]").value.get_double(), 340282356779733661637539395458142568448.0));
     }
 
     void strings()
@@ -316,6 +326,64 @@ private:
         content names("{\"a\":\"b\\n\",\"c\":\"d\\n\"}");
         std::string_view a, c;
         CHECK(!names["a"].get(a) && !names["c"].get(c) && a == std::string_view("b\n") && c == std::string_view("d\n"));
+    }
+
+    /* Memory of a parser from functions of the program */
+    struct memory {
+        size_t size;    /* Allocated and not yet released */
+        int    count;   /* Calls of allocate() */
+        int    limit;
+        static void* allocate(void* context, size_t size) noexcept
+        {
+            memory* const m = static_cast<memory*>(context);
+            if (m->count >= m->limit) {
+                return nullptr;
+            }
+            m->count++;
+            m->size += size;
+            return std::malloc(size);
+        }
+        static void deallocate(void* context, void* pointer, size_t size) noexcept
+        {
+            static_cast<memory*>(context)->size -= size;
+            std::free(pointer);
+        }
+    };
+    void allocators()
+    {
+        memory first = { 0, 0, 1000 }, second = { 0, 0, 1000 }, none = { 0, 0, 0 };
+        const simdjson::buffer_allocator allocator_1 = { memory::allocate, memory::deallocate, &first };
+        const simdjson::buffer_allocator allocator_2 = { memory::allocate, memory::deallocate, &second };
+        const simdjson::buffer_allocator allocator_3 = { memory::allocate, memory::deallocate, &none };
+        {
+            ondemand::parser parser;
+            CHECK(!parser.get_allocator());
+            parser.set_allocator(&allocator_1);
+            CHECK(parser.get_allocator() == &allocator_1);
+            for (size_t size = 10; size < 100000; size *= 3) {
+                /* Each content needs more memory, the second allocator is then used for the new memory */
+                const simdjson::padded_string json('"' + std::string(size, 'a') + "\\n\"");
+                ondemand::document doc;
+                CHECK(!parser.iterate(json).get(doc) && is(doc.get_string(), (std::string(size, 'a') + '\n').c_str()));
+                if (size > 1000) {
+                    parser.set_allocator(&allocator_2);
+                }
+            }
+            CHECK(first.count && !first.size && second.count && second.size);
+            ondemand::parser moved(std::move(parser));
+            CHECK(moved.get_allocator() == &allocator_2);
+        }
+        CHECK(!second.size);
+
+        const simdjson::padded_string json(std::string("[\"a\"]"));
+        ondemand::parser parser;
+        ondemand::document doc;
+        std::string_view s;
+        parser.set_allocator(&allocator_3);
+        error_code error = parser.iterate(json).get(doc);
+        CHECK((error ? error : doc.at(0).get_string().get(s)) == simdjson::MEMALLOC);
+        parser.set_allocator(nullptr);
+        CHECK(!parser.iterate(json).get(doc) && is(doc.at(0).get_string(), "a"));
     }
 
     void documents()

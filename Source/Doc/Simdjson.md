@@ -27,7 +27,7 @@ With AVX-512 processors simdjson is faster on most contents, see the
   are the ones of the emulated version (5.6.0).
 - `TFSJSON_SIMDJSON_NAMESPACE` changes the namespace (default `simdjson`), for
   using the original simdjson in the same program (this is how the tests
-  compare both).
+  compare both). If a file includes both, `simdjson.h` must be the first one.
 
 ```cpp
 #include "tfsjson/tfsjson_simdjson.h"
@@ -49,7 +49,8 @@ for (ondemand::object book : doc["books"]) {
 
 - `ondemand::parser`: `iterate()`, `iterate_many()`, `visit()`, `capacity()`,
   `max_capacity()`, `set_max_capacity()`, `max_depth()`, `allocate()`,
-  `unescape()`, `unescape_wobbly()`, `get_parser()`, `release_parser()`
+  `set_allocator()`, `get_allocator()`, `unescape()`, `unescape_wobbly()`,
+  `get_parser()`, `release_parser()`
 - `ondemand::document`, `document_reference`, `value`, and the results having one
   of them
   - `get_double()`, `get_float()`, `get_int64()`, `get_uint64()` and the same
@@ -83,7 +84,9 @@ for (ondemand::object book : doc["books"]) {
 
 Not provided (a program using them does not compile): DOM API
 (`simdjson::dom`), creation of JSON (`builder`), static reflection, JSON parsed at
-compile time, `key_selector::describe()` and `match_raw()`.
+compile time, `key_selector::describe()` and `match_raw()`, and the options for
+accepting other contents than JSON (`SIMDJSON_ENABLE_NAN_INF`,
+`SIMDJSON_ALLOW_TRAILING_COMMAS`, `SIMDJSON_EXPERIMENTAL_ALLOW_INCOMPLETE_JSON`).
 
 ## Behavior
 

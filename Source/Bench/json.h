@@ -411,38 +411,38 @@ namespace lib2
 #include "cjson/cJSON.h"
 namespace lib3
 {
-    static void level(const cJSON* Item, sink& Sink, int Depth)
+    static void level(const cJSON* Parent, sink& Sink, int Depth);
+    static INLINE void item(const cJSON* Item, sink& Sink, int Depth)
     {
         switch (Item->type & 0xFF)
         {
-            case cJSON_Object:
-            case cJSON_Array:
-            {
-                const bool Is_Object = cJSON_IsObject(Item);
-                Sink.add(Is_Object ? '{' : '[');
-                if (Depth < Depth_Max)
-                    for (const cJSON* Child = Item->child; Child; Child = Child->next)
-                    {
-                        if (Is_Object)
-                            Sink.add('K', Child->string);
-                        level(Child, Sink, Depth + 1);
-                    }
-                Sink.add(Is_Object ? '}' : ']');
-                break;
-            }
             case cJSON_String: Sink.add('S', Item->valuestring); break;
             case cJSON_Number: Sink.number(Item->valuedouble); break;
             case cJSON_True:
             case cJSON_False: Sink.boolean((Item->type & 0xFF) == cJSON_True); break;
-            default: Sink.add('n');
+            case cJSON_NULL: Sink.add('n'); break;
+            default: level(Item, Sink, Depth);
         }
+    }
+    static void level(const cJSON* Parent, sink& Sink, int Depth)
+    {
+        const bool Is_Object = cJSON_IsObject(Parent);
+        Sink.add(Is_Object ? '{' : '[');
+        if (Depth < Depth_Max)
+            for (const cJSON* Child = Parent->child; Child; Child = Child->next)
+            {
+                if (Is_Object)
+                    Sink.add('K', Child->string);
+                item(Child, Sink, Depth + 1);
+            }
+        Sink.add(Is_Object ? '}' : ']');
     }
     static bool read(const content& Content, sink& Sink)
     {
         cJSON* const Root = cJSON_ParseWithLength(Content.Data, Content.Size);
         if (!Root)
             return false;
-        level(Root, Sink, 0);
+        item(Root, Sink, 0);
         cJSON_Delete(Root);
         return true;
     }
@@ -472,33 +472,38 @@ namespace lib3
 #if WITH(4) || WITH(5)
 namespace rapidjson_common
 {
-    static void level(const rapidjson::Value& Value, sink& Sink, int Depth)
+    static void level(const rapidjson::Value& Parent, sink& Sink, int Depth);
+    static INLINE void item(const rapidjson::Value& Value, sink& Sink, int Depth)
     {
         switch (Value.GetType())
         {
-            case rapidjson::kObjectType:
-                Sink.add('{');
-                if (Depth < Depth_Max)
-                    for (const auto& Member : Value.GetObject())
-                    {
-                        Sink.add('K', std::string_view(Member.name.GetString(), Member.name.GetStringLength()));
-                        level(Member.value, Sink, Depth + 1);
-                    }
-                Sink.add('}');
-                break;
-            case rapidjson::kArrayType:
-                Sink.add('[');
-                if (Depth < Depth_Max)
-                    for (const auto& Item : Value.GetArray())
-                        level(Item, Sink, Depth + 1);
-                Sink.add(']');
-                break;
             case rapidjson::kStringType: Sink.add('S', std::string_view(Value.GetString(), Value.GetStringLength())); break;
             case rapidjson::kNumberType: Sink.number(Value.GetDouble()); break;
             case rapidjson::kTrueType:
             case rapidjson::kFalseType: Sink.boolean(Value.GetBool()); break;
-            default: Sink.add('n');
+            case rapidjson::kNullType: Sink.add('n'); break;
+            default: level(Value, Sink, Depth);
         }
+    }
+    static void level(const rapidjson::Value& Parent, sink& Sink, int Depth)
+    {
+        if (Parent.IsObject())
+        {
+            Sink.add('{');
+            if (Depth < Depth_Max)
+                for (const auto& Member : Parent.GetObject())
+                {
+                    Sink.add('K', std::string_view(Member.name.GetString(), Member.name.GetStringLength()));
+                    item(Member.value, Sink, Depth + 1);
+                }
+            Sink.add('}');
+            return;
+        }
+        Sink.add('[');
+        if (Depth < Depth_Max)
+            for (const auto& Item : Parent.GetArray())
+                item(Item, Sink, Depth + 1);
+        Sink.add(']');
     }
     /* The content is followed by a NUL character, this is the fastest way to provide it */
     static bool parse(rapidjson::Document& Document, const content& Content, bool In_Place)
@@ -511,7 +516,7 @@ namespace rapidjson_common
         rapidjson::Document Document;
         if (!parse(Document, Content, In_Place))
             return false;
-        level(Document, Sink, 0);
+        item(Document, Sink, 0);
         return true;
     }
     template<bool In_Place>
@@ -612,39 +617,45 @@ namespace lib7 { static const library Library = { "RapidJSON, SAX (events), in p
 namespace lib8
 {
     typedef nlohmann::ordered_json json; /* The other libraries also keep the order of the members */
-    static void level(const json& Value, sink& Sink, int Depth)
+    static void level(const json& Parent, sink& Sink, int Depth);
+    static INLINE void item(const json& Value, sink& Sink, int Depth)
     {
         switch (Value.type())
         {
             case json::value_t::object:
-                Sink.add('{');
-                if (Depth < Depth_Max)
-                    for (const auto& Member : Value.items())
-                    {
-                        Sink.add('K', Member.key());
-                        level(Member.value(), Sink, Depth + 1);
-                    }
-                Sink.add('}');
-                break;
-            case json::value_t::array:
-                Sink.add('[');
-                if (Depth < Depth_Max)
-                    for (const auto& Item : Value)
-                        level(Item, Sink, Depth + 1);
-                Sink.add(']');
-                break;
+            case json::value_t::array: level(Value, Sink, Depth); break;
             case json::value_t::string: Sink.add('S', Value.get_ref<const std::string&>()); break;
             case json::value_t::boolean: Sink.boolean(Value.get<bool>()); break;
             case json::value_t::null: Sink.add('n'); break;
             default: Sink.number(Value.get<double>());
         }
     }
+    static void level(const json& Parent, sink& Sink, int Depth)
+    {
+        if (Parent.is_object())
+        {
+            Sink.add('{');
+            if (Depth < Depth_Max)
+                for (const auto& Member : Parent.items())
+                {
+                    Sink.add('K', Member.key());
+                    item(Member.value(), Sink, Depth + 1);
+                }
+            Sink.add('}');
+            return;
+        }
+        Sink.add('[');
+        if (Depth < Depth_Max)
+            for (const auto& Item : Parent)
+                item(Item, Sink, Depth + 1);
+        Sink.add(']');
+    }
     static bool read(const content& Content, sink& Sink)
     {
         const json Root = json::parse(Content.Data, Content.Data + Content.Size, nullptr, false);
         if (Root.is_discarded())
             return false;
-        level(Root, Sink, 0);
+        item(Root, Sink, 0);
         return true;
     }
     static bool find(const content& Content, sink& Sink)
@@ -663,38 +674,39 @@ namespace lib8
 #include "yyjson/src/yyjson.h"
 namespace yyjson_common
 {
-    static void level(yyjson_val* Value, sink& Sink, int Depth)
+    static void level(yyjson_val* Parent, sink& Sink, int Depth);
+    static INLINE void item(yyjson_val* Value, sink& Sink, int Depth)
     {
         switch (yyjson_get_type(Value))
         {
-            case YYJSON_TYPE_OBJ:
-            {
-                Sink.add('{');
-                yyjson_obj_iter Iter = yyjson_obj_iter_with(Value);
-                if (Depth < Depth_Max)
-                    while (yyjson_val* const Key = yyjson_obj_iter_next(&Iter))
-                    {
-                        Sink.add('K', std::string_view(yyjson_get_str(Key), yyjson_get_len(Key)));
-                        level(yyjson_obj_iter_get_val(Key), Sink, Depth + 1);
-                    }
-                Sink.add('}');
-                break;
-            }
-            case YYJSON_TYPE_ARR:
-            {
-                Sink.add('[');
-                yyjson_arr_iter Iter = yyjson_arr_iter_with(Value);
-                if (Depth < Depth_Max)
-                    while (yyjson_val* const Item = yyjson_arr_iter_next(&Iter))
-                        level(Item, Sink, Depth + 1);
-                Sink.add(']');
-                break;
-            }
             case YYJSON_TYPE_STR: Sink.add('S', std::string_view(yyjson_get_str(Value), yyjson_get_len(Value))); break;
             case YYJSON_TYPE_NUM: Sink.number(yyjson_get_num(Value)); break;
             case YYJSON_TYPE_BOOL: Sink.boolean(yyjson_get_bool(Value)); break;
-            default: Sink.add('n');
+            case YYJSON_TYPE_NULL: Sink.add('n'); break;
+            default: level(Value, Sink, Depth);
         }
+    }
+    static void level(yyjson_val* Parent, sink& Sink, int Depth)
+    {
+        if (yyjson_is_obj(Parent))
+        {
+            Sink.add('{');
+            yyjson_obj_iter Iter = yyjson_obj_iter_with(Parent);
+            if (Depth < Depth_Max)
+                while (yyjson_val* const Key = yyjson_obj_iter_next(&Iter))
+                {
+                    Sink.add('K', std::string_view(yyjson_get_str(Key), yyjson_get_len(Key)));
+                    item(yyjson_obj_iter_get_val(Key), Sink, Depth + 1);
+                }
+            Sink.add('}');
+            return;
+        }
+        Sink.add('[');
+        yyjson_arr_iter Iter = yyjson_arr_iter_with(Parent);
+        if (Depth < Depth_Max)
+            while (yyjson_val* const Item = yyjson_arr_iter_next(&Iter))
+                item(Item, Sink, Depth + 1);
+        Sink.add(']');
     }
     template<bool In_Place>
     static bool read(const content& Content, sink& Sink)
@@ -702,7 +714,7 @@ namespace yyjson_common
         yyjson_doc* const Document = yyjson_read_opts(Content.Data, Content.Size, In_Place ? YYJSON_READ_INSITU : 0, NULL, NULL);
         if (!Document)
             return false;
-        level(yyjson_doc_get_root(Document), Sink, 0);
+        item(yyjson_doc_get_root(Document), Sink, 0);
         yyjson_doc_free(Document);
         return true;
     }
@@ -726,55 +738,56 @@ namespace lib10 { static const library Library = { "yyjson, in place", yyjson_co
 #endif
 
 #if WITH(11)
-#include "simdjson/singleheader/simdjson.h"
-namespace lib11
+/* Names of the types are parameters: other libraries can have the same interface */
+template<typename Api>
+struct simdjson_api
 {
-    using namespace simdjson;
-    static ondemand::parser Parser; /* Kept between the documents, as recommended */
-    static bool level(ondemand::value Value, sink& Sink, int Depth)
+    typedef typename Api::json_type type;
+    typedef typename Api::value value;
+    static bool level(value Parent, type Type, sink& Sink, int Depth)
     {
-        ondemand::json_type Type;
+        if (Type == type::object)
+        {
+            typename Api::object Object;
+            if (Parent.get_object().get(Object))
+                return false;
+            Sink.add('{');
+            if (Depth < Depth_Max)
+                for (auto Result : Object)
+                {
+                    typename Api::field Field;
+                    std::string_view Name;
+                    if (std::move(Result).get(Field) || Field.unescaped_key().get(Name))
+                        return false;
+                    Sink.add('K', Name);
+                    if (!item(Field.value(), Sink, Depth + 1))
+                        return false;
+                }
+            Sink.add('}');
+            return true;
+        }
+        typename Api::array Array;
+        if (Parent.get_array().get(Array))
+            return false;
+        Sink.add('[');
+        if (Depth < Depth_Max)
+            for (auto Result : Array)
+            {
+                value Item;
+                if (std::move(Result).get(Item) || !item(Item, Sink, Depth + 1))
+                    return false;
+            }
+        Sink.add(']');
+        return true;
+    }
+    static INLINE bool item(value Value, sink& Sink, int Depth)
+    {
+        type Type;
         if (Value.type().get(Type))
             return false;
         switch (Type)
         {
-            case ondemand::json_type::object:
-            {
-                ondemand::object Object;
-                if (Value.get_object().get(Object))
-                    return false;
-                Sink.add('{');
-                if (Depth < Depth_Max)
-                    for (auto Result : Object)
-                    {
-                        ondemand::field Field;
-                        std::string_view Name;
-                        if (std::move(Result).get(Field) || Field.unescaped_key().get(Name))
-                            return false;
-                        Sink.add('K', Name);
-                        if (!level(Field.value(), Sink, Depth + 1))
-                            return false;
-                    }
-                Sink.add('}');
-                return true;
-            }
-            case ondemand::json_type::array:
-            {
-                ondemand::array Array;
-                if (Value.get_array().get(Array))
-                    return false;
-                Sink.add('[');
-                if (Depth < Depth_Max)
-                    for (auto Result : Array)
-                    {
-                        ondemand::value Item;
-                        if (std::move(Result).get(Item) || !level(Item, Sink, Depth + 1))
-                            return false;
-                    }
-                Sink.add(']');
-                return true;
-            }
-            case ondemand::json_type::string:
+            case type::string:
             {
                 std::string_view String;
                 if (Value.get_string().get(String))
@@ -782,7 +795,7 @@ namespace lib11
                 Sink.add('S', String);
                 return true;
             }
-            case ondemand::json_type::number:
+            case type::number:
             {
                 double Number;
                 if (Value.get_double().get(Number))
@@ -790,7 +803,7 @@ namespace lib11
                 Sink.number(Number);
                 return true;
             }
-            case ondemand::json_type::boolean:
+            case type::boolean:
             {
                 bool Boolean;
                 if (Value.get_bool().get(Boolean))
@@ -798,6 +811,9 @@ namespace lib11
                 Sink.boolean(Boolean);
                 return true;
             }
+            case type::object:
+            case type::array:
+                return level(Value, Type, Sink, Depth);
             default:
             {
                 bool Is_Null;
@@ -808,24 +824,46 @@ namespace lib11
             }
         }
     }
+    static typename Api::parser& parser() /* Kept between the documents, as recommended */
+    {
+        static typename Api::parser Parser;
+        return Parser;
+    }
     static bool read(const content& Content, sink& Sink)
     {
-        ondemand::document Document;
-        ondemand::value Root;
-        return !Parser.iterate(padded_string_view(Content.Data, Content.Size, Content.Size + SIMDJSON_PADDING)).get(Document)
-            && !Document.get_value().get(Root) && level(Root, Sink, 0) && Document.at_end();
+        typename Api::document Document;
+        value Root;
+        return !parser().iterate(Content.Data, Content.Size, Content.Size + 64).get(Document)
+            && !Document.get_value().get(Root) && item(Root, Sink, 0) && Document.at_end();
     }
     static bool find(const content& Content, sink& Sink)
     {
-        ondemand::document Document;
+        typename Api::document Document;
         std::string_view Value;
-        if (Parser.iterate(padded_string_view(Content.Data, Content.Size, Content.Size + SIMDJSON_PADDING)).get(Document)
+        if (parser().iterate(Content.Data, Content.Size, Content.Size + 64).get(Document)
          || Document["info"]["title"].get_string().get(Value))
             return false;
         Sink.add('S', Value);
         return true;
     }
-    static const library Library = { "simdjson, On-Demand", read, find };
+};
+#endif
+
+#if WITH(11)
+#include "simdjson/singleheader/simdjson.h"
+namespace lib11
+{
+    struct names
+    {
+        typedef simdjson::ondemand::parser parser;
+        typedef simdjson::ondemand::document document;
+        typedef simdjson::ondemand::value value;
+        typedef simdjson::ondemand::object object;
+        typedef simdjson::ondemand::array array;
+        typedef simdjson::ondemand::field field;
+        typedef simdjson::ondemand::json_type json_type;
+    };
+    static const library Library = { "simdjson, On-Demand", simdjson_api<names>::read, simdjson_api<names>::find };
 }
 #endif
 

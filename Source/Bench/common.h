@@ -21,9 +21,11 @@
 
 #if defined(__GNUC__)
     #define NOINLINE __attribute__((noinline))
+    #define INLINE inline __attribute__((always_inline))
     #define COLD __attribute__((noinline, cold))
 #else
     #define NOINLINE
+    #define INLINE inline
     #define COLD
 #endif
 

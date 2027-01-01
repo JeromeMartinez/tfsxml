@@ -22,6 +22,8 @@ merging a change and before a release.
 | tinyxml2 compatibility layer | `RegressionTest_TinyXml2` | dump of a test file different from its `.xml.txt` file |
 | Same results as tinyxml2 | `RegressionTest_TinyXml2_Reference`, `Fuzz_TinyXml2` built with tinyxml2 | dump different from the dump of tinyxml2 |
 | Same decoding as tinyxml2 | `RegressionTest_TinyXml2`, `RegressionTest_TinyXml2_Reference`, `Fuzz_TinyXml2` | text or attribute decoded by `tfsxml_decode` different from the value of tinyxml2 (or of the compatibility layer if tinyxml2 is not available) |
+| simdjson compatibility layer | `RegressionTest_Simdjson` | result of a function of the API different from the expected one, hash of the results of a test file different from the one in `Simdjson.txt`, result changed by the bytes after the content |
+| Same results as simdjson | `RegressionTest_Simdjson_Reference`, `Fuzz_Simdjson` built with simdjson | results different from the ones of simdjson with the test files, random contents or the inputs of the fuzzer |
 | Several threads | `RegressionTest_TinyXml2`, built with ThreadSanitizer in the CI | wrong result, or conflict between threads following the rules of [TinyXml2.md](TinyXml2.md#several-threads) |
 | Integration | MediaInfoLib | different MediaInfo output on its regression files |
 
@@ -194,7 +196,8 @@ RegressionTest --no-time --check-only Generated
 | Test tool or test files | CI, `RegressionTest` with sanitizers |
 | `tfsxml.c` or `tfsxml.h` | all above, fuzzing (1 hour per core, at least 4 cores), differential fuzzing with the previous version (30 minutes per core), speed test, comparison of the tinyxml2 compatibility layer with tinyxml2 |
 | `tfsxml_tinyxml2.cpp` or `tfsxml_tinyxml2.h` | CI, comparison with tinyxml2 on all test files, differential fuzzing with tinyxml2 (30 minutes per core), ThreadSanitizer |
-| `tfsjson.c` or `tfsjson.h` | CI, `RegressionTest` with sanitizers, fuzzing with `Fuzz_Json` (1 hour per core, at least 4 cores) |
+| `tfsjson.c` or `tfsjson.h` | CI, `RegressionTest` with sanitizers, fuzzing with `Fuzz_Json` (1 hour per core, at least 4 cores), comparison of the simdjson compatibility layer with simdjson |
+| `tfsjson_simdjson.cpp` or `tfsjson_simdjson.h` | CI, comparison with simdjson on all test files and on 1 million random contents, differential fuzzing with simdjson (30 minutes per core) |
 | Release | all above, fuzzing for 8 hours per core, MSVC build and tests, MediaInfoLib integration |
 
 A change of the behavior must be intended: new or updated test files show it,
@@ -208,7 +211,8 @@ History.txt lists it.
 ### Test files
 
 The test files are in the `Files` directory (tfsxml), in the `TinyXml2`
-directory (tinyxml2 compatibility layer) and in the `Json` directory (tfsjson) of
+directory (tinyxml2 compatibility layer) and in the `Json` directory (tfsjson and
+simdjson compatibility layer) of
 [tfsxml-RegressionTestingFiles](https://github.com/MediaArea/tfsxml-RegressionTestingFiles).
 The CMake and GNU autotools builds look for this repository next to the tfsxml
 directory, another location can be set with `-DTFSXML_TESTING_FILES=DIR`
@@ -384,6 +388,47 @@ of the formats read with tinyxml2 (DCP, IMF, TTML, DASH, ISM, HDS, P2, XDCAM,
 Dolby Vision metadata, property lists, MediaInfo XML), including malformed
 ones.
 
+### simdjson compatibility layer
+
+The test tool has unit tests of the API (`RegressionTest_Simdjson_Api.h`). It
+then reads each test file, and contents made with random numbers (half of them
+malformed), in several ways (`RegressionTest_Simdjson_Dump.h`): all the
+conversions of each value, elements left before their end, fields searched in
+order or not, loops stopped then started again, JSON pointers and paths,
+`visit()`, `validate()`, streams, `minify()`... The results must be the same
+with and without bytes after the content, and their hash must be the one in
+`Json/Simdjson.txt`. The time must be linear with the size of the content, as
+with the other tools.
+
+```sh
+RegressionTest_Simdjson ../tfsxml-RegressionTestingFiles/Json  # All the tests (CTest, make check)
+RegressionTest_Simdjson --random=100000,7 --no-time         # Other random contents: count, seed
+RegressionTest_Simdjson --dump File.json                    # Results
+RegressionTest_Simdjson --update Dir                        # Write Simdjson.txt
+```
+
+With simdjson 5.6.0 sources, the tool is also built with simdjson for comparing
+the results of both (`--reference`, the unit tests are also run with simdjson),
+and the fuzzer for the differential fuzzing (`tfsxml_Fuzz_Simdjson`):
+```sh
+git init Reference_simdjson
+git -C Reference_simdjson fetch --depth 1 https://github.com/simdjson/simdjson.git f86c0e38c6b677358bff7b4dab69ee5b23d6d11e
+git -C Reference_simdjson checkout FETCH_HEAD
+cmake -S Project/CMake -B Build_Simdjson -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+  -DTFSXML_SIMDJSON_REFERENCE=$PWD/Reference_simdjson/singleheader -DTFSXML_BUILD_FUZZER=ON
+cmake --build Build_Simdjson
+ctest --test-dir Build_Simdjson --output-on-failure      # Comparison on all test files
+Build_Simdjson/tfsxml_RegressionTest_Simdjson_Reference --reference --random=1000000,7 --no-time Dir
+mkdir -p Corpus_Simdjson
+Build_Simdjson/tfsxml_Fuzz_Simdjson -max_total_time=1800 -max_len=300 -dict=Source/Fuzz/Fuzz_Json.dict \
+  Corpus_Simdjson ../tfsxml-RegressionTestingFiles/Json
+```
+
+With a valid content all the results must be the same. With a malformed one, both
+must find an error, with the same results before it: the error codes are not
+compared, and simdjson may find the error before the first value (see the
+differences in [Simdjson.md](Simdjson.md#behavior)).
+
 ### Speed
 
 ```sh
@@ -455,3 +500,8 @@ Test files of the tinyxml2 compatibility layer are in the `TinyXml2` directory
 of tfsxml-RegressionTestingFiles: after adding `Name.xml`, run
 `RegressionTest_TinyXml2 --update` on this directory and check the results
 with `RegressionTest_TinyXml2_Reference --reference` (build with tinyxml2).
+
+Test files of tfsjson are in the `Json` directory of
+tfsxml-RegressionTestingFiles: after adding `Name.json`, run also
+`RegressionTest_Simdjson --update` on this directory and check the results with
+`RegressionTest_Simdjson_Reference --reference` (build with simdjson).

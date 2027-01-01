@@ -16,11 +16,14 @@ x tfsxml_enter: at most 1023 levels can be entered, -1 is returned for a deeper 
   processors (AVX2 for long contents if the processor has it, checked at runtime), NEON on ARM64 processors and the SIMD instructions of WebAssembly
   (-msimd128), by words of 8 bytes on other 64-bit processors (TFSXML_NO_AVX2, TFSXML_NO_SSE2, TFSXML_NO_NEON, TFSXML_NO_WORD, and same with TFSJSON,
   for not using them), short names, attributes and texts have a dedicated code, which lets the processor predict the length of names and indentations
-  (also with attributes on their own line, deep indentations, empty arrays and objects, lists of strings...), numbers are converted without strtod()
-  if possible, decoding in a buffer searches and copies 64 bytes at the same time, with few branches which depend on the content or on its length
+  (also with attributes on their own line, deep indentations, empty arrays and objects, lists of strings...), with AVX2 the place of the next member of
+  a JSON object is found at the same time as the name of the current one, so it does not wait for the reading of the value, numbers are converted without
+  strtod() if possible, decoding in a buffer searches and copies 64 bytes at the same time, with few branches which depend on the content or on its length
 + tfsxml: elements not read are skipped by blocks of 64 bytes, finding a value is 2 times faster
 + tinyxml2 compatibility layer: more than 2 times faster, less memory: names and values are used, and decoded if possible, directly in the copy of the
   content made by the layer (were always copied again)
++ simdjson compatibility layer (tfsjson_simdjson.h, tfsjson_simdjson.cpp): On-Demand API of simdjson 5.6.0 implemented with tfsjson, same values
+  and same checks, 17 times smaller, no padding needed after the content, with regression tests, comparison with simdjson and fuzz target
 + TFSXML_OK, TFSXML_END, TFSXML_MORE: names of the returned values
 + tfsxml.h, tfsjson.h: C++11 layers, loops on elements and attributes, values without copy (view(), std::string_view or
   its replacement before C++17), decoded if needed in a buffer which is not filled with zeros first (tfsxml::buffer, tfsjson::buffer)

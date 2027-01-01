@@ -366,6 +366,10 @@ if(TFSXML_BUILD_TESTS)
     target_link_libraries(tfsxml_RegressionTest_Simdjson PRIVATE tfsjson_simdjson)
     target_compile_options(tfsxml_RegressionTest_Simdjson PRIVATE ${tfsxml_CXX_WARNINGS})
     set_property(TARGET tfsxml_RegressionTest_Simdjson PROPERTY CXX_STANDARD 11)
+    if(EMSCRIPTEN) # No exception by default
+      target_compile_options(tfsxml_RegressionTest_Simdjson PRIVATE -fexceptions)
+      set_property(TARGET tfsxml_RegressionTest_Simdjson PROPERTY LINK_FLAGS -fexceptions)
+    endif()
     add_test(NAME tfsxml_RegressionTest_Simdjson
              COMMAND tfsxml_RegressionTest_Simdjson ${tfsxml_TEST_SIMDJSON_FILES})
 

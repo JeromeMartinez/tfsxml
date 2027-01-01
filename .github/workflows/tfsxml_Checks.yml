@@ -60,7 +60,7 @@ jobs:
         env:
           GIT_TERMINAL_PROMPT: 0
           OWNER: ${{ github.event.pull_request.head.repo.owner.login || github.repository_owner }}
-          BRANCH: Fair_Benchmark
+          BRANCH: ${{ github.head_ref || github.ref_name }}
         run: |
           # Branch with the same name in the fork of the author if it exists (changes of the expected traces), else main
           dir=../tfsxml-RegressionTestingFiles
@@ -105,7 +105,7 @@ jobs:
         env:
           GIT_TERMINAL_PROMPT: 0
           OWNER: ${{ github.event.pull_request.head.repo.owner.login || github.repository_owner }}
-          BRANCH: Fair_Benchmark
+          BRANCH: ${{ github.head_ref || github.ref_name }}
         run: |
           # Branch with the same name in the fork of the author if it exists (changes of the expected traces), else main
           dir=../tfsxml-RegressionTestingFiles
@@ -134,7 +134,7 @@ jobs:
         env:
           GIT_TERMINAL_PROMPT: 0
           OWNER: ${{ github.event.pull_request.head.repo.owner.login || github.repository_owner }}
-          BRANCH: Fair_Benchmark
+          BRANCH: ${{ github.head_ref || github.ref_name }}
         run: |
           # Branch with the same name in the fork of the author if it exists (changes of the expected traces), else main
           dir=../tfsxml-RegressionTestingFiles
@@ -180,7 +180,7 @@ jobs:
         env:
           GIT_TERMINAL_PROMPT: 0
           OWNER: ${{ github.event.pull_request.head.repo.owner.login || github.repository_owner }}
-          BRANCH: Fair_Benchmark
+          BRANCH: ${{ github.head_ref || github.ref_name }}
         run: |
           # Branch with the same name in the fork of the author if it exists (changes of the expected traces), else main
           dir=../tfsxml-RegressionTestingFiles
@@ -278,7 +278,7 @@ jobs:
         env:
           GIT_TERMINAL_PROMPT: 0
           OWNER: ${{ github.event.pull_request.head.repo.owner.login || github.repository_owner }}
-          BRANCH: Fair_Benchmark
+          BRANCH: ${{ github.head_ref || github.ref_name }}
         run: |
           # Branch with the same name in the fork of the author if it exists (changes of the expected traces), else main
           dir=../tfsxml-RegressionTestingFiles
@@ -374,7 +374,7 @@ jobs:
         env:
           GIT_TERMINAL_PROMPT: 0
           OWNER: ${{ github.event.pull_request.head.repo.owner.login || github.repository_owner }}
-          BRANCH: Fair_Benchmark
+          BRANCH: ${{ github.head_ref || github.ref_name }}
         run: |
           # Branch with the same name in the fork of the author if it exists (changes of the expected traces), else main
           dir=../tfsxml-RegressionTestingFiles
@@ -457,7 +457,7 @@ jobs:
         env:
           GIT_TERMINAL_PROMPT: 0
           OWNER: ${{ github.event.pull_request.head.repo.owner.login || github.repository_owner }}
-          BRANCH: Fair_Benchmark
+          BRANCH: ${{ github.head_ref || github.ref_name }}
         run: |
           # Branch with the same name in the fork of the author if it exists (changes of the expected traces), else main
           dir=../tfsxml-RegressionTestingFiles

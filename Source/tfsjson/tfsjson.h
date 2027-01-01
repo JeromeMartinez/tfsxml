@@ -283,6 +283,7 @@ tfsjson_uint64 tfsjson_decode_buffer(char* buf, tfsjson_uint64 size, const tfsjs
  *          -1 if the content is not only an integer in base 10 (with optional sign and surrounding whitespaces) or if it is out of range
  *
  * @note content of strings is also converted, "1.0" and "1e3" are not integers, see tfsjson_to_double
+ * @note with escape sequences, this function and the next ones accept at most 64 characters, surrounding whitespaces excluded
  */
 int tfsjson_to_int64(const tfsjson_string* v, tfsjson_int64* result);
 int tfsjson_to_uint64(const tfsjson_string* v, tfsjson_uint64* result);

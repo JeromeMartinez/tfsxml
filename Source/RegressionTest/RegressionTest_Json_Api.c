@@ -617,6 +617,37 @@ static void test_conversions(void) {
     }
     CHECK(!tfsjson_next(&p, &n) && !tfsjson_value(&p, &a));
     CHECK(!tfsjson_to_int64(&a, &i64) && i64 == 12 && !tfsjson_to_uint64(&a, &u64) && u64 == 12 && !tfsjson_to_double(&a, &d) && d == 12);
+    {
+        /* Any count of whitespaces around a content with escape sequences, 64 characters without them */
+        static const char* const contents[] = { "\\u0031", "0000000000000000000000000000000000000000000000000000000000000\\u003001", "tru\\u0065", "0000000000000000000000000000000000000000000000000000000000000\\u0030001", "1\\u00201", "1 \\u0031", "\\u0031\\t1" };
+        static const char* const spaces[] = { "\\u0020", "\\n", "\\t\\r", " " };
+        unsigned content, space;
+        trace t;
+        trace_init(&t);
+        for (content = 0; content < sizeof(contents) / sizeof(*contents); content++) {
+            for (space = 0; space < sizeof(spaces) / sizeof(*spaces); space++) {
+                const int is_number = content < 2, is_boolean = content == 2;
+                t.len = 0;
+                trace_puts(&t, "[\"");
+                for (i = 0; i < 100; i++) {
+                    trace_puts(&t, spaces[space]);
+                }
+                trace_puts(&t, contents[content]);
+                for (i = 0; i < 100; i++) {
+                    trace_puts(&t, spaces[space]);
+                }
+                trace_puts(&t, "\"]");
+                CHECK(!start(t.buf) && !tfsjson_next(&p, &n) && !tfsjson_enter(&p) && !tfsjson_next(&p, &n) && !tfsjson_value(&p, &a));
+                i64 = is_number ? 42 : 1;
+                u64 = is_number ? 42 : 1;
+                d = is_number ? 42 : 1;
+                i = is_boolean ? 42 : 1;
+                CHECK(tfsjson_to_int64(&a, &i64) == (is_number ? 0 : -1) && i64 == 1 && tfsjson_to_uint64(&a, &u64) == (is_number ? 0 : -1) && u64 == 1);
+                CHECK(tfsjson_to_double(&a, &d) == (is_number ? 0 : -1) && d == 1 && tfsjson_to_bool(&a, &i) == (is_boolean ? 0 : -1) && i == 1);
+            }
+        }
+        trace_free(&t);
+    }
 }
 
 /** -------------------------------------------------------------------------

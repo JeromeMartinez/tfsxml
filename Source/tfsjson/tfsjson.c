@@ -2073,19 +2073,41 @@ int tfsjson_equal(tfsjson_string a, const char* b) {
         Conversion to numbers and booleans
 ------------------------------------------------------------------------- **/
 
-/* Text without surrounding whitespaces, decoded in small if needed. Return NULL if it is not available */
-static const char* tfsjson_number_text(const tfsjson_string* v, char* small, unsigned size, const char** end) {
+/* Decoded content of a number or a boolean, without its surrounding whitespaces */
+struct tfsjson_number {
+    char     buf[64];
+    unsigned len;       /* More than the size of buf if the content is not a number: too long, or whitespaces inside */
+    int      has_space; /* There are whitespaces after what is in buf */
+};
+
+static void tfsjson_number_append(void* s, const char* buf, unsigned len) {
+    struct tfsjson_number* number = (struct tfsjson_number*)s;
+    for (; len && number->len <= sizeof(number->buf); buf++, len--) {
+        if (tfsjson_is_space(*buf)) {
+            number->has_space = number->len != 0;
+        }
+        else if (number->has_space || number->len == sizeof(number->buf)) {
+            number->len = sizeof(number->buf) + 1;
+        }
+        else {
+            number->buf[number->len++] = *buf;
+        }
+    }
+}
+
+/* Text without surrounding whitespaces, decoded in number if needed. Return NULL if it is not available */
+static const char* tfsjson_number_text(const tfsjson_string* v, struct tfsjson_number* number, const char** end) {
     const char* p = v->buf;
     size_t len = (size_t)v->len;
     if (!p) {
         return NULL;
     }
     if (v->flags & TFSJSON_FLAG_MUST_BE_DECODED) {
-        len = (size_t)tfsjson_decode_buffer(small, size, v);
-        if (len >= size) {
-            return NULL; /* Too long for being a number having escaped characters */
-        }
-        p = small;
+        number->len = 0;
+        number->has_space = 0;
+        tfsjson_decode(number, v, tfsjson_number_append);
+        *end = number->buf + number->len;
+        return number->len <= sizeof(number->buf) ? number->buf : NULL;
     }
     while (len && tfsjson_is_space(*p)) {
         p++;
@@ -2100,9 +2122,9 @@ static const char* tfsjson_number_text(const tfsjson_string* v, char* small, uns
 
 /* Absolute value of an integer and its sign */
 static int tfsjson_get_integer(const tfsjson_string* v, tfsjson_uint64* value, int* negative) {
-    char small[64];
+    struct tfsjson_number number;
     const char* end;
-    const char* p = tfsjson_number_text(v, small, sizeof(small), &end);
+    const char* p = tfsjson_number_text(v, &number, &end);
     tfsjson_uint64 result = 0;
     if (!p || p == end) {
         return -1;
@@ -2271,9 +2293,9 @@ static TFSJSON_GENERIC int tfsjson_to_double_generic(const tfsjson_string* v, do
 #if TFSJSON_EXACT_DOUBLE
     tfsjson_uint64 mantissa = 0;
 #endif
-    char small[64];
+    struct tfsjson_number number;
     const char* end;
-    const char* p = tfsjson_number_text(v, small, sizeof(small), &end);
+    const char* p = tfsjson_number_text(v, &number, &end);
     const char* start;
     const char* first = NULL; /* First digit which is not 0 */
     const char* last;
@@ -2507,11 +2529,10 @@ int tfsjson_to_double(const tfsjson_string* v, double* result) {
 }
 
 static TFSJSON_GENERIC int tfsjson_to_bool_generic(const tfsjson_string* v, int* result) {
-    char small[64];
+    struct tfsjson_number number;
     const char* end;
-    const char* p;
+    const char* p = tfsjson_number_text(v, &number, &end);
     tfsjson_string text;
-    p = tfsjson_number_text(v, small, sizeof(small), &end);
     if (!p) {
         return -1;
     }

@@ -44,6 +44,9 @@ SOFTWARE.
 #include <cstdio>
 #include <new>
 #include <vector>
+#ifdef _WIN32
+    #include <share.h>
+#endif
 
 #if defined(__GNUC__)
     #define TFSJSON_SIMDJSON_COLD __attribute__((noinline, cold))
@@ -200,9 +203,9 @@ static size_t utf8_following(const unsigned char* p, size_t len) {
         return 0;
     }
     if (c < 0xF0) {
-        return next >= (c == 0xE0 ? 0xA0 : 0x80) && next <= (c == 0xED ? 0x9F : 0xBF) ? 2 : 0; /* Not too long, no surrogate */
+        return next >= (c == 0xE0 ? 0xA0U : 0x80U) && next <= (c == 0xED ? 0x9FU : 0xBFU) ? 2 : 0; /* Not too long, no surrogate */
     }
-    return c <= 0xF4 && len >= 4 && (p[3] & 0xC0) == 0x80 && next >= (c == 0xF0 ? 0x90 : 0x80) && next <= (c == 0xF4 ? 0x8F : 0xBF) ? 3 : 0;
+    return c <= 0xF4 && len >= 4 && (p[3] & 0xC0) == 0x80 && next >= (c == 0xF0 ? 0x90U : 0x80U) && next <= (c == 0xF4 ? 0x8FU : 0xBFU) ? 3 : 0;
 }
 
 static bool is_utf8(const char* buf, size_t len) {
@@ -473,11 +476,11 @@ TFSJSON_SIMDJSON_TARGET static text_view read_text_by_blocks(char* out, const ch
         if (p == end) {
             break;
         }
-        if (!simdjson_likely(*p == '\\')) {
+        if (!TFSJSON_SIMDJSON_LIKELY(*p == '\\')) {
             return bad_text(UNESCAPED_CHARS);
         }
         *out = escapes[characters[(unsigned char)p[1]] >> escape_offset];
-        if (simdjson_likely(*out)) {
+        if (TFSJSON_SIMDJSON_LIKELY(*out)) {
             out++;
             p += 2;
             found >>= 2;
@@ -491,7 +494,7 @@ TFSJSON_SIMDJSON_TARGET static text_view read_text_by_blocks(char* out, const ch
         p = next.p;
         out = next.out;
     }
-    if (!simdjson_likely(!bad_last && !is_found(either(bad, from(high, 0xE0)))) && !is_utf8_by_blocks(begin, len)) {
+    if (!TFSJSON_SIMDJSON_LIKELY(!bad_last && !is_found(either(bad, from(high, 0xE0)))) && !is_utf8_by_blocks(begin, len)) {
         return bad_text(UTF8_ERROR);
     }
     return text_view(first, (size_t)(out - first));
@@ -544,11 +547,11 @@ static bool has_blocks() { return true; }
 
 /* Long string, or with escape sequences or other characters than ASCII, or near the end of the content */
 text_view state::text_slow(const char* buf, unsigned len, int mode) noexcept {
-    const size_t offset = (size_t)(buf - begin), size = (size_t)root + margin;
 #ifdef TFSJSON_SIMDJSON_BLOCK
-    if (simdjson_likely((uintptr_t)buf + len <= last_end && offset >= decoded_end)) {
+    const size_t offset = (size_t)(buf - begin);
+    if (TFSJSON_SIMDJSON_LIKELY((uintptr_t)buf + len <= last_end && offset >= decoded_end)) {
         decoded_end = offset + len;
-        return read_text_by_blocks(memory + size + offset, buf, len, mode);
+        return read_text_by_blocks(memory + root + margin + offset, buf, len, mode);
     }
 #endif
     return text_first(buf, len, mode);
@@ -670,7 +673,7 @@ static const char* first_digit(const char* p, const char* end, long long& expone
         }
         else {
             result = result == end && *p != '0' ? p : result;
-            exponent += result == end ? -is_after : !is_after;
+            exponent += (result != end) - (int)is_after;
         }
     }
     exponent += p < end ? std::strtoll(std::string(p + 1, end).c_str(), nullptr, 10) : 0;
@@ -904,11 +907,11 @@ int32_t state::depth() noexcept {
 
 simdjson_result<const char*> state::location() noexcept {
     leave_empty();
-    const char* const next = skip_spaces(p.buf, limit);
+    const char* next = skip_spaces(p.buf, limit);
     if (next == limit && !error) {
         return OUT_OF_BOUNDS;
     }
-    return simdjson_result<const char*>((const char*)next);
+    return simdjson_result<const char*>(std::move(next));
 }
 
 /* Another parser at the start of a value, for the functions which do not change the current place */
@@ -1649,9 +1652,12 @@ simdjson_result<padded_string> padded_string::read_file(void* file_) noexcept {
     return simdjson_result<padded_string>(std::move(result));
 }
 
-simdjson_result<padded_string> padded_string::load_file(const char* path) noexcept { return read_file(std::fopen(path, "rb")); }
 #ifdef _WIN32
-simdjson_result<padded_string> padded_string::load_file(const wchar_t* path) noexcept { return read_file(_wfopen(path, L"rb")); }
+/* Same as fopen(), which is a deprecated function with MSVC */
+simdjson_result<padded_string> padded_string::load_file(const char* path) noexcept { return read_file(_fsopen(path, "rb", _SH_DENYNO)); }
+simdjson_result<padded_string> padded_string::load_file(const wchar_t* path) noexcept { return read_file(_wfsopen(path, L"rb", _SH_DENYNO)); }
+#else
+simdjson_result<padded_string> padded_string::load_file(const char* path) noexcept { return read_file(std::fopen(path, "rb")); }
 #endif
 
 bool validate_utf8(const char* buf, size_t len) noexcept { return is_utf8(buf, len); }

@@ -87,7 +87,7 @@ jobs:
           where clang-cl && (
             for %%s in (14 17 20) do (
               echo REF clang-cl %%s
-              clang-cl /nologo /EHsc /O2 /W4 /WX /std:c++%%s /I Source -Wno-unused-command-line-argument Source\tfsjson\tfsjson.c Source\tfsjson\tfsjson_simdjson.cpp Source\RegressionTest\RegressionTest_Simdjson.cpp /Fe:clang_%%s.exe > clang_%%s.txt 2>&1 && clang_%%s.exe ..\tfsxml-RegressionTestingFiles\Json > run_clang_%%s.txt 2>&1 || echo REF failed
+              clang-cl /nologo /EHsc /O2 /W4 /WX /std:c++%%s /I Source -Wno-unused-command-line-argument /D_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH Source\tfsjson\tfsjson.c Source\tfsjson\tfsjson_simdjson.cpp Source\RegressionTest\RegressionTest_Simdjson.cpp /Fe:clang_%%s.exe > clang_%%s.txt 2>&1 && clang_%%s.exe ..\tfsxml-RegressionTestingFiles\Json > run_clang_%%s.txt 2>&1 || echo REF failed
               powershell -Command "Get-Content clang_%%s.txt -TotalCount 40 | ForEach-Object { 'REF ' + $_ }"
               if exist run_clang_%%s.txt powershell -Command "Get-Content run_clang_%%s.txt -TotalCount 60 | ForEach-Object { 'REF ' + $_ }"
             )

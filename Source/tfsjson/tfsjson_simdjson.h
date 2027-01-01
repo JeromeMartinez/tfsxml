@@ -754,7 +754,8 @@ struct state {
 
     error_code start(const char* buf, size_t len, size_t capacity) noexcept;
     void rewind() noexcept;
-    simdjson_inline place current() noexcept { return place(this, (unsigned)p.len, p.depth); }
+    simdjson_inline unsigned position() const noexcept { return (unsigned)p.len; } /* The content is less than 4 GiB */
+    simdjson_inline place current() noexcept { return place(this, position(), p.depth); }
     simdjson_inline place root_place() noexcept { return place(this, root, root_level); }
     simdjson_result<const char*> location() noexcept;
     bool is_finished() noexcept;
@@ -783,7 +784,7 @@ struct state {
         if (!TFSJSON_SIMDJSON_LIKELY(*v.start() == bracket)) {
             return INCORRECT_TYPE;
         }
-        if (TFSJSON_SIMDJSON_LIKELY(p.len == v.len() && !tfsjson_enter(&p))) {
+        if (TFSJSON_SIMDJSON_LIKELY(position() == v.len() && !tfsjson_enter(&p))) {
             v.enter();
             starts[v.level() >> 1] = v.len();
             return SUCCESS;
@@ -794,7 +795,7 @@ struct state {
     error_code enter_slow(place v) noexcept;
     /* Go back before the first element, if it is not already there */
     simdjson_inline error_code go_to_first(place v) noexcept { return TFSJSON_SIMDJSON_LIKELY(is_at_first(v)) ? SUCCESS : restart(v); }
-    simdjson_inline bool is_at_first(place v) const noexcept { return p.len == v.len() - 1 && !p.flags; }
+    simdjson_inline bool is_at_first(place v) const noexcept { return position() == v.len() - 1 && !p.flags; }
     error_code restart(place v) noexcept;
     /* Move to a value, flags are the ones of tfsjson_parser */
     void move(unsigned len, unsigned level, unsigned flags) noexcept;
@@ -802,7 +803,7 @@ struct state {
     /* String, number or literal. The current place is not changed if there is an error, or if the value is not at the current place
      * The type is tested with the first character, as type() does it, so it is done only once if the caller already requested the type */
     simdjson_inline error_code scalar(place v, ondemand::json_type type, tfsjson_string& s) noexcept {
-        if (TFSJSON_SIMDJSON_LIKELY(type_of(v) == type) && TFSJSON_SIMDJSON_LIKELY(p.len == v.len() && !tfsjson_value(&p, &s))) {
+        if (TFSJSON_SIMDJSON_LIKELY(type_of(v) == type) && TFSJSON_SIMDJSON_LIKELY(position() == v.len() && !tfsjson_value(&p, &s))) {
             return SUCCESS;
         }
         return scalar_slow(v, type, s);
@@ -820,7 +821,7 @@ struct state {
     /* Most usual numbers: only digits and at most one decimal separator which is not the last character (flags), no useless 0 at the start,
      * and at least 2 characters after for reading the first 2 digits and what follows the number */
     static simdjson_inline bool is_usual(place v, const tfsjson_string& s, bool is_negative) noexcept {
-        if (!TFSJSON_SIMDJSON_LIKELY(s.flags & ~0x2FU && s.len + 1 < v.len())) {
+        if (!TFSJSON_SIMDJSON_LIKELY(s.flags & ~0x2FU && (unsigned)s.len + 1 < v.len())) {
             return false;
         }
         /* First digit then next character: from 0x000A to 0x09FF if it is valid */
@@ -939,7 +940,7 @@ struct state {
 private:
     friend class walk;
     /* The array or object at this place is entered (and maybe left), the current place is in it */
-    bool is_entered(place v) const noexcept { return starts[v.level() >> 1] == v.len() && p.len < v.len(); }
+    bool is_entered(place v) const noexcept { return starts[v.level() >> 1] == v.len() && position() < v.len(); }
     bool is_in(place v) const noexcept { return p.depth >= v.level() && starts[v.level() >> 1] == v.len(); }
     error_code set_error(error_code e) noexcept;
     error_code start_at_root(place v) noexcept;
@@ -1740,7 +1741,7 @@ public:
         object_position x;
         internal::state* it;
         if (!internal::access<Self>::get(static_cast<const Self&>(*this), it)) {
-            x.len = (unsigned)it->p.len;
+            x.len = it->position();
             x.level = it->p.depth;
             x.flags = it->p.flags;
         }
@@ -1914,7 +1915,7 @@ public:
         if (!TFSJSON_SIMDJSON_LIKELY(!status)) {
             return error_code(status);
         }
-        return ondemand::value(internal::place(it, (unsigned)it->p.len, level));
+        return ondemand::value(internal::place(it, it->position(), level));
     }
     simdjson_inline array_iterator& operator++() noexcept { status = TFSJSON_SIMDJSON_LIKELY(!status) ? it->next(level, ']') : (int)internal::state::finished; return *this; }
     simdjson_inline bool operator==(const array_iterator&) const noexcept { return at_end(); }
@@ -1944,7 +1945,7 @@ public:
         if (!TFSJSON_SIMDJSON_LIKELY(!status)) {
             return error_code(status);
         }
-        return field(it->n, internal::place(it, (unsigned)it->p.len, level));
+        return field(it->n, internal::place(it, it->position(), level));
     }
     simdjson_inline object_iterator& operator++() noexcept { status = TFSJSON_SIMDJSON_LIKELY(!status) ? it->next(level, '}') : (int)internal::state::finished; return *this; }
     simdjson_inline bool operator==(const object_iterator&) const noexcept { return at_end(); }

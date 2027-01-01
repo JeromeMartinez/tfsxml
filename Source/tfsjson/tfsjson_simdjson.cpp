@@ -866,7 +866,7 @@ error_code state::start(const char* buf, size_t len, size_t total) noexcept {
     }
     begin = p.buf;
     end = begin + (size_t)p.len;
-    root = (unsigned)p.len;
+    root = position();
     capacity = (total > len ? total : len) - (size_t)(begin - buf);
     last_32 = last_end = 0; /* Known with the first string */
     decoded_end = 3; /* See read_text_by_blocks() */
@@ -944,7 +944,7 @@ static tfsjson_parser parser_at(place v) { return parser_at(v.start(), v.len());
 /* Move to another place. An array or object containing this place is still the current one of its level only if this is known, else it is not
  * an error: functions of this array or object restart from its first element */
 void state::move(unsigned len, unsigned level, unsigned flags) noexcept {
-    const bool is_before = p.len <= len;
+    const bool is_before = position() <= len;
     unsigned types = 0, i = level >> 1;
     if (is_before && p.depth >= level && starts[i] > len && p.depth - level < 2 * 31) {
         types = p.types >> ((p.depth - level) >> 1);
@@ -1072,7 +1072,7 @@ error_code state::restart(place v) noexcept {
 error_code state::failed(place v, error_code e) noexcept {
     tfsjson_parser t = parser_at(v);
     tfsjson_string s;
-    if (!error && read_again != v.len() && p.len < v.len() && p.depth == v.level() && !tfsjson_value(&t, &s) && p.len == t.len) {
+    if (!error && read_again != v.len() && position() < v.len() && p.depth == v.level() && !tfsjson_value(&t, &s) && p.len == t.len) {
         move(v.len(), v.level(), is_pending);
     }
     return e;
@@ -1123,7 +1123,7 @@ error_code state::find_unordered(place v, text_view key) noexcept {
         is_first = true;
     }
     SIMDJSON_TRY(leave(v.level()));
-    initial = (unsigned)p.len;
+    initial = position();
     flags = p.flags;
     while (!(status = next(v.level(), '}'))) {
         if (is_same(n, key)) {
@@ -1136,7 +1136,7 @@ error_code state::find_unordered(place v, text_view key) noexcept {
 
     /* From the start, up to the same place */
     SIMDJSON_TRY(restart(v));
-    while (!(status = next(v.level(), '}')) && p.len >= initial) {
+    while (!(status = next(v.level(), '}')) && position() >= initial) {
         if (is_same(n, key)) {
             return SUCCESS;
         }
@@ -1220,7 +1220,7 @@ error_code state::raw_json(place v, text_view& result) noexcept {
         result = v.level() == root_level ? trimmed(raw_token(v)) : raw_token(v);
         return SUCCESS;
     }
-    if (p.len == v.len() && !tfsjson_enter(&p)) {
+    if (position() == v.len() && !tfsjson_enter(&p)) {
         starts[inside.level() >> 1] = v.len();
     }
     if (is_in(inside)) {

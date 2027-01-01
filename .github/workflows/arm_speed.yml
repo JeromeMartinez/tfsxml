@@ -11,7 +11,7 @@ jobs:
     strategy:
       matrix:
         os: [ubuntu-26.04]
-        Copy: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
+        Copy: [1, 2, 3, 4, 5, 6, 7, 8]
       fail-fast: false
     steps:
       - uses: actions/checkout@v6
@@ -20,14 +20,14 @@ jobs:
           echo "REF $(lscpu | grep -E 'Model name' | head -1)"
           cd Source/Bench
           export CF="-march=x86-64 -mtune=generic"
-          python3 Variants/hv.py "J0 R0 Rd Rl" 8 3
+          python3 Variants/hv.py "J0 Rl Rm" 8 3
 
   Windows:
     runs-on: ${{ matrix.os }}
     strategy:
       matrix:
         os: [windows-2025-vs2026]
-        Copy: [1, 2, 3, 4, 5]
+        Copy: [1, 2, 3, 4]
       fail-fast: false
     steps:
       - uses: actions/checkout@v6
@@ -42,3 +42,24 @@ jobs:
           echo "REF Model name: $(powershell -Command '(Get-CimInstance Win32_Processor).Name' | head -1)"
           echo "REF Windows"
           bash Variants/win.sh 10
+
+  Tables:
+    runs-on: ${{ matrix.os }}
+    strategy:
+      matrix:
+        os: [ubuntu-26.04-arm, ubuntu-26.04]
+        Copy: [1, 2, 3, 4]
+      fail-fast: false
+    steps:
+      - uses: actions/checkout@v6
+      - name: Tables
+        run: |
+          echo "REF $(lscpu | grep -E 'Model name' | head -1)"
+          echo "REF cible $(gcc -Q --help=target 2>/dev/null | grep -E '^ *-m(arch|tune|cpu)=' | tr -s ' \t\n' ' ')"
+          cd Source/Bench
+          [ "$(uname -m)" = x86_64 ] && export HUGE=
+          for f in xml json; do
+              make bench-$f > table.txt 2> errors.txt || true
+              tail -5 errors.txt
+              sed 's/^/REF /' table.txt
+          done

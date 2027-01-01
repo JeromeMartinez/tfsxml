@@ -53,7 +53,8 @@ SOFTWARE.
  *
  * priv strings: 1 if the last string of an array is not short, the next ones are probably similar (only for choosing the fastest code, with AVX2)
  *
- * priv after: with AVX2, address of the element following the announced value if this value is a short string, else this address is not the right one.
+ * priv after: with AVX2, probable address of the element following the announced value: after the next quote if this value is a string,
+ * else before the next name (whitespaces included, supposed to be as many as before the current name).
  * It is only compared with the real address, see tfsjson_position()
  */
 #define TFSJSON_FLAG_IS_PENDING     (1U << 0)
@@ -1210,6 +1211,7 @@ TFSJSON_AVX2 static int tfsjson_next_avx2(tfsjson_parser* priv, tfsjson_string* 
         const char* const name = p + start + 1;
         unsigned short end;
         unsigned type;
+        *(volatile uint64_t*)&priv->after = start; /* For below, this is faster than keeping it in a register */
         stop = _tzcnt_u64(stop);
         p += stop;
         quotes = quotes >> stop >> 2;
@@ -1237,7 +1239,12 @@ TFSJSON_AVX2 static int tfsjson_next_avx2(tfsjson_parser* priv, tfsjson_string* 
         tfsjson_move(priv, p);
         priv->flags = TFSJSON_FLAG_IS_PENDING;
         priv->known = quotes;
-        priv->after = (uint64_t)p + _tzcnt_u64(quotes ^ 1) + 2; /* After its closing quote and the comma */
+        if (quotes & 1) {
+            priv->after = (uint64_t)p + _tzcnt_u64(quotes ^ 1) + 2; /* After the closing quote and the comma */
+        }
+        else {
+            priv->after = (uint64_t)p + _tzcnt_u64(quotes) - *(volatile uint64_t*)&priv->after; /* Before the next name */
+        }
         return 0;
     }
     if (start == 32 && p - priv->buf < 32 && priv->len >= 33 + TFSJSON_NEXT_MIN) {

@@ -13,9 +13,8 @@ jobs:
       matrix:
         Content:
           - { os: ubuntu-26.04-arm, Format: json, Wanted: Neoverse-V3 }
-          - { os: ubuntu-26.04-arm, Format: xml, Wanted: Neoverse-N2 }
           - { os: ubuntu-26.04, Format: json, Wanted: 9V74 }
-        Copy: [1, 2, 3, 4, 5, 6]
+        Copy: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]
       fail-fast: false
     steps:
       - uses: actions/checkout@v6

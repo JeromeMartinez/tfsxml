@@ -23,17 +23,21 @@ jobs:
         shell: bash
         working-directory: Source/Bench
         run: |
-          for v in F2 Fj; do
-            for f in tfsxml_find_content_avx2 tfsxml_decode_avx2 tfsxml_skip_avx2 tfsxml_next; do
-              [ $v = Fj ] && [ $f != tfsxml_next ] && continue
-              echo "ASM $v $f"
-              tr -d '\r' < w/$v.cod | awk -v f=$f '$1==f && $2=="PROC"{p=1} p && !/^;/ && NF{print "ASM   " $0} $1==f && $2=="ENDP"{p=0}'
+          show() {
+            for f in $2; do
+              echo "ASM $1 $f"
+              tr -d '\r' < w/$1.cod | awk -v f=$f '$1==f && $2=="PROC"{p=1} p && !/^;/ && NF{print "ASM   " $0} $1==f && $2=="ENDP"{p=0}'
             done
-          done
+          }
+          show probe "tfsxml_detect_avx2 tfsxml_find_content"
+          show PM "tfsjson_next tfsjson_next_avx2 tfsjson_value tfsjson_to_bool tfsjson_to_double_short"
+          show Ft "tfsxml_next"
+          show Fm "tfsxml_next"
       - name: Measure
         shell: bash
         working-directory: Source/Bench
         run: |
           echo "REF Model name: $(powershell -Command '(Get-CimInstance Win32_Processor).Name' | head -1)"
+          for p in p/*.exe; do echo "REF $(basename $p .exe)"; ./$p | tr -d '\r'; done
           echo "REF Windows, C"
           bash Variants/win.sh 6

@@ -282,6 +282,15 @@ private:
         CHECK(is(element("[-123456789012345678]").value.get_int64(), -123456789012345678LL));
         CHECK(is(element("[\"-12\"]").value.get_int64_in_string(), -12));
 
+        /* Integer which is in the range of double or not */
+        for (size_t count = 307; count < 312; count++) {
+            const std::string integer = "1" + std::string(count, '0');
+            const simdjson::error_code expected = count > 308 ? simdjson::NUMBER_ERROR : simdjson::SUCCESS;
+            CHECK(content("[" + integer + "]").validate() == expected && content(integer + " ").validate() == expected && content("{\"a\":-" + integer + "}").validate() == expected);
+            CHECK(element("[" + integer + "]").value.get_double().error() == expected && is(element("[" + integer + "]").value.get_number(), simdjson::BIGINT_ERROR));
+        }
+
+#ifndef TFSJSON_NO_LIBC /* Else the last digits may be different */
         /* Nearest float, and not the nearest double which is then rounded: middle of 2 float numbers, and of the biggest one and what would be the next one */
         CHECK(is(element("[1.000000059604644775390625]").value.get_float(), 1.0F));
         CHECK(is(element("[1.00000005960464477539062500000000000000000001]").value.get_float(), 1.00000011920928955F));
@@ -289,6 +298,7 @@ private:
         CHECK(is(element("[-340282356779733661637539395458142568447]").value.get_float(), -340282346638528859811704183484516925440.0F));
         CHECK(is(element("[340282356779733661637539395458142568448]").value.get_float(), simdjson::NUMBER_ERROR));
         CHECK(is(element("[340282356779733661637539395458142568448]").value.get_double(), 340282356779733661637539395458142568448.0));
+#endif
     }
 
     void strings()

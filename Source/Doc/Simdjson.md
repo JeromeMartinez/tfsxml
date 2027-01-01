@@ -152,7 +152,9 @@ sequences are. Usual numbers are converted by tfsjson, the rules of JSON and the
 limits of the types are then checked, or the C library is called.
 
 Same options as tfsjson for not using SIMD instructions (`TFSJSON_NO_AVX2`,
-`TFSJSON_NO_SSE2`, `TFSJSON_NO_NEON`, `TFSJSON_NO_WORD`).
+`TFSJSON_NO_SSE2`, `TFSJSON_NO_NEON`, `TFSJSON_NO_WORD`). If tfsjson is built with
+`TFSJSON_NO_LIBC`, the last digits of a floating-point number of more than 15 digits
+may be different.
 
 ## Tests
 

@@ -412,7 +412,8 @@ WebAssembly:
   best of 2 ways to manage the memory freed after a big content (kept by the program, or given back to the system) is used.
 - Most of the other libraries do more: they check the content, and some of them create a tree which can be read several times
   and in any order.
-- tinyxml2 layer: same program as the one for tinyxml2, built with `tfsxml_tinyxml2.h`.
+- tinyxml2 and simdjson layers: same programs as the ones for tinyxml2 and simdjson, built with `tfsxml_tinyxml2.h` and
+  `tfsjson_simdjson.h`.
 - RapidJSON, DOM: a tree with all the values is created, then read. SAX: no tree, a function of the caller is
   called for each value ("events"). Its option for SSE2 or NEON is used, SSE2 is converted by Emscripten with WebAssembly.
 - tfsxml and tfsjson use SSE2, which is available with all the x86-64 processors, and AVX2 for the members of the JSON

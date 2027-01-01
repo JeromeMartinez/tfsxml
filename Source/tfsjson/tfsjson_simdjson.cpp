@@ -1325,10 +1325,16 @@ error_code state::validate() noexcept {
     walk x(root_place());
     walk::event e = walk::null;
     do {
-        const error_code result = x.next(e);
-        if (result && result != BIGINT_ERROR) {
-            return result;
+        error_code result = x.next(e);
+        if (result == BIGINT_ERROR) { /* Valid if it is not too big for double */
+            tfsjson_string number;
+            double y;
+            result = read_double(x.raw, end, false, number);
+            if (tfsjson_to_double(&number, &y)) {
+                result = NUMBER_ERROR;
+            }
         }
+        SIMDJSON_TRY(result);
     }
     while (e != walk::finished);
     return SUCCESS;

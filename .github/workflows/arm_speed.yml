@@ -6,100 +6,21 @@ on:
 
 jobs:
 
-  VisualStudio:
+  Tables:
+    runs-on: ${{ matrix.os }}
     strategy:
       matrix:
-        include:
-          - os: windows-2022
-            solution: Project/MSVC2022/tfsxml.sln
-          - os: windows-2025-vs2026
-            solution: Project/MSVC2026/tfsxml.slnx
+        os: [ubuntu-26.04-arm, ubuntu-26.04]
+        Copy: [1, 2, 3, 4, 5, 6, 7, 8]
       fail-fast: false
-    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v6
-      - run: git clone --depth=1 --branch Fair_Benchmark https://github.com/JeromeMartinez/tfsxml-RegressionTestingFiles.git ../tfsxml-RegressionTestingFiles
-        shell: bash
-      - name: Compile
-        shell: pwsh
+      - name: Tables
         run: |
-          $msbuild = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -requires Microsoft.Component.MSBuild -find "MSBuild\**\Bin\MSBuild.exe" | Select-Object -First 1
-          $failed = 0
-          foreach ($platform in "x64", "Win32", "ARM64") {
-            foreach ($configuration in "Release", "Debug") {
-              Write-Output "REF $platform $configuration"
-              & $msbuild "${{ matrix.solution }}" /m /nologo /verbosity:minimal /p:Configuration=$configuration /p:Platform=$platform | ForEach-Object { if ($_ -match "warning|error") { "REF $_" } else { $_ } }
-              if ($LASTEXITCODE) { $failed = 1 }
-            }
-          }
-          exit $failed
-      - name: Check
-        if: ${{ !cancelled() }}
-        shell: pwsh
-        run: |
-          $files = Resolve-Path ../tfsxml-RegressionTestingFiles
-          $root = Split-Path "${{ matrix.solution }}"
-          $failed = 0
-          foreach ($exe in Get-ChildItem $root -Recurse -Filter "RegressionTest_*.exe" | Where-Object { $_.FullName -notmatch "\\ARM64\\" }) {
-            [string[]]$arguments = if ($exe.Name -match "Simdjson") { @("$files\Json") } elseif ($exe.Name -match "TinyXml2") { @("$files\TinyXml2") } else { @() }
-            Write-Output "REF $($exe.FullName)"
-            & $exe.FullName @arguments | ForEach-Object { "REF $_" }
-            if ($LASTEXITCODE) { $failed = 1; Write-Output "REF code $LASTEXITCODE" }
-          }
-          exit $failed
-
-  Standards:
-    strategy:
-      matrix:
-        include:
-          - os: windows-2022
-            arch: x64
-          - os: windows-2022
-            arch: x64_x86
-          - os: windows-2025-vs2026
-            arch: x64
-          - os: windows-2025-vs2026
-            arch: x64_x86
-          - os: windows-11-arm
-            arch: arm64
-      fail-fast: false
-    runs-on: ${{ matrix.os }}
-    steps:
-      - uses: actions/checkout@v6
-      - run: git clone --depth=1 --branch Fair_Benchmark https://github.com/JeromeMartinez/tfsxml-RegressionTestingFiles.git ../tfsxml-RegressionTestingFiles
-        shell: bash
-      - name: Compile and check
-        shell: cmd
-        run: |
-          for /f "usebackq delims=" %%i in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -property installationPath`) do call "%%i\VC\Auxiliary\Build\vcvarsall.bat" ${{ matrix.arch }}
-          cl /nologo /c /O2 /W4 /WX /I Source Source\tfsjson\tfsjson.c /Fo:c.obj
-          for %%s in (14 17 20 latest) do (
-            echo REF cl %%s
-            cl /nologo /EHsc /O2 /W4 /WX /permissive- /std:c++%%s /I Source Source\tfsjson\tfsjson_simdjson.cpp Source\RegressionTest\RegressionTest_Simdjson.cpp c.obj /Fe:cl_%%s.exe > cl_%%s.txt 2>&1 && cl_%%s.exe ..\tfsxml-RegressionTestingFiles\Json > run_cl_%%s.txt 2>&1 || echo REF failed
-            powershell -Command "Get-Content cl_%%s.txt -TotalCount 40 | ForEach-Object { 'REF ' + $_ }"
-            if exist run_cl_%%s.txt powershell -Command "Get-Content run_cl_%%s.txt -TotalCount 60 | ForEach-Object { 'REF ' + $_ }"
-          )
-          echo REF cl, library in C++14 and programs in C++20, without exceptions, Debug
-          cl /nologo /c /EHsc /O2 /W4 /WX /std:c++14 /I Source Source\tfsjson\tfsjson_simdjson.cpp /Fo:l14.obj
-          cl /nologo /EHsc /O2 /W4 /WX /std:c++20 /I Source Source\RegressionTest\RegressionTest_Simdjson.cpp l14.obj c.obj /Fe:mix.exe > mix.txt 2>&1 && mix.exe ..\tfsxml-RegressionTestingFiles\Json > run_mix.txt 2>&1 || echo REF failed
-          powershell -Command "Get-Content mix.txt -TotalCount 40 | ForEach-Object { 'REF ' + $_ }"
-          if exist run_mix.txt powershell -Command "Get-Content run_mix.txt -TotalCount 60 | ForEach-Object { 'REF ' + $_ }"
-          where clang-cl && (
-            for %%s in (14 17 20) do (
-              echo REF clang-cl %%s
-              clang-cl /nologo /EHsc /O2 /W4 /WX /std:c++%%s /I Source ${{ matrix.arch == 'x64_x86' && '-m32' || '' }} -Wno-unused-command-line-argument /D_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH Source\tfsjson\tfsjson.c Source\tfsjson\tfsjson_simdjson.cpp Source\RegressionTest\RegressionTest_Simdjson.cpp /Fe:clang_%%s.exe > clang_%%s.txt 2>&1 && clang_%%s.exe ..\tfsxml-RegressionTestingFiles\Json > run_clang_%%s.txt 2>&1 || echo REF failed
-              powershell -Command "Get-Content clang_%%s.txt -TotalCount 40 | ForEach-Object { 'REF ' + $_ }"
-              if exist run_clang_%%s.txt powershell -Command "Get-Content run_clang_%%s.txt -TotalCount 60 | ForEach-Object { 'REF ' + $_ }"
-            )
-          )
-          exit /b 0
-      - name: MinGW
-        shell: bash
-        run: |
-          which g++ || exit 0
-          echo "REF $(g++ --version | head -1)"
-          for std in 11 17 20; do
-            gcc -O2 -ISource -c Source/tfsjson/tfsjson.c -o c.o
-            g++ -std=c++$std -O2 -Wall -Wextra -ISource Source/tfsjson/tfsjson_simdjson.cpp Source/RegressionTest/RegressionTest_Simdjson.cpp c.o -o mingw_$std.exe 2>&1 | head -60 | sed 's/^/REF /'
-            ./mingw_$std.exe ../tfsxml-RegressionTestingFiles/Json 2>&1 | head -40 | sed 's/^/REF /'
-          done
+          echo "REF $(lscpu | grep -E 'Model name' | head -1)"
+          echo "REF cible $(gcc -Q --help=target 2>/dev/null | grep -E '^ *-m(arch|tune|cpu)=' | tr -s ' \t\n' ' ')"
+          cd Source/Bench
+          [ "$(uname -m)" = x86_64 ] && export HUGE=
+          make bench-json > table.txt 2> errors.txt || true
+          tail -5 errors.txt
+          sed 's/^/REF /' table.txt

@@ -80,6 +80,21 @@ std::string dump_all(const std::string& data)
     return out + "#### minify(), strip_comments(), validate_utf8() and streams\n" + compat::dump_tools(data, !error, 0);
 }
 
+/* With TFSJSON_NO_LIBC, the last digits may be different if a number has more than 15 digits */
+bool is_exact(const std::string& data)
+{
+#ifdef TFSJSON_NO_LIBC
+    unsigned digits = 0;
+    for (size_t i = 0; i < data.size() && digits <= 15; i++) {
+        digits = data[i] >= '0' && data[i] <= '9' ? digits + 1 : data[i] == '.' ? digits : 0;
+    }
+    return digits <= 15;
+#else
+    (void)data;
+    return true;
+#endif
+}
+
 /* FNV-1a */
 std::string hash(const std::string& s)
 {
@@ -187,6 +202,12 @@ private:
         }
         if (!choice(4)) {
             out += '-';
+        }
+        if (!choice(100)) {
+            /* Integer near the limit of double */
+            out += (char)('1' + choice(9));
+            digits(300 + choice(12));
+            return;
         }
         if (!choice(8)) {
             out += '0';
@@ -499,7 +520,7 @@ int main(int argc, char* argv[])
             std::string line = hash(dump) + ' ' + (files[j].size() > directory.size() ? files[j].substr(directory.size() + 1) : files[j]) + '\n';
             std::replace(line.begin(), line.end(), '\\', '/');
             result += line;
-            if (is_expected) {
+            if (is_expected && is_exact(data)) {
                 hashes++;
                 if (('\n' + expected).find('\n' + line) == std::string::npos) {
                     printf("FAILED: %s, results different from the ones of Simdjson.txt (--dump prints them)\n", files[j].c_str());

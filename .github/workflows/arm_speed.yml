@@ -20,12 +20,12 @@ jobs:
           echo "REF $(lscpu | grep -E 'Model name' | head -1)"
           cd Source/Bench/Variants/dec
           for d in real esc long; do
-            echo "REF $d.json"; bash run.sh json "Cm Dh Dq" 8 3 "" $d.json
-            echo "REF $d.xml"; bash run.sh xml "Hp Ik In" 8 3 "" $d.xml
+            echo "REF $d.json"; bash run.sh json "Cm Dw Dy Ea" 8 3 "" $d.json
+            echo "REF $d.xml"; bash run.sh xml "Hp In Ip Ja" 8 3 "" $d.xml
           done
           if [ "$(uname -m)" = x86_64 ]; then
-            echo "REF SSE2 real.json"; bash run.sh json "Cm Dh Dq" 8 3 -DTFSJSON_NO_AVX2 real.json
-            echo "REF SSE2 real.xml"; bash run.sh xml "Hp Ik In" 8 3 -DTFSXML_NO_AVX2 real.xml
+            echo "REF SSE2 real.json"; bash run.sh json "Cm Dw Dy Ea" 8 3 -DTFSJSON_NO_AVX2 real.json
+            echo "REF SSE2 real.xml"; bash run.sh xml "Hp In Ip Ja" 8 3 -DTFSXML_NO_AVX2 real.xml
           fi
 
   Windows:

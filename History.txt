@@ -15,8 +15,9 @@ x tfsxml_enter: at most 1023 levels can be entered, -1 is returned for a deeper 
 + Faster (more than 2 times for reading a whole content): content is searched by blocks of 16 bytes, or 64 bytes if it is long, with SSE2 on x86-64
   processors (AVX2 for long contents if the processor has it, checked at runtime), NEON on ARM64 processors and the SIMD instructions of WebAssembly
   (-msimd128), by words of 8 bytes on other 64-bit processors (TFSXML_NO_AVX2, TFSXML_NO_SSE2, TFSXML_NO_NEON, TFSXML_NO_WORD, and same with TFSJSON,
-  for not using them), short names, attributes and texts have a dedicated code, which lets the processor predict the length of names and indentations,
-  numbers are converted without strtod() if possible, decoding in a buffer searches and copies at the same time
+  for not using them), short names, attributes and texts have a dedicated code, which lets the processor predict the length of names and indentations
+  (also with attributes on their own line, deep indentations, empty arrays and objects, lists of strings...), numbers are converted without strtod()
+  if possible, decoding in a buffer searches and copies at the same time
 + tfsxml: elements not read are skipped by blocks of 64 bytes, finding a value is 2 times faster
 + tinyxml2 compatibility layer: more than 2 times faster, less memory: names and values are used, and decoded if possible, directly in the copy of the
   content made by the layer (were always copied again)

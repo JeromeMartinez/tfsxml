@@ -221,8 +221,7 @@ static void tfsjson_move(tfsjson_parser* priv, const char* p) {
         #define tfsjson_detect()
     #elif defined(__GNUC__) && ((defined(__clang__) && __clang_major__ >= 4) || (!defined(__clang__) && __GNUC__ >= 8))
         #define TFSJSON_AVX2 __attribute__((target("avx2,bmi,bmi2")))
-        #include <cpuid.h>
-        #define tfsjson_cpuid(info, leaf) __cpuid_count(leaf, 0, info[0], info[1], info[2], info[3])
+        #define tfsjson_cpuid(info, leaf) __asm__ __volatile__("cpuid" : "=a"(info[0]), "=b"(info[1]), "=c"(info[2]), "=d"(info[3]) : "a"(leaf), "c"(0))
         #define tfsjson_get(known)        __atomic_load_n(&known, __ATOMIC_RELAXED)
         #define tfsjson_set(known, value) __atomic_store_n(&known, value, __ATOMIC_RELAXED)
         static unsigned tfsjson_xgetbv(void) {

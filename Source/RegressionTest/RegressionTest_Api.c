@@ -757,15 +757,15 @@ static void test_long_items(void) {
         Comparison, decoding in a buffer, conversions
 ------------------------------------------------------------------------- **/
 
-static int int64_is(const char* s, int64_t expected) {
+static int int64_is(const char* s, tfsxml_int64 expected) {
     const tfsxml_string a = make(s);
-    int64_t result = 42;
+    tfsxml_int64 result = 42;
     return !tfsxml_to_int64(&a, &result) && result == expected;
 }
 
-static int uint64_is(const char* s, uint64_t expected) {
+static int uint64_is(const char* s, tfsxml_uint64 expected) {
     const tfsxml_string a = make(s);
-    uint64_t result = 42;
+    tfsxml_uint64 result = 42;
     return !tfsxml_to_uint64(&a, &result) && result == expected;
 }
 
@@ -778,8 +778,8 @@ static int double_is(const char* s, double expected) {
 /* Result is not modified if the content is not converted */
 static int is_not_number(const char* s, int with_double) {
     const tfsxml_string a = make(s);
-    int64_t i = 42;
-    uint64_t u = 42;
+    tfsxml_int64 i = 42;
+    tfsxml_uint64 u = 42;
     double d = 42;
     return tfsxml_to_int64(&a, &i) == -1 && i == 42 && tfsxml_to_uint64(&a, &u) == -1 && u == 42
         && (!with_double || (tfsxml_to_double(&a, &d) == -1 && d == 42));
@@ -796,18 +796,18 @@ static void test_conversions(void) {
         "", " ", "-", "+", "a", "1a", "a1", "--1", "+-1", "1 2", ".", "-.", "e1", "1e", "1e+", "1e1.5", "1.2.3", "0x10", "1,5", "inf", "nan", "null", "true"
     };
     static const char* const not_integers[] = { "1.0", "1e3", "0.5", "18446744073709551616", "99999999999999999999999" };
-    const uint64_t int64_max = ~(uint64_t)0 >> 1;
-    const int64_t int64_min = -(int64_t)int64_max - 1;
+    const tfsxml_uint64 int64_max = ~(tfsxml_uint64)0 >> 1;
+    const tfsxml_int64 int64_min = -(tfsxml_int64)int64_max - 1;
     tfsxml_string a;
-    int64_t i64 = 42;
-    uint64_t u64 = 42;
+    tfsxml_int64 i64 = 42;
+    tfsxml_uint64 u64 = 42;
     double d = 42;
     int i;
     unsigned pos;
 
     CHECK(int64_is("0", 0) && int64_is("-0", 0) && int64_is("12", 12) && int64_is("-12", -12) && int64_is("+7", 7) && int64_is(" \t\r\n12 \n", 12) && int64_is("0012", 12));
-    CHECK(int64_is("9223372036854775807", (int64_t)int64_max) && int64_is("-9223372036854775808", int64_min));
-    CHECK(uint64_is("0", 0) && uint64_is("-0", 0) && uint64_is("18446744073709551615", ~(uint64_t)0));
+    CHECK(int64_is("9223372036854775807", (tfsxml_int64)int64_max) && int64_is("-9223372036854775808", int64_min));
+    CHECK(uint64_is("0", 0) && uint64_is("-0", 0) && uint64_is("18446744073709551615", ~(tfsxml_uint64)0));
     a = make("9223372036854775808");
     CHECK(tfsxml_to_int64(&a, &i64) == -1 && i64 == 42);
     a = make("-9223372036854775809");

@@ -138,14 +138,14 @@ enum tfsxml_state {
     #if defined(__GNUC__)
         #define tfsxml_first_bit(mask) ((size_t)(sizeof(mask) == 4 ? (unsigned)__builtin_ctz((unsigned)(mask)) : (unsigned)__builtin_ctzll(mask)))
     #else
-        static __forceinline size_t tfsxml_first_bit(uint64_t mask) {
+        static __forceinline size_t tfsxml_first_bit(tfsxml_uint64 mask) {
             unsigned long i;
             _BitScanForward64(&i, mask);
             return i;
         }
     #endif
     /* The highest bit of a byte is set if the byte is c (or is less than c, c <= 0x80). Bytes after the first one found may be wrong */
-    #define TFSXML_ALL(c)      (~(uint64_t)0 / 0xFF * (unsigned char)(c))
+    #define TFSXML_ALL(c)      (~(tfsxml_uint64)0 / 0xFF * (unsigned char)(c))
     #define TFSXML_ZERO(x)     (((x) - TFSXML_ALL(1)) & ~(x) & TFSXML_ALL(0x80))
     #define TFSXML_EQUAL(x, c) TFSXML_ZERO((x) ^ TFSXML_ALL(c))
     #define TFSXML_LESS(x, c)  (((x) - TFSXML_ALL(c)) & ~(x) & TFSXML_ALL(0x80))
@@ -190,7 +190,7 @@ enum tfsxml_state {
     #define TFSXML_NEON
     #include <arm_neon.h>
     typedef uint8x16_t tfsxml_block;
-    typedef uint64_t tfsxml_mask; /* 4 bits per byte */
+    typedef tfsxml_uint64 tfsxml_mask; /* 4 bits per byte */
     #define TFSXML_MASK(x)           vget_lane_u64(vreinterpret_u64_u8(vshrn_n_u16(vreinterpretq_u16_u8(x), 4)), 0)
     #define TFSXML_LOAD(x, p)        ((x) = vld1q_u8((const unsigned char*)(p)))
     #define TFSXML_STORE(p, x)       vst1q_u8((unsigned char*)(p), x)
@@ -203,8 +203,8 @@ enum tfsxml_state {
     #define TFSXML_FIRST(mask)       (tfsxml_first_bit(mask) >> 2)
     #define TFSXML_BEFORE(mask)      ((mask) - 1)
 #elif defined(TFSXML_WORD)
-    typedef uint64_t tfsxml_block;
-    typedef uint64_t tfsxml_mask;
+    typedef tfsxml_uint64 tfsxml_block;
+    typedef tfsxml_uint64 tfsxml_mask;
     #define TFSXML_LOAD(x, p)        memcpy(&(x), p, 8)
     #define TFSXML_STORE(p, x)       memcpy(p, &(x), 8)
     #define TFSXML_SAME(x, c)        TFSXML_EQUAL(x, c)
@@ -285,7 +285,7 @@ static TFSXML_INLINE int tfsxml_has_avx2(void) {
 
 #ifdef TFSXML_BLOCK_16
 /* Bit i is set if byte i of the 4 blocks, or of the 64 bytes at p, is c */
-static TFSXML_INLINE uint64_t tfsxml_find_in_blocks(const tfsxml_block* x, char c) {
+static TFSXML_INLINE tfsxml_uint64 tfsxml_find_in_blocks(const tfsxml_block* x, char c) {
 #ifdef TFSXML_NEON
     static const unsigned char bits[16] = { 1, 2, 4, 8, 16, 32, 64, 128, 1, 2, 4, 8, 16, 32, 64, 128 };
     const uint8x16_t all = vdupq_n_u8((unsigned char)c), bit = vld1q_u8(bits);
@@ -294,10 +294,10 @@ static TFSXML_INLINE uint64_t tfsxml_find_in_blocks(const tfsxml_block* x, char 
     const uint8x16_t sum = vpaddq_u8(vpaddq_u8(x0, x1), vpaddq_u8(x2, x3));
     return vgetq_lane_u64(vreinterpretq_u64_u8(vpaddq_u8(sum, sum)), 0);
 #else
-    return TFSXML_FIND(x[0], c) | TFSXML_FIND(x[1], c) << 16 | (uint64_t)(TFSXML_FIND(x[2], c) | TFSXML_FIND(x[3], c) << 16) << 32;
+    return TFSXML_FIND(x[0], c) | TFSXML_FIND(x[1], c) << 16 | (tfsxml_uint64)(TFSXML_FIND(x[2], c) | TFSXML_FIND(x[3], c) << 16) << 32;
 #endif
 }
-static uint64_t tfsxml_find_in_64(const char* p, char c) {
+static tfsxml_uint64 tfsxml_find_in_64(const char* p, char c) {
     tfsxml_block x[4];
     TFSXML_LOAD_4(x, p, 16, 32, 48);
     return tfsxml_find_in_blocks(x, c);
@@ -360,8 +360,8 @@ TFSXML_AVX2 static const char* tfsxml_find_content_avx2(const char* p, const cha
         const __m256i found_x = _mm256_cmpeq_epi8(x, all), found_y = _mm256_cmpeq_epi8(y, all);
         const __m256i reference_x = _mm256_cmpeq_epi8(x, all_reference), reference_y = _mm256_cmpeq_epi8(y, all_reference);
         if (_mm256_movemask_epi8(_mm256_or_si256(found_x, found_y))) {
-            const uint64_t found = (unsigned)_mm256_movemask_epi8(found_x) | (uint64_t)_mm256_movemask_epi8(found_y) << 32;
-            const uint64_t reference = (unsigned)_mm256_movemask_epi8(reference_x) | (uint64_t)_mm256_movemask_epi8(reference_y) << 32;
+            const tfsxml_uint64 found = (unsigned)_mm256_movemask_epi8(found_x) | (tfsxml_uint64)_mm256_movemask_epi8(found_y) << 32;
+            const tfsxml_uint64 reference = (unsigned)_mm256_movemask_epi8(reference_x) | (tfsxml_uint64)_mm256_movemask_epi8(reference_y) << 32;
 #ifdef _MSC_VER
             /* No jump before the last AVX2 instruction, else MSVC does not clean the registers after it, and the next SSE2 instructions are slow */
             *flags |= (unsigned)_mm256_movemask_epi8(references) | (reference & (found - 1)) ? TFSXML_REFERENCE : 0;
@@ -389,7 +389,7 @@ static const char* tfsxml_find_content(const char* p, const char* end, char c, u
             tfsxml_block x[4];
             TFSXML_LOAD_4(x, p, 16, 32, 48);
             if (TFSXML_MASK(TFSXML_SAME_4(x, c))) {
-                const uint64_t found = tfsxml_find_in_blocks(x, c);
+                const tfsxml_uint64 found = tfsxml_find_in_blocks(x, c);
                 *flags |= (tfsxml_find_in_blocks(x, '&') & (found - 1)) || TFSXML_MASK(references) ? TFSXML_REFERENCE : 0;
                 return p + tfsxml_first_bit(found);
             }
@@ -457,7 +457,7 @@ static const char* tfsxml_find_end(const char* p, const char* end, char c, int c
 #if defined(TFSXML_BLOCK_16) && !defined(TFSXML_NEON)
 typedef unsigned tfsxml_jump;
 #else
-typedef uint64_t tfsxml_jump;
+typedef tfsxml_uint64 tfsxml_jump;
 #endif
 #if defined(__aarch64__) && defined(__GNUC__) && !defined(__clang__) && __GNUC__ >= 9
     #define TFSXML_OFTEN(x) __builtin_expect_with_probability(!!(x), 1, 0.6) /* Else GCC moves the last jump away, and 2 more jumps are slower */
@@ -468,7 +468,7 @@ static TFSXML_INLINE size_t tfsxml_first_jump(tfsxml_jump found, int bits) {
 #ifndef __wasm__
     size_t i = 0;
     #define TFSXML_JUMP(count) \
-        if (TFSXML_OFTEN(!(found & (((uint64_t)1 << (count) * bits) - 1)))) { \
+        if (TFSXML_OFTEN(!(found & (((tfsxml_uint64)1 << (count) * bits) - 1)))) { \
             TFSXML_KEEP_JUMP(i); \
             i += count; \
             found >>= (count) * bits; \
@@ -517,7 +517,7 @@ static TFSXML_INLINE int tfsxml_short_name(const char* p, size_t* len, unsigned*
     size_t i;
     (void)expected;
     for (i = 0; i < TFSXML_SHORT; i += 8) {
-        uint64_t x;
+        tfsxml_uint64 x;
         memcpy(&x, p + i, 8);
         x = TFSXML_LESS(x, ' ' + 1) | TFSXML_EQUAL(x, '/') | TFSXML_EQUAL(x, '>');
         if (TFSXML_LIKELY(x)) {
@@ -599,7 +599,7 @@ static TFSXML_INLINE int tfsxml_short_text(const char* p, char c, size_t* len, u
     size_t i;
     *flags = 0;
     for (i = 0; i < TFSXML_SHORT; i += 8) {
-        uint64_t x, found;
+        tfsxml_uint64 x, found;
         memcpy(&x, p + i, 8);
         found = TFSXML_EQUAL(x, c);
         if (TFSXML_EQUAL(x, '&') & (found ^ (found - 1))) {
@@ -850,13 +850,13 @@ static TFSXML_GENERIC int tfsxml_leave_header(tfsxml_parser* priv) {
  * FIND(c) is the place of c in the 64 bytes at p, bit i is for byte i */
 #define TFSXML_SKIP_BLOCKS(FIND) \
     while (end - p >= 64) { \
-        uint64_t lower = FIND('<'); \
-        const uint64_t greater = FIND('>'), slash = FIND('/'), equal = FIND('='); \
+        tfsxml_uint64 lower = FIND('<'); \
+        const tfsxml_uint64 greater = FIND('>'), slash = FIND('/'), equal = FIND('='); \
         size_t done = 64; \
         while (lower) { \
             const size_t begin = tfsxml_first_bit(lower); \
-            const uint64_t after = ~(uint64_t)1 << (begin & 63); \
-            uint64_t last = greater & after, tag; \
+            const tfsxml_uint64 after = ~(tfsxml_uint64)1 << (begin & 63); \
+            tfsxml_uint64 last = greater & after, tag; \
             if (!last || (tag = after & (last ^ (last - 1)), begin >= 61 || p[begin + 1] == '!' || p[begin + 1] == '?')) { \
                 done = begin; \
                 break; \
@@ -882,7 +882,7 @@ static TFSXML_GENERIC int tfsxml_leave_header(tfsxml_parser* priv) {
             if (done == 64) { \
                 break; \
             } \
-            lower &= ~(uint64_t)0 << done; \
+            lower &= ~(tfsxml_uint64)0 << done; \
             done = 64; \
         } \
         if (!done) { \
@@ -893,9 +893,9 @@ static TFSXML_GENERIC int tfsxml_leave_header(tfsxml_parser* priv) {
     return p;
 
 /* Place of the end of a start tag having attributes, 0 if it is not in the 64 bytes or if it is not an usual tag */
-static TFSXML_INLINE uint64_t tfsxml_attributes_end(uint64_t quote, uint64_t space, uint64_t greater, uint64_t slash, uint64_t equal, size_t begin) {
-    const uint64_t after = ~(uint64_t)1 << begin;
-    uint64_t outside, last, tag;
+static TFSXML_INLINE tfsxml_uint64 tfsxml_attributes_end(tfsxml_uint64 quote, tfsxml_uint64 space, tfsxml_uint64 greater, tfsxml_uint64 slash, tfsxml_uint64 equal, size_t begin) {
+    const tfsxml_uint64 after = ~(tfsxml_uint64)1 << begin;
+    tfsxml_uint64 outside, last, tag;
 
     /* Bytes after an even count of quotes, quotes before the tag are not counted */
     outside = quote & after;
@@ -929,7 +929,7 @@ static const char* tfsxml_skip_blocks(const char* p, const char* end, unsigned* 
 
 #ifdef TFSXML_AVX2
 TFSXML_AVX2 static const char* tfsxml_skip_avx2(const char* p, const char* end, unsigned* level) {
-    #define TFSXML_FIND_64(c) ((uint64_t)TFSXML_FIND_32(TFSXML_LOAD_32(p + 32), _mm256_set1_epi8(c)) << 32 | TFSXML_FIND_32(TFSXML_LOAD_32(p), _mm256_set1_epi8(c)))
+    #define TFSXML_FIND_64(c) ((tfsxml_uint64)TFSXML_FIND_32(TFSXML_LOAD_32(p + 32), _mm256_set1_epi8(c)) << 32 | TFSXML_FIND_32(TFSXML_LOAD_32(p), _mm256_set1_epi8(c)))
     TFSXML_SKIP_BLOCKS(TFSXML_FIND_64)
     #undef TFSXML_FIND_64
 }
@@ -1961,7 +1961,7 @@ static unsigned tfsxml_decode_direct(char* out, const char* p, unsigned len) {
 #define TFSXML_STORE_32(p, x) _mm256_storeu_si256((__m256i*)(void*)(p), x)
 #define TFSXML_LOAD_64(x, p)  ((x)[0] = TFSXML_LOAD_32(p), (x)[1] = TFSXML_LOAD_32((p) + 32))
 #define TFSXML_STORE_64(p, x) (TFSXML_STORE_32(p, (x)[0]), TFSXML_STORE_32((p) + 32, (x)[1]))
-#define TFSXML_FIND_ALL(x)    (TFSXML_FIND_32((x)[0], ampersand) | (uint64_t)TFSXML_FIND_32((x)[1], ampersand) << 32)
+#define TFSXML_FIND_ALL(x)    (TFSXML_FIND_32((x)[0], ampersand) | (tfsxml_uint64)TFSXML_FIND_32((x)[1], ampersand) << 32)
 #define TFSXML_FIND_64(x)     TFSXML_FIND_ALL(x)
 #else
 #define TFSXML_LOAD_64(x, p)  TFSXML_LOAD_4(x, p, 16, 32, 48)
@@ -1972,7 +1972,7 @@ static unsigned tfsxml_decode_direct(char* out, const char* p, unsigned len) {
 /* Decode a reference without call if it is a usual entity, return its length. 9 bytes are read */
 static TFSXML_INLINE unsigned tfsxml_decode_usual(const char* p, const char* end, char** out) {
     const char* const entity = tfsxml_entity(p);
-    uint64_t u, v;
+    tfsxml_uint64 u, v;
     unsigned reference_len = (unsigned)entity[7], utf8_len;
     memcpy(&u, p + 1, 8);
     memcpy(&v, entity, 8);
@@ -2001,7 +2001,7 @@ static unsigned tfsxml_decode_blocks(char* out, const char* p, unsigned len, int
     char tail[128], small[128];
     char* const tail_end = tail + (len < 64 ? len : 64);
     char* real_out = NULL;
-    uint64_t found = 0, last;       /* A bit per byte, from block for found, in the last bytes for last */
+    tfsxml_uint64 found = 0, last;  /* A bit per byte, from block for found, in the last bytes for last */
     unsigned last_len = len, count; /* last_len is 63 at most because there is also a bit for the end */
 #ifdef TFSXML_AVX2
     const __m256i ampersand = _mm256_set1_epi8('&');
@@ -2047,13 +2047,13 @@ static unsigned tfsxml_decode_blocks(char* out, const char* p, unsigned len, int
         last = tfsxml_find_in_blocks(y, '&');
         last = (last & 0xFFFF) | (last >> 16 & 0xFFFF) << a | (last >> 32 & 0xFFFF) << b | last >> 48 << c;
 #else
-        last = TFSXML_FIND(y[0], '&') | (uint64_t)TFSXML_FIND(y[1], '&') << a | (uint64_t)TFSXML_FIND(y[2], '&') << b | (uint64_t)TFSXML_FIND(y[3], '&') << c;
+        last = TFSXML_FIND(y[0], '&') | (tfsxml_uint64)TFSXML_FIND(y[1], '&') << a | (tfsxml_uint64)TFSXML_FIND(y[2], '&') << b | (tfsxml_uint64)TFSXML_FIND(y[3], '&') << c;
 #endif
     }
 
     /* The last bytes */
     count = (unsigned)(end - p);
-    found = last >> (last_len - count) | (uint64_t)1 << count;
+    found = last >> (last_len - count) | (tfsxml_uint64)1 << count;
     p = tail_end - count;
     block = p;
     if (!has_room) {
@@ -2194,11 +2194,11 @@ static const char* tfsxml_number_text(const tfsxml_string* v, struct tfsxml_numb
 }
 
 /* Absolute value of an integer and its sign */
-static int tfsxml_get_integer(const tfsxml_string* v, uint64_t* value, int* negative) {
+static int tfsxml_get_integer(const tfsxml_string* v, tfsxml_uint64* value, int* negative) {
     struct tfsxml_number number;
     const char* end;
     const char* p = tfsxml_number_text(v, &number, &end);
-    uint64_t result = 0;
+    tfsxml_uint64 result = 0;
     if (!p || p == end) {
         return -1;
     }
@@ -2211,7 +2211,7 @@ static int tfsxml_get_integer(const tfsxml_string* v, uint64_t* value, int* nega
     }
     for (; p < end; p++) {
         const unsigned digit = (unsigned)(unsigned char)*p - '0';
-        if (digit > 9 || result > (~(uint64_t)0 - digit) / 10) {
+        if (digit > 9 || result > (~(tfsxml_uint64)0 - digit) / 10) {
             return -1;
         }
         result = result * 10 + digit;
@@ -2220,8 +2220,8 @@ static int tfsxml_get_integer(const tfsxml_string* v, uint64_t* value, int* nega
     return 0;
 }
 
-int tfsxml_to_uint64(const tfsxml_string* v, uint64_t* result) {
-    uint64_t value;
+int tfsxml_to_uint64(const tfsxml_string* v, tfsxml_uint64* result) {
+    tfsxml_uint64 value;
     int negative;
     if (tfsxml_get_integer(v, &value, &negative) || (negative && value)) {
         return -1;
@@ -2230,14 +2230,14 @@ int tfsxml_to_uint64(const tfsxml_string* v, uint64_t* result) {
     return 0;
 }
 
-int tfsxml_to_int64(const tfsxml_string* v, int64_t* result) {
-    const uint64_t max = ~(uint64_t)0 >> 1;
-    uint64_t value;
+int tfsxml_to_int64(const tfsxml_string* v, tfsxml_int64* result) {
+    const tfsxml_uint64 max = ~(tfsxml_uint64)0 >> 1;
+    tfsxml_uint64 value;
     int negative;
     if (tfsxml_get_integer(v, &value, &negative) || value > max + (negative ? 1 : 0)) {
         return -1;
     }
-    *result = negative && value ? -(int64_t)(value - 1) - 1 : (int64_t)value;
+    *result = negative && value ? -(tfsxml_int64)(value - 1) - 1 : (tfsxml_int64)value;
     return 0;
 }
 
@@ -2304,7 +2304,7 @@ static const double tfsxml_powers[] = {
 
 /* Most of numbers: at most 19 digits and no exponent. Return 0 if it is something else (it may be valid) */
 static int tfsxml_to_double_fast(const char* p, const char* end, double* result) {
-    uint64_t mantissa = 0;
+    tfsxml_uint64 mantissa = 0;
     const char* dot;
     unsigned digit, count = 0;
     const int negative = *p == '-';
@@ -2349,7 +2349,7 @@ static int tfsxml_to_double_fast(const char* p, const char* end, double* result)
 
 int tfsxml_to_double(const tfsxml_string* v, double* result) {
 #if TFSXML_EXACT_DOUBLE
-    uint64_t mantissa = 0;
+    tfsxml_uint64 mantissa = 0;
 #endif
     struct tfsxml_number number;
     const char* end;

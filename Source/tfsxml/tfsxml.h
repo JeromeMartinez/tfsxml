@@ -42,7 +42,24 @@ SOFTWARE.
 #ifndef TFSXML_H
 #define TFSXML_H
 
-#include <stdint.h>
+/* 64-bit integers: <stdint.h> is in the language only since C99 and C++11, else they are the ones of the compiler */
+#if (defined(__STDC_VERSION__) && __STDC_VERSION__ >= 199901L) \
+    || (defined(__cplusplus) && __cplusplus >= 201103L) || (defined(_MSVC_LANG) && _MSVC_LANG >= 201103L)
+    #include <stdint.h>
+    typedef int64_t tfsxml_int64;
+    typedef uint64_t tfsxml_uint64;
+#elif defined(__UINT64_TYPE__) /* GCC and Clang, same type as uint64_t */
+    __extension__ typedef __INT64_TYPE__ tfsxml_int64;
+    __extension__ typedef __UINT64_TYPE__ tfsxml_uint64;
+#elif defined(__GNUC__) || defined(__clang__)
+    __extension__ typedef long long tfsxml_int64;
+    __extension__ typedef unsigned long long tfsxml_uint64;
+#elif defined(_MSC_VER) || defined(__BORLANDC__)
+    typedef __int64 tfsxml_int64;
+    typedef unsigned __int64 tfsxml_uint64;
+#else
+    #error "No 64-bit integer type available"
+#endif
 
 #ifdef __cplusplus
 extern "C"
@@ -289,8 +306,8 @@ unsigned tfsxml_decode_buffer(char* buf, unsigned size, const tfsxml_string* v);
  * @note "1.0" and "1e3" are not integers, see tfsxml_to_double
  * @note with references or CDATA sections, this function and the next ones accept at most 64 characters, surrounding whitespaces excluded
  */
-int tfsxml_to_int64(const tfsxml_string* v, int64_t* result);
-int tfsxml_to_uint64(const tfsxml_string* v, uint64_t* result);
+int tfsxml_to_int64(const tfsxml_string* v, tfsxml_int64* result);
+int tfsxml_to_uint64(const tfsxml_string* v, tfsxml_uint64* result);
 
 /** Convert to a floating point number
  *
@@ -677,7 +694,7 @@ private:
     }
     template<typename T>
     bool convert(T& value, std::integral_constant<int, is_signed>) const {
-        int64_t result;
+        tfsxml_int64 result;
         if (tfsxml_to_int64(this, &result) || result < (std::numeric_limits<T>::min)() || result > (std::numeric_limits<T>::max)()) {
             return false;
         }
@@ -686,7 +703,7 @@ private:
     }
     template<typename T>
     bool convert(T& value, std::integral_constant<int, is_unsigned>) const {
-        uint64_t result;
+        tfsxml_uint64 result;
         if (tfsxml_to_uint64(this, &result) || result > (std::numeric_limits<T>::max)()) {
             return false;
         }

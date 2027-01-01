@@ -7,10 +7,15 @@ on:
 jobs:
 
   Windows:
-    runs-on: windows-2025-vs2026
+    runs-on: ${{ matrix.os }}
     strategy:
       matrix:
+        os: [windows-2025-vs2026, windows-11-arm]
         Copy: [1, 2, 3, 4, 5, 6]
+        exclude:
+          - { os: windows-11-arm, Copy: 4 }
+          - { os: windows-11-arm, Copy: 5 }
+          - { os: windows-11-arm, Copy: 6 }
       fail-fast: false
     steps:
       - uses: actions/checkout@v6
@@ -26,18 +31,15 @@ jobs:
           show() {
             for f in $2; do
               echo "ASM $1 $f"
-              tr -d '\r' < w/$1.cod | awk -v f=$f '$1==f && $2=="PROC"{p=1} p && !/^;/ && NF{print "ASM   " $0} $1==f && $2=="ENDP"{p=0}'
+              tr -d '\r' < w/$1.cod | awk -v f="$f" '($1==f || $1=="|"f"|") && $2=="PROC"{p=1} p && !/^;/ && NF{print "ASM   " $0} ($1==f || $1=="|"f"|") && $2=="ENDP"{p=0}'
             done
           }
-          show probe "tfsxml_detect_avx2 tfsxml_find_content"
-          show PM "tfsjson_next tfsjson_next_avx2 tfsjson_value tfsjson_to_bool tfsjson_to_double_short"
-          show Ft "tfsxml_next"
-          show Fm "tfsxml_next"
+          show G "tfsxml_find_content_avx2 tfsxml_decode_avx2 tfsxml_skip_avx2 tfsxml_next tfsxml_attr tfsxml_value tfsxml_enter tfsxml_text"
+          show PW "tfsjson_next tfsjson_next_avx2 tfsjson_next_short tfsjson_value tfsjson_value_avx2 tfsjson_decode_avx2 tfsjson_skip_avx2 tfsjson_to_bool"
       - name: Measure
         shell: bash
         working-directory: Source/Bench
         run: |
           echo "REF Model name: $(powershell -Command '(Get-CimInstance Win32_Processor).Name' | head -1)"
-          for p in p/*.exe; do echo "REF $(basename $p .exe)"; ./$p | tr -d '\r'; done
           echo "REF Windows, C"
           bash Variants/win.sh 6

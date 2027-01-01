@@ -53,7 +53,8 @@ SOFTWARE.
  *
  * priv strings: 1 if the last string of an array is not short, the next ones are probably similar (only for choosing the fastest code, with AVX2)
  *
- * priv after: with AVX2, address of the element following the announced value if this value is a short string, else this address is not the right one.
+ * priv after: with AVX2, probable address of the element following the announced value: after the next quote if this value is a string,
+ * else before the next name (whitespaces included, supposed to be as many as before the current name).
  * It is only compared with the real address, see tfsjson_position()
  */
 #define TFSJSON_FLAG_IS_PENDING     (1U << 0)
@@ -1238,10 +1239,10 @@ TFSJSON_AVX2 static int tfsjson_next_avx2(tfsjson_parser* priv, tfsjson_string* 
         priv->flags = TFSJSON_FLAG_IS_PENDING;
         priv->known = quotes;
         if (quotes & 1) {
-            priv->after = (uint64_t)p + _tzcnt_u64(quotes ^ 1) + 2;
+            priv->after = (uint64_t)p + _tzcnt_u64(quotes ^ 1) + 2; /* After the closing quote and the comma */
         }
         else {
-            priv->after = (uint64_t)p + _tzcnt_u64(quotes) - start;
+            priv->after = (uint64_t)p + _tzcnt_u64(quotes) - start; /* Before the next name */
         }
         return 0;
     }

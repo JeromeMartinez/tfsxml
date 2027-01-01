@@ -53,7 +53,8 @@ SOFTWARE.
  *
  * priv strings: 1 if the last string of an array is not short, the next ones are probably similar (only for choosing the fastest code, with AVX2)
  *
- * priv after: with AVX2, address of the element following the announced value if this value is a short string, else this address is not the right one.
+ * priv after: with AVX2, probable address of the element following the announced value: after the next quote if this value is a string,
+ * else before the next name (whitespaces included, supposed to be as many as before the current name).
  * It is only compared with the real address, see tfsjson_position()
  */
 #define TFSJSON_FLAG_IS_PENDING     (1U << 0)
@@ -1200,12 +1201,15 @@ static TFSJSON_GENERIC int tfsjson_next_indented(tfsjson_parser* priv, tfsjson_s
 TFSJSON_AVX2 static int tfsjson_next_avx2(tfsjson_parser* priv, tfsjson_string* n, const char* previous) {
     const char* p = tfsjson_position(priv, previous);
     const __m256i quote_table = TFSJSON_QUOTE_TABLE;
-    const __m256i space_table = TFSJSON_SPACE_TABLE;
     const __m256i x = TFSJSON_LOAD_32(p), y = TFSJSON_LOAD_32(p + 32);
     const uint64_t first = TFSJSON_FIND_32(x, _mm256_shuffle_epi8(quote_table, x));
     uint64_t quotes = first | (uint64_t)TFSJSON_FIND_32(y, _mm256_shuffle_epi8(quote_table, y)) << 32;
-    const uint64_t start = _tzcnt_u64(~(uint64_t)TFSJSON_FIND_32(x, _mm256_shuffle_epi8(space_table, x)));
+    uint64_t start = 0;
     uint64_t stop = first & (first - 1);
+    if (*p != '"') {
+        const __m256i space_table = TFSJSON_SPACE_TABLE;
+        start = _tzcnt_u64(~(uint64_t)TFSJSON_FIND_32(x, _mm256_shuffle_epi8(space_table, x)));
+    }
     if (TFSJSON_LIKELY(p[start] == '"' && (stop || (stop = quotes & (quotes - 1)) != 0))) {
         const char* const name = p + start + 1;
         unsigned short end;
@@ -1237,11 +1241,11 @@ TFSJSON_AVX2 static int tfsjson_next_avx2(tfsjson_parser* priv, tfsjson_string* 
         tfsjson_move(priv, p);
         priv->flags = TFSJSON_FLAG_IS_PENDING;
         priv->known = quotes;
-        if (TFSJSON_LIKELY(quotes & 1)) {
-            priv->after = (uint64_t)p + _tzcnt_u64(quotes ^ 1) + 2;
+        if (quotes & 1) {
+            priv->after = (uint64_t)p + _tzcnt_u64(quotes ^ 1) + 2; /* After the closing quote and the comma */
         }
         else {
-            priv->after = (uint64_t)p + _tzcnt_u64(quotes) - start;
+            priv->after = (uint64_t)p + _tzcnt_u64(quotes) - start; /* Before the next name */
         }
         return 0;
     }

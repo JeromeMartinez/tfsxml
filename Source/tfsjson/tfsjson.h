@@ -36,7 +36,24 @@ SOFTWARE.
 #ifndef TFSJSON_H
 #define TFSJSON_H
 
-#include <stdint.h>
+/* 64-bit integers: <stdint.h> is in the language only since C99 and C++11, else they are the ones of the compiler */
+#if (defined(__STDC_VERSION__) && __STDC_VERSION__ >= 199901L) \
+    || (defined(__cplusplus) && __cplusplus >= 201103L) || (defined(_MSVC_LANG) && _MSVC_LANG >= 201103L)
+    #include <stdint.h>
+    typedef int64_t tfsjson_int64;
+    typedef uint64_t tfsjson_uint64;
+#elif defined(__UINT64_TYPE__) /* GCC and Clang, same type as uint64_t */
+    __extension__ typedef __INT64_TYPE__ tfsjson_int64;
+    __extension__ typedef __UINT64_TYPE__ tfsjson_uint64;
+#elif defined(__GNUC__) || defined(__clang__)
+    __extension__ typedef long long tfsjson_int64;
+    __extension__ typedef unsigned long long tfsjson_uint64;
+#elif defined(_MSC_VER) || defined(__BORLANDC__)
+    typedef __int64 tfsjson_int64;
+    typedef unsigned __int64 tfsjson_uint64;
+#else
+    #error "No 64-bit integer type available"
+#endif
 
 #ifdef __cplusplus
 extern "C"
@@ -67,14 +84,14 @@ extern "C"
  *       A skip is limited to 2^23 - 1 levels, functions return -1 and the parser no longer advances for deeper content
  */
 typedef struct tfsjson_parser {
-    const char* buf;
-    unsigned    len;
-    unsigned    flags;
-    unsigned    depth;
-    unsigned    types;
-    uint64_t    known;
-    uint64_t    after;
-    unsigned    strings;
+    const char*    buf;
+    unsigned       len;
+    unsigned       flags;
+    unsigned       depth;
+    unsigned       types;
+    tfsjson_uint64 known;
+    tfsjson_uint64 after;
+    unsigned       strings;
 } tfsjson_parser;
 
 /** Part of the content (name, value), it points to the buffer of the caller
@@ -267,8 +284,8 @@ unsigned tfsjson_decode_buffer(char* buf, unsigned size, const tfsjson_string* v
  *
  * @note content of strings is also converted, "1.0" and "1e3" are not integers, see tfsjson_to_double
  */
-int tfsjson_to_int64(const tfsjson_string* v, int64_t* result);
-int tfsjson_to_uint64(const tfsjson_string* v, uint64_t* result);
+int tfsjson_to_int64(const tfsjson_string* v, tfsjson_int64* result);
+int tfsjson_to_uint64(const tfsjson_string* v, tfsjson_uint64* result);
 
 /** Convert to a floating point number
  *
@@ -625,7 +642,7 @@ private:
     }
     template<typename T>
     bool convert(T& value, std::integral_constant<int, is_signed>) const {
-        int64_t result;
+        tfsjson_int64 result;
         if (tfsjson_to_int64(this, &result) || result < (std::numeric_limits<T>::min)() || result > (std::numeric_limits<T>::max)()) {
             return false;
         }
@@ -634,7 +651,7 @@ private:
     }
     template<typename T>
     bool convert(T& value, std::integral_constant<int, is_unsigned>) const {
-        uint64_t result;
+        tfsjson_uint64 result;
         if (tfsjson_to_uint64(this, &result) || result > (std::numeric_limits<T>::max)()) {
             return false;
         }

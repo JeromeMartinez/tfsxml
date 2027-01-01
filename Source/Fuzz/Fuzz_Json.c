@@ -158,7 +158,7 @@ static void check_numbers(const unsigned char* data, size_t size) {
     char* end;
     tfsjson_string s;
     double value, expected;
-    int64_t integer;
+    tfsjson_int64 integer;
     if (!size || size >= sizeof(text)) {
         return;
     }
@@ -180,7 +180,7 @@ static void check_numbers(const unsigned char* data, size_t size) {
         fail("tfsjson_to_double (not converted)", NULL, NULL);
     }
     if (!tfsjson_to_int64(&s, &integer)) {
-        if (integer != (int64_t)strtoll(text, NULL, 10)) {
+        if (integer != (tfsjson_int64)strtoll(text, NULL, 10)) {
             fail("tfsjson_to_int64", NULL, NULL);
         }
     }

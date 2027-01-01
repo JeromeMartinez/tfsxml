@@ -1428,7 +1428,7 @@ protected:
     }
     /* If this is a document, nothing is expected after the value */
     template<typename T> simdjson_inline simdjson_result<T> finish(const internal::place& v, const tfsjson_string& s, simdjson_result<T>&& x) noexcept {
-        if (!internal::access<Self>::is_end(v, s.buf + s.len + (tfsjson_type(&s) == TFSJSON_STRING)) && !x.error()) {
+        if (!x.error() && !internal::access<Self>::is_end(v, s.buf + s.len + (tfsjson_type(&s) == TFSJSON_STRING))) {
             return v.it->failed(v, TRAILING_CONTENT);
         }
         return std::move(x);

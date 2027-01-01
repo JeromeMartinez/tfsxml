@@ -415,11 +415,12 @@ int main(int argc, char* argv[])
             is_update = true;
         }
         else if (arg == "--reference") {
-#ifndef TFSJSON_SIMDJSON_REFERENCE
+#ifdef TFSJSON_SIMDJSON_REFERENCE
+            is_reference = true;
+#else
             fprintf(stderr, "--reference: simdjson is not available in this build\n");
             return 1;
 #endif
-            is_reference = true;
         }
         else if (arg == "--dump") {
             is_dump = true;

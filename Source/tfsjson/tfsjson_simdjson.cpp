@@ -1026,8 +1026,8 @@ int state::next_not_valid(char bracket) noexcept {
         }
         p.buf = skip_spaces(skip_spaces(t.buf, end) + 1, end); /* After the colon */
         p.len = (unsigned)(end - p.buf);
-        p.known = p.after = 0;
     }
+    p.known = p.after = 0;
     p.flags |= is_pending;
     if (characters[(unsigned char)*p.buf] & is_end) {
         /* Comma, colon or bracket instead of a value: nothing is read after it, whatever is the function of tfsjson which is called */

@@ -219,8 +219,11 @@ private:
         CHECK(is(array.reset(), true));
         for (auto item : array) {
             CHECK(is(item.get_uint64(), 1U));
-            break;
+            if (count++ == 5) {
+                break;
+            }
         }
+        CHECK(count == 6);
         CHECK(is(array.reset(), true));
         count = 0;
         for (auto item : array) {

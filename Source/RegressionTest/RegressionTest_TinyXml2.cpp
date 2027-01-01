@@ -325,11 +325,12 @@ int main(int argc, char* argv[])
             update = true;
         }
         else if (arg == "--reference") {
-#ifndef TFSXML_TINYXML2_REFERENCE
+#ifdef TFSXML_TINYXML2_REFERENCE
+            reference = true;
+#else
             fprintf(stderr, "--reference: tinyxml2 is not available in this build\n");
             return 1;
 #endif
-            reference = true;
         }
         else if (arg == "--dump") {
             dump = true;

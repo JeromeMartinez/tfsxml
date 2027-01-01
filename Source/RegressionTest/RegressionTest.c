@@ -26,6 +26,7 @@ SOFTWARE.
  * Regression test tool
  *
  * - unit tests of the API
+ * - check that the contents of more than 4 GiB are accepted
  * - check that the time is linear with the size of the content
  * - comparison of the traces of the XML and JSON files with the expected traces
  * - check that the traces do not depend on how the data is split in chunks
@@ -50,6 +51,8 @@ SOFTWARE.
 
 int test_api(void);
 int test_json_api(void);
+int test_big(void);
+int test_json_big(void);
 int test_time(void);
 int test_speed(const char* file_name, double seconds, int value_depth, const char* write_dir, int whole_only);
 
@@ -535,7 +538,8 @@ static void usage(void) {
          "  --check-only     do not compare with expected traces (for files without\n"
          "                   expected traces, e.g. real files or fuzzing corpus)\n"
          "  --no-streaming   do not check the traces with data in chunks (faster)\n"
-         "  --no-time        do not check that the time is linear with the size\n"
+         "  --no-time        do not check that the time is linear with the size, and that\n"
+         "                   the contents of more than 4 GiB are accepted\n"
          "  --verbose        list also files without issue\n"
          "  --dump           print the traces of the files\n"
          "  --mode=MODE      with --dump, only one walk mode\n"
@@ -666,7 +670,11 @@ int main(int argc, char* argv[]) {
             printf("API unit tests: %s\n", api ? "FAILED" : "OK");
             failed |= api != 0;
             if (option_time) {
-                int time = test_time();
+                static const char* const results[] = { "not tested", "OK", "FAILED" };
+                int big = test_big(), json_big = test_json_big(), time;
+                printf("Contents of more than 4 GiB: %s (XML), %s (JSON)\n", results[(big > 0) + (big >= 0)], results[(json_big > 0) + (json_big >= 0)]);
+                failed |= big > 0 || json_big > 0;
+                time = test_time();
                 printf("Time complexity tests: %s\n", time ? "FAILED" : "OK");
                 failed |= time != 0;
             }

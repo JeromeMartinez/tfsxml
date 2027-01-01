@@ -70,9 +70,9 @@ static size_t read_more(stream* s, const char* buf, size_t len) {
 
 /* Return 0 if there is nothing more to parse */
 static int refill(stream* s) {
-    const size_t old_len = s->p.len;
+    const size_t old_len = (size_t)s->p.len;
     const size_t len = read_more(s, s->p.buf, old_len);
-    tfsxml_feed(&s->p, s->buf, (unsigned)len);
+    tfsxml_feed(&s->p, s->buf, len);
     if (len != old_len) {
         return 1;
     }
@@ -197,7 +197,7 @@ int main(int argc, char* argv[]) {
     /* First chunk, more if there are only whitespaces */
     do {
         const size_t len = read_more(s, s->buf, size);
-        result = len == size ? TFSXML_END : tfsxml_init(&s->p, s->buf, (unsigned)len, 0);
+        result = len == size ? TFSXML_END : tfsxml_init(&s->p, s->buf, len, 0);
         size = len;
     } while (result == TFSXML_MORE);
     if (result) {

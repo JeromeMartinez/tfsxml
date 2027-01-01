@@ -152,7 +152,7 @@ static void put_string(walker* w, const tfsjson_string* s) {
     }
     trace_init(&decoded);
     trace_puts(w->out, " ");
-    put_escaped(w, s->buf, s->len);
+    put_escaped(w, s->buf, (size_t)s->len);
     tfsjson_decode(&decoded, s, decode_append);
     if (decoded.len > s->len) {
         error(w, "decode", "decoded content is longer than the encoded content");
@@ -187,7 +187,7 @@ static int check(walker* w, const char* name) {
 /* New buffer with the bytes not consumed by the parser and the next chunk, return 0 if no more data */
 static int refill(walker* w) {
     const size_t remain = w->size - w->exposed;
-    const size_t keep = w->is_init ? w->p.len : w->exposed;
+    const size_t keep = w->is_init ? (size_t)w->p.len : w->exposed;
     size_t add = w->config->chunk;
     unsigned char* buffer;
     if (!remain) {
@@ -208,7 +208,7 @@ static int refill(walker* w) {
     w->exposed += add;
     if (w->is_init) {
         w->p.buf = (const char*)buffer;
-        w->p.len = (unsigned)w->buffer_size;
+        w->p.len = w->buffer_size;
     }
     return 1;
 }
@@ -362,7 +362,7 @@ static int walk_init(walker* w, const unsigned char* data, size_t size, const wa
     memcpy(w->buffer, data, w->exposed);
     w->buffer_size = w->exposed;
     do {
-        result = tfsjson_init(&w->p, w->buffer, (unsigned)w->buffer_size, 0);
+        result = tfsjson_init(&w->p, w->buffer, w->buffer_size, 0);
     } while (result == 1 && refill(w));
     if (!result) {
         w->is_init = 1;
@@ -493,8 +493,8 @@ static int finish_call(finish_walker* w, int type, tfsjson_string* a) {
         }
         if (w->exposed < w->size) {
             size_t len;
-            unsigned char* buffer = finish_more(w, w->p.buf, w->p.len, &len);
-            if (tfsjson_feed(&w->p, buffer, (unsigned)len)) {
+            unsigned char* buffer = finish_more(w, w->p.buf, (size_t)w->p.len, &len);
+            if (tfsjson_feed(&w->p, buffer, len)) {
                 return -101;
             }
             free(w->buffer);
@@ -516,8 +516,8 @@ static void finish_put(trace* out, const char* name, int result, const tfsjson_s
     trace_puts(out, tmp);
     if (s && s->buf) {
         char* decoded = (char*)check_alloc(malloc((size_t)s->len + 1));
-        const unsigned len = tfsjson_decode_buffer(decoded, s->len + 1, s);
-        trace_append(out, s->buf, s->len);
+        const size_t len = (size_t)tfsjson_decode_buffer(decoded, s->len + 1, s);
+        trace_append(out, s->buf, (size_t)s->len);
         trace_puts(out, " -> ");
         trace_append(out, decoded, len <= s->len ? len : 0);
         snprintf(tmp, sizeof(tmp), " type %d equal %d", (int)tfsjson_type(s), tfsjson_equal(*s, decoded));
@@ -542,7 +542,7 @@ int json_walk_finish(const unsigned char* data, size_t size, unsigned chunk_seed
         unsigned char* buffer = finish_more(&w, (const char*)w.buffer, len, &len);
         free(w.buffer);
         w.buffer = buffer;
-        result = tfsjson_init(&w.p, buffer, (unsigned)len, 0);
+        result = tfsjson_init(&w.p, buffer, len, 0);
     } while (result == TFSJSON_MORE && w.exposed < size);
     finish_put(out, "init", result, NULL);
     if (result) {

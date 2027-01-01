@@ -16,10 +16,10 @@ jobs:
         run: |
           for /f "usebackq delims=" %%i in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -property installationPath`) do call "%%i\VC\Auxiliary\Build\vcvars64.bat"
           mkdir w
-          cl /nologo /O2 /IVariants\json\h0\tfsjson /c /FAs /Faw\J0.asm /Fow\J0.obj Variants\json\v\J0.c
-          for %%v in (Rl Rm) do cl /nologo /O2 /I..\tfsjson /c /FAs /Faw\%%v.asm /Fow\%%v.obj Variants\json\v\%%v.c
+          cl /nologo /O2 /IVariants\json\h0\tfsjson /c /FA /Faw\J0.asm /Fow\J0.obj Variants\json\v\J0.c
+          for %%v in (Rl Rm) do cl /nologo /O2 /I..\tfsjson /c /FA /Faw\%%v.asm /Fow\%%v.obj Variants\json\v\%%v.c
       - name: Show
         shell: bash
         working-directory: Source/Bench
         run: |
-          for v in J0 Rl Rm; do tr -d '\r' < w/$v.asm | awk '/^tfsjson_next_avx2\tPROC/{p=1} p{print} /^tfsjson_next_avx2\tENDP/{exit}' | sed "s/^/ASM $v /"; done
+          for v in J0 Rl Rm; do tr -d '\r' < w/$v.asm | sed "s/^/ASM $v /"; done

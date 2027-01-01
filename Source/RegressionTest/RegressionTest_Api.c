@@ -888,6 +888,39 @@ static void test_conversions(void) {
     }
     CHECK(!tfsxml_attr(&seq_p, &seq_n, &a));
     CHECK(!tfsxml_to_int64(&a, &i64) && i64 == 12 && !tfsxml_to_uint64(&a, &u64) && u64 == 12 && !tfsxml_to_double(&a, &d) && d == 12);
+    {
+        /* Any count of whitespaces around an encoded content, 64 characters without them */
+        static const char* const contents[] = { "1", "&#49;", "<![CDATA[1]]>", "1&#32;1", "1<![CDATA[ ]]>1", "0000000000000000000000000000000000000000000000000000000000000&#48;01", "0000000000000000000000000000000000000000000000000000000000000&#48;001" };
+        static const char* const spaces[] = { "&#32;", "<![CDATA[ \n]]>", " ", "\n", "\t&#9;" };
+        unsigned content, space;
+        trace t;
+        trace_init(&t);
+        for (content = 0; content < sizeof(contents) / sizeof(*contents); content++) {
+            for (space = 0; space < sizeof(spaces) / sizeof(*spaces); space++) {
+                const int expected = content < 3 || content == 5 ? 0 : -1;
+                t.len = 0;
+                trace_puts(&t, "<a>");
+                for (i = 0; i < 100; i++) {
+                    trace_puts(&t, spaces[space]);
+                }
+                trace_puts(&t, contents[content]);
+                for (i = 0; i < 100; i++) {
+                    trace_puts(&t, spaces[space]);
+                }
+                trace_puts(&t, "</a>");
+                CHECK(!tfsxml_init(&seq_p, t.buf, (unsigned)t.len, 0) && !tfsxml_next(&seq_p, &seq_n) && !tfsxml_value(&seq_p, &a));
+                i64 = expected ? 1 : 0;
+                u64 = expected ? 1 : 0;
+                d = expected ? 1 : 0;
+                i = expected || content == 5 ? 1 : 0;
+                if (a.flags & TFSXML_ENCODED) {
+                    CHECK(tfsxml_to_int64(&a, &i64) == expected && i64 == 1 && tfsxml_to_uint64(&a, &u64) == expected && u64 == 1);
+                    CHECK(tfsxml_to_double(&a, &d) == expected && d == 1 && tfsxml_to_bool(&a, &i) == (content < 3 ? 0 : -1) && i == 1);
+                }
+            }
+        }
+        trace_free(&t);
+    }
 }
 
 /** -------------------------------------------------------------------------

@@ -287,6 +287,7 @@ unsigned tfsxml_decode_buffer(char* buf, unsigned size, const tfsxml_string* v);
  *          -1 if the content is not only an integer in base 10 (with optional sign and surrounding whitespaces) or if it is out of range
  *
  * @note "1.0" and "1e3" are not integers, see tfsxml_to_double
+ * @note with references or CDATA sections, this function and the next ones accept at most 64 characters, surrounding whitespaces excluded
  */
 int tfsxml_to_int64(const tfsxml_string* v, int64_t* result);
 int tfsxml_to_uint64(const tfsxml_string* v, uint64_t* result);

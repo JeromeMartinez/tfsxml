@@ -343,7 +343,7 @@ static const char* tfsxml_find(const char* p, const char* end, char c) {
 
 /* First c in [p, end), NULL if not found. TFSXML_REFERENCE is added to flags if there is a "&" before it
  * This version is for short contents and for the last bytes of the other ones */
-static TFSXML_GENERIC const char* tfsxml_find_content_near(const char* p, const char* end, char c, unsigned* flags) {
+static TFSXML_GENERIC const char* tfsxml_find_content_near(const char* p, const char* end, char c, tfsxml_uint64* flags) {
     const char* const q = tfsxml_find(p, end, c);
     if (!*flags && tfsxml_find(p, q ? q : end, '&')) {
         *flags = TFSXML_REFERENCE;
@@ -352,7 +352,7 @@ static TFSXML_GENERIC const char* tfsxml_find_content_near(const char* p, const 
 }
 
 #ifdef TFSXML_AVX2
-TFSXML_AVX2 static const char* tfsxml_find_content_avx2(const char* p, const char* end, char c, unsigned* flags) {
+TFSXML_AVX2 static const char* tfsxml_find_content_avx2(const char* p, const char* end, char c, tfsxml_uint64* flags) {
     const __m256i all = _mm256_set1_epi8(c), all_reference = _mm256_set1_epi8('&');
     __m256i references = _mm256_setzero_si256();
     for (; end - p >= 64; p += 64) {
@@ -377,7 +377,7 @@ TFSXML_AVX2 static const char* tfsxml_find_content_avx2(const char* p, const cha
 }
 #endif
 
-static const char* tfsxml_find_content(const char* p, const char* end, char c, unsigned* flags) {
+static const char* tfsxml_find_content(const char* p, const char* end, char c, tfsxml_uint64* flags) {
 #ifdef TFSXML_AVX2
     if (tfsxml_has_avx2()) {
         return tfsxml_find_content_avx2(p, end, c, flags);
@@ -801,7 +801,7 @@ static const char* tfsxml_end(const tfsxml_parser* priv) {
 
 static void tfsxml_move(tfsxml_parser* priv, const char* p) {
     priv->len = (size_t)priv->len - (size_t)(p - priv->buf);
-    *(const char* volatile*)&priv->buf = p;
+    priv->buf = p;
 }
 
 /* The item at priv->buf is not complete: the same function will continue from p with this state */

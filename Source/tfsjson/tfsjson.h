@@ -644,11 +644,14 @@ private:
     bool convert(double& value, std::integral_constant<int, is_float>) const { return !tfsjson_to_double(this, &value); }
     template<typename T>
     bool convert(T& value, std::integral_constant<int, is_float>) const {
+        /* A value a bit higher than the maximum is rounded to it, e.g. "3.4028235e38", the usual text for the maximum of float */
+        const T max = (std::numeric_limits<T>::max)();
+        const double half_digit = static_cast<double>(std::numeric_limits<T>::epsilon() / 4);
         double result;
-        if (tfsjson_to_double(this, &result) || result > (std::numeric_limits<T>::max)() || result < -(std::numeric_limits<T>::max)()) {
+        if (tfsjson_to_double(this, &result) || result > max * (1 + half_digit) || result < -max * (1 + half_digit)) {
             return false;
         }
-        value = static_cast<T>(result);
+        value = result > max ? max : result < -max ? -max : static_cast<T>(result);
         return true;
     }
 };

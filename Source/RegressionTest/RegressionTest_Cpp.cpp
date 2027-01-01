@@ -28,6 +28,7 @@ SOFTWARE.
 #include "tfsxml/tfsxml.h"
 #include "tfsjson/tfsjson.h"
 #include <algorithm>
+#include <cfloat>
 #include <cstdio>
 #include <cstring>
 #include <string>
@@ -139,6 +140,37 @@ static void test_views()
         CHECK(i == 3 && s[2] && s[2] == "" && s[2] == std::string());
         test_view<tfsjson::string_view, tfsjson::buffer>(s[0], s[1], "a\"b");
         test_view<tfsjson::string_view, std::string>(s[0], s[1], "a\"b");
+    }
+}
+
+/* The maximum of float is accepted with the usual counts of digits, its text may be a bit higher than its value */
+template<typename Document>
+static void test_floats(const std::string& start, const std::string& end)
+{
+    static const struct {
+        const char* text;
+        float expected; /* 42: not converted */
+    } floats[] = {
+        { "1.5", 1.5f }, { "-0.1", -.1f }, { "1e-46", 0 },
+        { "3.40282346e+38", FLT_MAX }, { "3.40282347e+38", FLT_MAX }, { "3.4028235e38", FLT_MAX }, { "-3.4028235E38", -FLT_MAX }, { "3.40282356e38", FLT_MAX },
+        { "3.40282357e38", 42 }, { "-3.40282357e38", 42 }, { "1e39", 42 }, { "-1e39", 42 }, { "1e309", 42 }
+    };
+    for (const auto& f : floats) {
+        const std::string content = start + f.text + end;
+        int count = 0;
+        Document doc(content);
+        for (auto root : doc) {
+            for (auto item : root) {
+                const auto v = item.value();
+                float value = 42;
+                long double long_value = 42;
+                double double_value = 42;
+                CHECK(v.to(value) == (f.expected != 42) && value == f.expected);
+                CHECK(v.to(long_value) == v.to(double_value) && long_value == double_value);
+                count++;
+            }
+        }
+        CHECK(count == 1);
     }
 }
 
@@ -381,6 +413,8 @@ static void test_json()
 int main()
 {
     test_views();
+    test_floats<tfsxml::document>("<a><b>", "</b></a>");
+    test_floats<tfsjson::document>("[", "]");
     test_xml();
     test_json();
     printf("C++ layers unit tests: %s\n", failures ? "FAILED" : "OK");

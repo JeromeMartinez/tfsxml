@@ -94,6 +94,9 @@ enum tfsjson_resume_kind {
 #define TFSJSON_LAYOUT_ONE (1U << 4)
 #define TFSJSON_FLAG_MUST_BE_DECODED TFSJSON_ENCODED
 
+/* Closing bracket after a comma: bit 4 of the flags is set, used only by the simdjson compatibility layer (not available if the content is provided by parts) */
+#define TFSJSON_LAST_COMMA (TFSJSON_LAYOUT_ONE / TFSJSON_FLAG_NEED_COMMA)
+
 #define tfsjson_is_space(c) ((c) == ' ' || (c) == '\n' || (c) == '\r' || (c) == '\t')
 
 static void tfsjson_next_char(tfsjson_parser* priv) {
@@ -885,7 +888,7 @@ int tfsjson_finish(tfsjson_parser* priv) {
 static TFSJSON_GENERIC int tfsjson_next_generic(tfsjson_parser* priv, tfsjson_string* n) {
     const char* p;
     const char* end;
-    unsigned kind, flags, type;
+    unsigned kind, flags, type, comma = 0;
 
     n->buf = NULL;
     n->len = 0;
@@ -910,6 +913,7 @@ static TFSJSON_GENERIC int tfsjson_next_generic(tfsjson_parser* priv, tfsjson_st
 
     /* Separator */
     if (p < end && *p == ',' && (priv->flags & TFSJSON_FLAG_NEED_COMMA)) {
+        comma = TFSJSON_FLAG_NEED_COMMA;
         priv->flags &= ~TFSJSON_FLAG_NEED_COMMA;
         p = tfsjson_skip_spaces(p + 1, end);
         if (p == end) {
@@ -926,6 +930,7 @@ static TFSJSON_GENERIC int tfsjson_next_generic(tfsjson_parser* priv, tfsjson_st
     if (*p == '}' || *p == ']') {
         n->buf = p;
         n->len = 1;
+        n->flags = comma * TFSJSON_LAST_COMMA;
         tfsjson_next_char(priv);
         if (priv->depth >= TFSJSON_DEPTH_ONE) {
             tfsjson_leave_level(priv);
@@ -1074,11 +1079,11 @@ static TFSJSON_INLINE const char* tfsjson_short_spaces(const tfsjson_parser* pri
     }
 }
 
-/* End of the current level, p is its closing bracket */
-static TFSJSON_INLINE int tfsjson_close(tfsjson_parser* priv, tfsjson_string* n, const char* p) {
+/* End of the current level, p is its closing bracket, flags: TFSJSON_FLAG_NEED_COMMA if there is a comma before */
+static TFSJSON_INLINE int tfsjson_close(tfsjson_parser* priv, tfsjson_string* n, const char* p, unsigned flags) {
     n->buf = p;
     n->len = 1;
-    n->flags = 0;
+    n->flags = flags * TFSJSON_LAST_COMMA;
     tfsjson_move(priv, p + 1);
     tfsjson_leave_level(priv);
     return -1;
@@ -1101,7 +1106,7 @@ static TFSJSON_INLINE int tfsjson_next_end(tfsjson_parser* priv, tfsjson_string*
     if ((*p | 0x20) != '}') { /* 0x20: also "]" */
         return tfsjson_next_generic(priv, n);
     }
-    return tfsjson_close(priv, n, p);
+    return tfsjson_close(priv, n, p, 0);
 }
 #endif
 
@@ -1132,7 +1137,7 @@ static int tfsjson_next_short(tfsjson_parser* priv, tfsjson_string* n, const cha
         unsigned short end;
         size_t len;
         if (c != '"') {
-            return (c | 0x20) == '}' ? tfsjson_close(priv, n, p) : tfsjson_next_generic(priv, n);
+            return (c | 0x20) == '}' ? tfsjson_close(priv, n, p, priv->flags) : tfsjson_next_generic(priv, n);
         }
         n->buf = ++p;
         while (!TFSJSON_LIKELY(tfsjson_short_string(p, &len, 1))) {
@@ -1159,7 +1164,7 @@ static int tfsjson_next_short(tfsjson_parser* priv, tfsjson_string* n, const cha
     }
     type = tfsjson_type_from_char((char)c);
     if (type == TFSJSON_NONE) {
-        return (c | 0x20) == '}' && !n->buf ? tfsjson_close(priv, n, p) : tfsjson_next_generic(priv, n);
+        return (c | 0x20) == '}' && !n->buf ? tfsjson_close(priv, n, p, priv->flags) : tfsjson_next_generic(priv, n);
     }
     n->flags = type << TFSJSON_TYPE_OFFSET;
     tfsjson_move(priv, p);

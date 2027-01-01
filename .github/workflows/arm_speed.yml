@@ -34,10 +34,8 @@ jobs:
               tr -d '\r' < w/$1.cod | awk -v f="$f" '($1==f || $1=="|"f"|") && $2=="PROC"{p=1} p && !/^;/ && NF{print "ASM   " $0} ($1==f || $1=="|"f"|") && $2=="ENDP"{p=0}'
             done
           }
-          show I "tfsxml_find_content_avx2 tfsxml_attr"
-          show PX "tfsjson_next_avx2"
-          for f in $(tr -d '\r' < w/benchp_xml.cod | awk '$2=="PROC" && $1 ~ /level|attr|lib1/{print $1}'); do show benchp_xml "$f"; done
-          for f in $(tr -d '\r' < w/benchp_json.cod | awk '$2=="PROC" && $1 ~ /value|lib1/{print $1}'); do show benchp_json "$f"; done
+          show K "tfsxml_find_content_avx2 tfsxml_attr tfsxml_value tfsxml_next"
+          for f in $(tr -d '\r' < w/benchp_h6.cod | awk '$2=="PROC" && $1 ~ /level/{print $1}'); do show benchp_h6 "$f"; done
       - name: Measure
         shell: bash
         working-directory: Source/Bench

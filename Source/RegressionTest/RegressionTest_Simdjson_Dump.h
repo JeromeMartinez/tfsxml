@@ -841,6 +841,9 @@ inline std::string dump_tools(const std::string& data, bool is_valid, size_t pad
     std::vector<char> in(data.begin(), data.end()), out(data.size()); /* Exact sizes, so the sanitizers detect what is out of them */
     size_t size = 0;
     const error_code minify_error = TEST_SIMDJSON::minify(in.data(), in.size(), out.data(), size);
+    if (minify_error && TEST_SIMDJSON::get_active_implementation()->name() == "fallback") {
+        size = 0; /* Not set to 0 by the version of simdjson without SIMD (e.g. with a 32-bit program), unlike its other versions */
+    }
     d.line("minify", minify_error);
     d.put_string(out.data(), size);
     d.line("comments", TEST_SIMDJSON::strip_comments(in.data(), out.data(), in.size()));

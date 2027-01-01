@@ -51,6 +51,7 @@ static tfsjson_parser p;
 static tfsjson_string n, v;
 
 static int start(const char* json) {
+    memset(&p, 0xA5, sizeof(p)); /* The caller does not initialize it */
     return tfsjson_init(&p, json, (unsigned)strlen(json), 0);
 }
 
@@ -573,7 +574,19 @@ static void test_conversions(void) {
     }
 
     CHECK(bool_is("true", 1) && bool_is("false", 0) && bool_is(" true\n", 1) && bool_is("", 42) && bool_is("TRUE", 42) && bool_is("truee", 42) && bool_is("tru", 42) && bool_is("2", 42));
-    CHECK(bool_is("1", 42) && bool_is("0", 42));
+    CHECK(bool_is("1", 42) && bool_is("0", 42) && bool_is("talse", 42) && bool_is("frue", 42) && bool_is("alse", 42) && bool_is("fals", 42) && bool_is("rue", 42));
+    for (pos = 0; pos < 9; pos++) {
+        int errors = 0;
+        for (i = 1; i < 256; i++) {
+            char text[6];
+            strcpy(text, pos < 4 ? "true" : "false");
+            if ((char)i != text[pos < 4 ? pos : pos - 4]) {
+                text[pos < 4 ? pos : pos - 4] = (char)i;
+                errors += !bool_is(text, 42);
+            }
+        }
+        CHECK(!errors);
+    }
 
     /* Comparison */
     CHECK(tfsjson_equal(make("abc"), "abc") && tfsjson_equal(make(""), "") && !tfsjson_equal(make("abc"), "ab") && !tfsjson_equal(make("ab"), "abc") && !tfsjson_equal(make("abc"), "abd") && !tfsjson_equal(make(""), "a") && !tfsjson_equal(make("a"), ""));
@@ -700,8 +713,11 @@ static void test_escapes(void) {
         for (j = 0; j < size; j++) {
             seed = (seed * 1103515245 + 12345) & 0x7FFFFFFF;
             if ((seed >> 16) % (2u << (i & 7))) {
-                trace_puts(&json, "x");
-                trace_puts(&expected, "x");
+                char letter[2];
+                letter[0] = (char)('a' + j % 23); /* So the blocks are not the same ones */
+                letter[1] = '\0';
+                trace_puts(&json, letter);
+                trace_puts(&expected, letter);
             }
             else {
                 const char* const* const item = items[(seed >> 24) % 5];
@@ -724,12 +740,15 @@ static void test_escapes(void) {
         }
         for (j = 0; j <= v.len; j++) {
             tfsjson_string part = v;
-            char* const buf = (char*)malloc(j + 1);
+            unsigned room;
             part.len = j;
             decoded.len = 0;
             tfsjson_decode(&decoded, &part, decode_append);
-            errors += !buf || tfsjson_decode_buffer(buf, j + 1, &part) != decoded.len || memcmp(buf, decoded.len ? decoded.buf : "", decoded.len) || buf[decoded.len];
-            free(buf);
+            for (room = 1; room <= 64; room += room == 1 ? 62 : 1) { /* The code is not the same from 64 */
+                char* const buf = (char*)malloc(j + room);
+                errors += !buf || tfsjson_decode_buffer(buf, j + room, &part) != decoded.len || memcmp(buf, decoded.len ? decoded.buf : "", decoded.len) || buf[decoded.len];
+                free(buf);
+            }
         }
         errors += decoded.len != expected.len || (expected.len && memcmp(decoded.buf, expected.buf, expected.len));
         errors += !next_is(NULL, TFSJSON_STRING) || tfsjson_value(&p, &v) || !tfsjson_equal(v, "\t") || !end_is("]");
@@ -741,12 +760,12 @@ static void test_escapes(void) {
     trace_free(&decoded);
 }
 
-/* 3 members in an array, with these whitespaces, name and value, and what follows: the usual cases are read by blocks if there is enough content. The buffer has
+/* 3 members in an array, with these whitespaces, name, separator and value, and what follows: the usual cases are read by blocks if there is enough content. The buffer has
  * the exact size, so a read outside of it is detected by the sanitizers */
-static int lengths_are_right(const char* line, const char* space, unsigned spaces, unsigned name, const char* value, unsigned value_len, unsigned tail) {
-    const unsigned line_len = (unsigned)strlen(line), space_len = (unsigned)strlen(space), indentation = line_len + spaces * space_len;
+static int lengths_are_right(const char* line, const char* space, unsigned spaces, unsigned name, const char* colon, const char* value, unsigned value_len, unsigned tail) {
+    const unsigned line_len = (unsigned)strlen(line), space_len = (unsigned)strlen(space), indentation = line_len + spaces * space_len, colon_len = (unsigned)strlen(colon);
     const int is_string = *value == '"';
-    const unsigned size = 2 + 3 * (indentation + name + 5 + value_len) + 2 * indentation + 1 + tail;
+    const unsigned size = 2 + 3 * (indentation + name + 3 + colon_len + value_len) + 2 * indentation + 1 + tail;
     char* const json = (char*)malloc(size);
     char* q = json;
     const char* places[4];
@@ -767,10 +786,12 @@ static int lengths_are_right(const char* line, const char* space, unsigned space
         if (j < 3) {
             places[j] = q + 1;
             *q++ = '"';
-            memset(q, 'n', name);
-            q += name;
-            memcpy(q, "\": ", 3);
-            q += 3;
+            for (i = 0; i < name; i++) {
+                *q++ = i & 1 ? '1' : ':'; /* So the start of a name looks like what follows a name */
+            }
+            *q++ = '"';
+            memcpy(q, colon, colon_len);
+            q += colon_len;
             memcpy(q, value, value_len);
             q += value_len;
             *q++ = j < 2 ? ',' : ' ';
@@ -784,7 +805,7 @@ static int lengths_are_right(const char* line, const char* space, unsigned space
 
     ok = q + tail == json + size && !tfsjson_init(&p, json, size, 0) && next_is(NULL, TFSJSON_ARRAY) && !tfsjson_enter(&p) && next_is(NULL, TFSJSON_OBJECT) && !tfsjson_enter(&p);
     for (j = 0; j < 3; j++) {
-        const char* const start_of_value = places[j] + name + 3;
+        const char* const start_of_value = places[j] + name + 1 + colon_len;
         ok = ok && !tfsjson_next(&p, &n) && tfsjson_type(&n) == (is_string ? TFSJSON_STRING : TFSJSON_NUMBER) && n.buf == places[j] && n.len == name;
         if ((tail + j) & 3) { /* Else the value is skipped */
             ok = ok && !tfsjson_value(&p, &v) && v.buf == start_of_value + is_string && v.len == value_len - 2 * (unsigned)is_string && p.buf == start_of_value + value_len
@@ -799,24 +820,174 @@ static int lengths_are_right(const char* line, const char* space, unsigned space
 
 static void test_lengths(void) {
     static const char* const lines[][2] = { { "\n", " " }, { "\n", "\t" }, { "\r\n", " " }, { "", " " }, { "\n\n", " " }, { "\t\n ", "\n" } };
+    static const char* const colons[] = { ":", ": ", " : ", " :", "  :  ", "\n:\n" };
     char value[90];
     unsigned len, tail, kind, errors = 0;
     for (len = 0; len < 80; len++) {
         for (tail = 0; tail < 80; tail++) {
             for (kind = 0; kind < sizeof(lines) / sizeof(lines[0]); kind++) {
-                errors += !lengths_are_right(lines[kind][0], lines[kind][1], len, 3, "12", 2, tail);
+                errors += !lengths_are_right(lines[kind][0], lines[kind][1], len, 3, ": ", "12", 2, tail);
             }
-            errors += !lengths_are_right("", "", 0, len, "\"v\"", 3, tail);
-            errors += !lengths_are_right("\n", " ", 4, len, "\"v\"", 3, tail);
+            for (kind = 0; kind < sizeof(colons) / sizeof(colons[0]); kind++) {
+                errors += !lengths_are_right("", "", 0, len, colons[kind], "\"v\"", 3, tail);
+                errors += !lengths_are_right("\n", " ", 4, len, colons[kind], "\"v\"", 3, tail);
+            }
             memset(value, 'v', len + 2);
             value[0] = value[len + 1] = '"';
-            errors += !lengths_are_right("", "", 0, 4, value, len + 2, tail);
+            errors += !lengths_are_right("", "", 0, 4, ": ", value, len + 2, tail);
             memset(value, '1', len + 1);
-            errors += !lengths_are_right("", "", 0, 4, value, len + 1, tail);
+            errors += !lengths_are_right("", "", 0, 4, ": ", value, len + 1, tail);
             if (len > 1) {
                 value[0] = '-';
                 value[1 + (tail & 15) % (len - 1) + (len > 2)] = '.';
-                errors += !lengths_are_right("", "", 0, 4, value, len + 1, tail);
+                errors += !lengths_are_right("", "", 0, 4, ": ", value, len + 1, tail);
+            }
+        }
+    }
+    CHECK(!errors);
+}
+
+/* Levels without element, or with a comma after the last one, with these whitespaces before the closing bracket and this count of bytes after */
+static void test_empty_levels(void) {
+    static const char* const lines[] = { "", "\n", "\r\n", "\n\n", "\n\t" };
+    static const char* const levels[] = { "{", "[", "{\"a\":1,", "[1," };
+    unsigned line, level, spaces, tail, errors = 0;
+    for (line = 0; line < sizeof(lines) / sizeof(lines[0]); line++) {
+        for (level = 0; level < sizeof(levels) / sizeof(levels[0]); level++) {
+            for (spaces = 0; spaces < 80; spaces++) {
+                for (tail = 0; tail < 80; tail++) {
+                    const unsigned line_len = (unsigned)strlen(lines[line]), level_len = (unsigned)strlen(levels[level]), end = 1 + level_len + line_len + spaces, size = end + 2 + tail;
+                    char* const json = (char*)malloc(size);
+                    int ok;
+                    if (!json) {
+                        errors++;
+                        break;
+                    }
+                    memset(json, ' ', size);
+                    json[0] = '[';
+                    memcpy(json + 1, levels[level], level_len);
+                    memcpy(json + 1 + level_len, lines[line], line_len);
+                    json[end] = (char)(*levels[level] + 2);
+                    json[end + 1] = ']';
+                    ok = !tfsjson_init(&p, json, size, 0) && next_is(NULL, TFSJSON_ARRAY) && !tfsjson_enter(&p)
+                        && next_is(NULL, level & 1 ? TFSJSON_ARRAY : TFSJSON_OBJECT) && !tfsjson_enter(&p)
+                        && (level < 2 || (next_is(level & 1 ? NULL : "a", TFSJSON_NUMBER) && value_is("1", TFSJSON_NUMBER)))
+                        && tfsjson_next(&p, &n) == TFSJSON_END && n.buf == json + end && n.len == 1 && p.buf == json + end + 1
+                        && tfsjson_next(&p, &n) == TFSJSON_END && n.buf == json + end + 1 && p.buf == json + end + 2;
+                    errors += !ok;
+                    free(json);
+                }
+            }
+        }
+    }
+    CHECK(!errors);
+}
+
+/* This content is read by 2 parsers: one has all of it, the other one has only the first bytes, in a buffer with the exact size (so a read outside of it is
+ * detected by the sanitizers), and gets more bytes when it needs them. The results must be the same: the codes for the most usual cases are used only if
+ * enough bytes are available
+ * calls: what is done with each element, 0: value, or enter if it is an object or an array, 1: same only for the root, the other ones are skipped */
+static int is_same_by_parts(const char* json, unsigned size, unsigned first, unsigned more, int calls) {
+    char* const buffer = (char*)malloc(first);
+    const char* begin = buffer; /* Place of the start of the content for the second parser */
+    tfsjson_parser p2;
+    tfsjson_string n2;
+    unsigned given = first, count = 0;
+    int step = -1, level = 0, ok = buffer ? 1 : 0; /* step: -1: init, 0: next, 1: value, 2: enter */
+    if (buffer) {
+        memcpy(buffer, json, first);
+    }
+    while (ok) {
+        int result = step < 0 ? tfsjson_init(&p, json, size, 0) : (!step ? tfsjson_next(&p, &n) : (step == 1 ? tfsjson_value(&p, &n) : tfsjson_enter(&p))), result2;
+        for (;;) {
+            unsigned place;
+            result2 = step < 0 ? tfsjson_init(&p2, begin, given, 0) : (!step ? tfsjson_next(&p2, &n2) : (step == 1 ? tfsjson_value(&p2, &n2) : tfsjson_enter(&p2)));
+            if (result2 != TFSJSON_MORE || given == size) {
+                break;
+            }
+            place = step < 0 ? 0 : (unsigned)(p2.buf - begin);
+            given = more < size - given ? given + more : size;
+            begin = json;
+            if (step >= 0) {
+                tfsjson_feed(&p2, json + place, given - place);
+            }
+        }
+        ok = result == result2 && count++ < 2 * size + 10;
+        if (result == TFSJSON_MORE || (step < 0 && result)) {
+            break;
+        }
+        ok = ok && p.buf - json == p2.buf - begin;
+        if (!step) {
+            const tfsjson_type_t type = tfsjson_type(&n);
+            ok = ok && !n.buf == !n2.buf && (!n.buf || n.buf - json == n2.buf - begin) && n.len == n2.len && type == tfsjson_type(&n2);
+            if (result && !level--) {
+                break;
+            }
+            if (!result && (!calls || !level)) {
+                step = type == TFSJSON_OBJECT || type == TFSJSON_ARRAY ? 2 : 1;
+            }
+        }
+        else {
+            if (step == 1 && !result) {
+                ok = ok && n.buf - json == n2.buf - begin && n.len == n2.len && tfsjson_type(&n) == tfsjson_type(&n2) && !((n.flags ^ n2.flags) & TFSJSON_ENCODED);
+            }
+            level += step == 2 && !result;
+            step = 0;
+        }
+    }
+    free(buffer);
+    return ok;
+}
+
+/* All the contents, valid or not, with one of these starts then 4 of these parts */
+static void test_all_short_contents(void) {
+    static const char* const starts[] = { "", "{", "[", "[{", "{\"a\":1", "{\"a\":", "{\"a\" ", "[1", "[\"String which is not short\"" };
+    static const char* const parts[] = { "{", "}", "[", "]", ",", ":", "\"b\"", "2", " ", "\n", "x", "\x01" };
+    const unsigned count = sizeof(parts) / sizeof(parts[0]);
+    unsigned start_index, i, errors = 0;
+    for (start_index = 0; start_index < sizeof(starts) / sizeof(starts[0]); start_index++) {
+        for (i = 0; i < count * count * count * count; i++) {
+            char json[120];
+            unsigned len, j, x = i;
+            strcpy(json, starts[start_index]);
+            for (j = 0; j < 4; j++, x /= count) {
+                strcat(json, parts[x % count]);
+            }
+            len = (unsigned)strlen(json);
+            memset(json + len, ' ', 80); /* So the codes for the most usual cases are used */
+            errors += !is_same_by_parts(json, len + 80, 1, 1, 0);
+            errors += !is_same_by_parts(json, len + 80, 1, 1, 1);
+        }
+    }
+    CHECK(!errors);
+}
+
+/* Content cut at each place */
+static void test_truncated(void) {
+    static const char* const contents[] = {
+        "[{_\"name\": \"value\",_\"n\" : [_],_\"o\": {_},_\"p\": [_1,_\"abcdefghijklmnopqrstuvwxyz\",_],_}_]",
+        "{_\"abcdefghijklmnopqrstuvwxyz\":_{_\"a\":_true_}_,_\"abcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyz\":_12.5_}",
+        "[_\"String which is not short\",_\"short\",_\"String which is not \\\"short\\\"\",_\"\",_[_\"String which is not short\"_],_1,_\"short\"_,_\"String which is not short\",_{_},"
+            "_\"abcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyz\",_\"String which is not short\",_\"s\"_]"
+    };
+    static const char* const lines[] = { "", "\n", "\r\n" };
+    unsigned content, line, spaces, first, i, errors = 0;
+    for (content = 0; content < sizeof(contents) / sizeof(contents[0]); content++) {
+        for (line = 0; line < sizeof(lines) / sizeof(lines[0]); line++) {
+            for (spaces = 0; spaces < 48; spaces++) {
+                char json[2000];
+                unsigned size = 0;
+                for (i = 0; contents[content][i]; i++) {
+                    if (contents[content][i] == '_') {
+                        size += (unsigned)sprintf(json + size, "%s%*s", lines[line], (int)spaces, "");
+                    }
+                    else {
+                        json[size++] = contents[content][i];
+                    }
+                }
+                for (first = 1; first <= size; first++) {
+                    errors += !is_same_by_parts(json, size, first, size, (int)(first + spaces) & 1);
+                }
             }
         }
     }
@@ -905,6 +1076,9 @@ int test_json_api(void) {
     test_long_contents();
     test_escapes();
     test_lengths();
+    test_empty_levels();
+    test_all_short_contents();
+    test_truncated();
     test_digits();
     return failures;
 }

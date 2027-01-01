@@ -28,7 +28,8 @@ SOFTWARE.
  * parsing options (see modes)
  *
  * Used for comparing the tinyxml2 compatibility layer with tinyxml2, or with
- * a previous dump.
+ * a previous dump. tfsxml_decode() is also compared with tinyxml2 (see
+ * check_decode()).
  * TFSXML_TINYXML2_REFERENCE: tinyxml2 (tinyxml2.h from the tinyxml2 project) is available,
  * the compatibility layer must then use another namespace (TFSXML_TINYXML2_NAMESPACE).
  */
@@ -43,6 +44,7 @@ SOFTWARE.
     #endif
 #endif
 #include "tfsxml/tfsxml_tinyxml2.h"
+#include "tfsxml/tfsxml.h"
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -440,6 +442,95 @@ inline std::string dump_reference(const uint8_t* data, size_t size, const mode& 
         m.collapse ? tinyxml2::COLLAPSE_WHITESPACE : tinyxml2::PRESERVE_WHITESPACE, m.valuesFirst);
 }
 #endif
+
+/* tfsxml_decode() and tinyxml2 decode the value the same way: all "&" are the start of a predefined entity or of a reference to a valid character */
+inline bool is_standard(const char* p)
+{
+    while ((p = strchr(p, '&')) != 0) {
+        const std::string name(p + 1, strcspn(p + 1, ";"));
+        p += 1 + name.size();
+        if (*p != ';') {
+            return false;
+        }
+        if (name[0] != '#') {
+            if (name != "lt" && name != "gt" && name != "amp" && name != "quot" && name != "apos") {
+                return false;
+            }
+            continue;
+        }
+        const bool isHexa = name[1] == 'x';
+        const std::string digits(name, isHexa ? 2 : 1);
+        const unsigned long value = strtoul(digits.c_str(), 0, isHexa ? 16 : 10);
+        if (digits.empty() || digits.find_first_not_of(isHexa ? "0123456789ABCDEFabcdef" : "0123456789") != std::string::npos
+         || !value || value > 0x10FFFF || (value >= 0xD800 && value < 0xE000)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+/* Value decoded by tfsxml with its 2 functions: content of an element, or attribute */
+inline std::string decode_with_tfsxml(const std::string& value, bool isAttribute)
+{
+    const char quote = value.find('"') == std::string::npos ? '"' : '\'';
+    const std::string xml = isAttribute ? std::string("<a b=") + quote + value + quote + "/>" : "<a>" + value + "</a>";
+    tfsxml_parser p;
+    tfsxml_string n, v;
+    if (tfsxml_init(&p, xml.data(), (unsigned)xml.size(), 0) || tfsxml_next(&p, &n) || (isAttribute ? tfsxml_attr(&p, &n, &v) : tfsxml_value(&p, &v))) {
+        return "no value";
+    }
+    std::string out(v.len + 1, '\0'), other;
+    out.resize(tfsxml_decode_buffer(&out[0], v.len + 1, &v));
+    tfsxml_decode(&other, &v, tfsxml_decode_string);
+    return out == other ? out : "different with tfsxml_decode_buffer (" + out + ") and tfsxml_decode (" + other + ")";
+}
+
+inline void check_decode(std::string& out, const char* value, const char* expected, bool isAttribute)
+{
+    const std::string result = is_standard(value) ? decode_with_tfsxml(value, isAttribute) : expected;
+    if (result != expected) {
+        out += isAttribute ? "attribute " : "text ";
+        put(out, value);
+        out += "\n  expected: ";
+        put(out, expected);
+        out += "\n  result:   ";
+        put(out, result.c_str());
+        out += '\n';
+    }
+}
+
+template<class Node>
+inline void check_decode(std::string& out, const Node* raw, const Node* decoded)
+{
+    for (; raw && decoded; raw = raw->NextSibling(), decoded = decoded->NextSibling()) {
+        if (raw->ToText() && !raw->ToText()->CData()) {
+            check_decode(out, raw->Value(), decoded->Value(), false);
+        }
+        if (raw->ToElement()) {
+            const auto* b = decoded->ToElement()->FirstAttribute();
+            for (const auto* a = raw->ToElement()->FirstAttribute(); a; a = a->Next(), b = b->Next()) {
+                check_decode(out, a->Value(), b->Value(), true);
+            }
+        }
+        check_decode(out, raw->FirstChild(), decoded->FirstChild());
+    }
+}
+
+/* Values read without processing of the entities then decoded by tfsxml, compared with the ones decoded by tinyxml2 (by the compatibility layer if
+ * tinyxml2 is not available). Return the differences, empty if there is none */
+inline std::string check_decode(const uint8_t* data, size_t size)
+{
+#ifdef TFSXML_TINYXML2_REFERENCE
+    tinyxml2::XMLDocument raw(false), decoded(true);
+#else
+    TFSXML_TINYXML2_NAMESPACE::XMLDocument raw(false), decoded(true);
+#endif
+    raw.Parse((const char*)data, size);
+    decoded.Parse((const char*)data, size);
+    std::string out;
+    check_decode(out, raw.FirstChild(), decoded.FirstChild());
+    return out;
+}
 
 /* Readable version of a content */
 inline std::string escape(const uint8_t* data, size_t size)

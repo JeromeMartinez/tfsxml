@@ -21,6 +21,7 @@ merging a change and before a release.
 | Speed | `RegressionTest --speed` | slower than the reference version |
 | tinyxml2 compatibility layer | `RegressionTest_TinyXml2` | dump of a test file different from its `.xml.txt` file |
 | Same results as tinyxml2 | `RegressionTest_TinyXml2_Reference`, `Fuzz_TinyXml2` built with tinyxml2 | dump different from the dump of tinyxml2 |
+| Same decoding as tinyxml2 | `RegressionTest_TinyXml2`, `RegressionTest_TinyXml2_Reference`, `Fuzz_TinyXml2` | text or attribute decoded by `tfsxml_decode` different from the value of tinyxml2 (or of the compatibility layer if tinyxml2 is not available) |
 | Several threads | `RegressionTest_TinyXml2`, built with ThreadSanitizer in the CI | wrong result, or conflict between threads following the rules of [TinyXml2.md](TinyXml2.md#several-threads) |
 | Integration | MediaInfoLib | different MediaInfo output on its regression files |
 
@@ -107,6 +108,12 @@ size of the content, so the sanitizers detect a read outside of it.
 `Files/Stream/Lengths.xml` and `Json/Stream/Lengths.json` mix lengths up to
 40 bytes, they are tested with all the split points.
 
+`test_all_short_contents` builds all the contents made of a start then 4 parts of
+a list (brackets, quotes, whitespaces, control character, names...), valid or
+not: the results must be the same with all the content at once and byte per byte.
+`test_truncated` does the same with contents cut at each place, with whitespaces
+of 0 to 47 bytes around each item.
+
 `test_mixed_contents` builds XML contents with texts of 0 to 149 bytes,
 references (valid or not) and CDATA sections, always the same ones, and compares
 all the ways to decode them with the expected content, with all data at once and
@@ -166,9 +173,10 @@ useful inputs).
 
 `Generate.py` writes random documents, always the same ones for a seed:
 well-formed XML, malformed XML and JSON. The XML documents are compared with
-tinyxml2 through the compatibility layer, the JSON ones with the `json` module
-of Python, and all of them are tested with data in chunks. The CI does it with
-the seed of the run (displayed in the log).
+tinyxml2 through the compatibility layer (and through `tfsxml_decode` for the
+values), the JSON ones with the `json` module of Python, and all of them are
+tested with data in chunks. The CI does it with the seed of the run (displayed
+in the log).
 ```sh
 python3 Source/RegressionTest/Generate.py xml Generated/Xml 2000 1
 python3 Source/RegressionTest/Generate.py malformed Generated/Malformed 2000 1

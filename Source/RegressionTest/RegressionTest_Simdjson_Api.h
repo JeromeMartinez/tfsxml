@@ -197,6 +197,7 @@ private:
         CHECK(is(array.count_elements(), 5U));
         CHECK(is(array.is_empty(), false));
         CHECK(is(array.at(3).get_string(), "a"));
+        CHECK(is(array.reset(), true));
         CHECK(is(array.at(5), simdjson::INDEX_OUT_OF_BOUNDS));
         CHECK(is(array.reset(), true));
         size_t count = 0;

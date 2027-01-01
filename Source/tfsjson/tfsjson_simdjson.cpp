@@ -1659,7 +1659,7 @@ error_code minify(const char* buf, size_t len, char* dst, size_t& dst_len) noexc
         if (*buf == '"') {
             is_in_string = !is_in_string;
         }
-        else if (*buf == '\\' && buf + 1 < end) {
+        else if (*buf == '\\' && buf + 1 < end && (is_in_string || !is_space(buf[1]))) {
             *out++ = *++buf;
         }
     }

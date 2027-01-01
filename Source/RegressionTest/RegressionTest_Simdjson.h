@@ -74,6 +74,24 @@ struct content {
     content& operator=(const content&) = delete;
 };
 
+/* Content which can be copied in a C++ program */
+inline std::string escape(const std::string& data)
+{
+    std::string out;
+    for (size_t i = 0; i < data.size(); i++) {
+        const unsigned char c = (unsigned char)data[i];
+        if (c < 0x20 || c >= 0x7F || c == '"' || c == '\\') {
+            char buf[8];
+            snprintf(buf, sizeof(buf), "\\%03o", c);
+            out += buf;
+        }
+        else {
+            out += (char)c;
+        }
+    }
+    return out;
+}
+
 inline size_t first_difference(const std::string& a, const std::string& b)
 {
     size_t i = 0;
@@ -105,6 +123,11 @@ inline std::string compare_sizes(const std::string& data)
     if (expected_error != error || expected != result) {
         return difference("visit() or JSON pointers, with and without bytes after the content", expected, result);
     }
+    expected = compat::dump_tools(data, !error, 64);
+    result = compat::dump_tools(data, !error, 0);
+    if (expected != result) {
+        return difference("streams, with and without bytes after the content", expected, result);
+    }
     for (unsigned mode = 0; mode < mode_count; mode++) {
         expected = compat::dump(c.padded.data(), c.size, c.padded.size(), mode, true);
         result = compat::dump(c.exact, c.size, c.size, mode, true);
@@ -116,6 +139,24 @@ inline std::string compare_sizes(const std::string& data)
 }
 
 #ifdef TFSJSON_SIMDJSON_REFERENCE
+/* A string without comma between it and the previous number or literal: for simdjson it is a part of this number or literal, which is malformed */
+inline bool is_string_after_scalar(const std::string& s)
+{
+    bool is_in_string = false;
+    for (size_t i = 0; i < s.size(); i++) {
+        if (is_in_string && s[i] == '\\') {
+            i++;
+        }
+        else if (s[i] == '"') {
+            if (!is_in_string && i && std::string(" \t\r\n,:[]{}\"").find(s[i - 1]) == std::string::npos) {
+                return true;
+            }
+            is_in_string = !is_in_string;
+        }
+    }
+    return false;
+}
+
 /* If the content is valid all the results must be the same.
  * Else both must find an error, with the same values before if everything is read. simdjson finds some errors (strings, missing end) before the first value,
  * the compatibility layer when the value is read, and the error codes may be different. Return the difference, or an empty string */
@@ -138,6 +179,14 @@ inline std::string compare_reference(const std::string& data)
     }
     if (expected != result) {
         return difference("visit() or JSON pointers", expected, result);
+    }
+    expected = reference::dump_tools(data, !error, 64);
+    result = compat::dump_tools(data, !error, 64);
+    if (expected != result) {
+        return difference("minify(), strip_comments(), validate_utf8() or streams", expected, result);
+    }
+    if (error && (is_string_after_scalar(data) || data.find_first_of("\x0C\x1A") != std::string::npos)) {
+        return std::string(); /* These 2 characters are also separators for simdjson */
     }
 
     for (unsigned mode = 0; mode < mode_count; mode++) {

@@ -54,24 +54,6 @@ using namespace regressiontest_files;
 
 namespace {
 
-/* Content which can be copied in a C++ program */
-std::string escape(const std::string& data)
-{
-    std::string out;
-    for (size_t i = 0; i < data.size(); i++) {
-        const unsigned char c = (unsigned char)data[i];
-        if (c < 0x20 || c >= 0x7F || c == '"' || c == '\\') {
-            char buf[8];
-            snprintf(buf, sizeof(buf), "\\%03o", c);
-            out += buf;
-        }
-        else {
-            out += (char)c;
-        }
-    }
-    return out;
-}
-
 /* Difference between the results, or an empty string */
 std::string check_content(const std::string& data, bool is_reference)
 {
@@ -130,14 +112,16 @@ public:
             out.append(choice(80), ' '); /* End of the values far from the end of the content */
         }
         for (unsigned i = is_malformed ? 1 + choice(3) : 0; i && !out.empty(); i--) {
-            static const char characters[] = "{}[],:\"\\ \n01-.eEtfnu\x01\xC3\xA9\xFF\x00x'/";
+            static const char characters[] = "{}[],:\"\\ \n01-.eEtfnu\x01\xC3\xA9\xFF\x00x'/*";
+            static const char* const comments[] = { "//", "/*", "*/", "// \"\n", "/* , */", "/**/", "//\r", ",//,\n" };
             const unsigned position = choice((unsigned)out.size());
-            switch (choice(6)) {
+            switch (choice(7)) {
             case 0: out.erase(position, 1); break;
             case 1: out.insert(position, 1, characters[choice(sizeof(characters))]); break;
             case 2: out[position] = characters[choice(sizeof(characters))]; break;
             case 3: out.resize(position); break;
             case 4: out.erase(position, choice(10)); break;
+            case 5: out.insert(position, comments[choice(8)]); break;
             default: {
                 const unsigned from = choice((unsigned)out.size());
                 out.insert(position, std::string(out, from, choice(10)));

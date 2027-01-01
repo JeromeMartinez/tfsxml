@@ -111,6 +111,7 @@ public:
     {
         static const char* const others[] = { "", "/", "/0", "/a", "/-", "/00", "/01", "/1e0", "a", "/~", "/~2", "/a/b", "/0/0", "/18446744073709551616" };
         static const char* const paths[] = { "", "$", ".", "$.a", ".a", "[0]", "$[0]", "[0", "$.a.b", "$[0][0]", "$.a[0]", ".a.", "$['a']", "$[\"a\"]", "[0].a", "a", "$[-1]", "$[00]", "$..a" };
+        static const char* const wildcards[] = { "$.*", "$[*]", "$[*].a", "$.*.*", "$[*][*]", "$.a[*].b", "$.*.a", "$.a.*.c", "$[0][*].id", "$.*[*].*", "$.a", "*", "$*", "$.*x", "$[*", "$.[*]", "$['*']", "$" };
         for (size_t i = 0; i < pointers.size(); i++) {
             pointer(doc, pointers[i]);
             pointer(doc, pointers[i] + "/0");
@@ -124,7 +125,19 @@ public:
             put_string(paths[i], std::strlen(paths[i]));
             found(doc.at_path(paths[i]));
         }
+        for (size_t i = 0; i < sizeof(wildcards) / sizeof(wildcards[0]); i++) {
+            out += "path ";
+            put_string(wildcards[i], std::strlen(wildcards[i]));
+            line("", doc.for_each_at_path_with_wildcard(wildcards[i], tokens(*this)));
+            doc.rewind();
+            out += '\n';
+        }
     }
+    struct tokens {
+        dumper& d;
+        tokens(dumper& d_) : d(d_) {}
+        void operator()(ondemand::value v) const { d.line("token", v.raw_json_token()); }
+    };
 
     /* Decision between several ones, always the first one in the modes with all the functions */
     unsigned choice(unsigned count)
@@ -188,7 +201,7 @@ public:
         line("", value.is_double() ? value.get_double() : value.as_double());
         line("", value.is_double() ? 0 : value.is_int64() ? (uint64_t)value.get_int64() : value.get_uint64());
     }
-    void line(const char* name, error_code error, bool is_malformed = false)
+    void line(const char* name, error_code error, bool is_malformed = false) /* Also SUCCESS */
     {
         line(name, std::string(is_malformed ? "!!" : "!"));
         char buf[16];
@@ -776,5 +789,71 @@ inline error_code check(const char* data, size_t size, size_t capacity, std::str
         out += d.out;
     }
     return error;
+}
+
+/* Documents of a stream. data must be followed by padding readable bytes */
+inline std::string dump_stream(const char* data, size_t size, size_t batch_size, TEST_SIMDJSON::stream_format format)
+{
+    ondemand::parser parser;
+    ondemand::document_stream documents;
+    dumper d(0);
+    error_code error = parser.iterate_many(data, size, batch_size, format).get(documents);
+    if (error) {
+        d.line("iterate_many", error, true);
+        return d.out;
+    }
+    for (auto i = documents.begin(); i != documents.end(); ++i) {
+        ondemand::document_reference doc;
+        error = (*i).get(doc);
+        if (error) {
+            d.line("document", error, true);
+            break;
+        }
+        d.line("at", (uint64_t)i.current_index());
+        d.line("source", i.source());
+        d.line("type", doc.type());
+        d.line("error", doc.validate());
+        doc.rewind();
+        d.line("text", TEST_SIMDJSON::to_json_string(doc));
+        d.out += '\n';
+    }
+    d.line("truncated", (uint64_t)documents.truncated_bytes());
+    d.out += '\n';
+    return d.out;
+}
+
+/* Functions which do not read the values, and streams made of this content if it is valid. padding: count of readable bytes after the contents */
+inline std::string dump_tools(const std::string& data, bool is_valid, size_t padding)
+{
+    dumper d(0);
+    std::vector<char> in(data.begin(), data.end()), out(data.size()); /* Exact sizes, so the sanitizers detect what is out of them */
+    size_t size = 0;
+    const error_code minify_error = TEST_SIMDJSON::minify(in.data(), in.size(), out.data(), size);
+    d.line("minify", minify_error);
+    d.put_string(out.data(), size);
+    d.line("comments", TEST_SIMDJSON::strip_comments(in.data(), out.data(), in.size()));
+    d.put_string(out.data(), out.size());
+    d.line("utf8", TEST_SIMDJSON::validate_utf8(in.data(), in.size()));
+    d.out += '\n';
+    if (is_valid) {
+        const std::string document = data.compare(0, 3, "\xEF\xBB\xBF") ? data : data.substr(3);
+        const struct {
+            TEST_SIMDJSON::stream_format format;
+            std::string                  text;
+        } streams[] = {
+            { TEST_SIMDJSON::stream_format::whitespace_delimited, data },
+            { TEST_SIMDJSON::stream_format::whitespace_delimited, data + '\n' + document + " 1 \"a\" [2]{}" + document + ' ' },
+            { TEST_SIMDJSON::stream_format::comma_delimited, document + ',' + document + " , true,[2],{}\n,\"a\"," + document },
+            { TEST_SIMDJSON::stream_format::comma_delimited_array, " [" + document + ',' + document + " , 1, null]\n" },
+            { TEST_SIMDJSON::stream_format::json_sequence, '\x1E' + document + "\n\x1E" + document + "\n\x1E[1]\n\x1E{}\n" },
+            { TEST_SIMDJSON::stream_format::whitespace_delimited, document + " [1,\"]\"" }
+        };
+        for (size_t i = 0; i < sizeof(streams) / sizeof(streams[0]); i++) {
+            std::vector<char> text(streams[i].text.begin(), streams[i].text.end());
+            text.resize(text.size() + padding, ' ');
+            d.out += dump_stream(text.data(), text.size() - padding, text.size() + 64, streams[i].format);
+        }
+    }
+    return d.out;
 }
 }

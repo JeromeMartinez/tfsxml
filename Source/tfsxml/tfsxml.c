@@ -1064,10 +1064,10 @@ static int tfsxml_content(tfsxml_parser* priv, tfsxml_string* v) {
     const char* p = priv->buf;
     const char* const end = tfsxml_end(priv);
     int state = tfsxml_resumed(priv);
-    v->flags = 0;
+    unsigned flags = 0;
     if (state == tfsxml_state_text || state == tfsxml_in(tfsxml_state_cdata, tfsxml_state_text)) {
         p += (size_t)priv->checked;
-        v->flags = priv->flags / TFSXML_CONTENT & (TFSXML_ENCODED | TFSXML_CDATA);
+        flags = priv->flags / TFSXML_CONTENT & (TFSXML_ENCODED | TFSXML_CDATA);
     }
     else {
         state = tfsxml_state_text;
@@ -1078,32 +1078,32 @@ static int tfsxml_content(tfsxml_parser* priv, tfsxml_string* v) {
         if (state != tfsxml_state_text) {
             state = tfsxml_scan(&p, end, state);
             if (state != tfsxml_state_text) {
-                return tfsxml_suspend(priv, state, p, v->flags * TFSXML_CONTENT);
+                return tfsxml_suspend(priv, state, p, flags * TFSXML_CONTENT);
             }
         }
         q = p < end ? p : NULL;
         if (q && *q != '<') {
-            v->flags &= TFSXML_ENCODED; /* There is something else than the CDATA section */
-            q = tfsxml_find_content(p, end, '<', &v->flags);
+            flags &= TFSXML_ENCODED; /* There is something else than the CDATA section */
+            q = tfsxml_find_content(p, end, '<', &flags);
         }
         if (!q) {
             if (priv->depth == TFSXML_FINISHED && !is_value) {
                 p = end; /* No more data and no entered element: the text is until the end of the content */
                 break;
             }
-            return tfsxml_suspend(priv, state, end, v->flags * TFSXML_CONTENT);
+            return tfsxml_suspend(priv, state, end, flags * TFSXML_CONTENT);
         }
         p = q;
         next = tfsxml_markup_start(&p, end);
         if (next == tfsxml_state_none) {
-            return tfsxml_suspend(priv, state, p, v->flags * TFSXML_CONTENT);
+            return tfsxml_suspend(priv, state, p, flags * TFSXML_CONTENT);
         }
         if (next != tfsxml_state_cdata) {
             p = q;
             break;
         }
         state = tfsxml_in(tfsxml_state_cdata, tfsxml_state_text);
-        v->flags = q == priv->buf ? TFSXML_ENCODED | TFSXML_CDATA : TFSXML_ENCODED;
+        flags = q == priv->buf ? TFSXML_ENCODED | TFSXML_CDATA : TFSXML_ENCODED;
     }
     priv->flags = is_value ? TFSXML_SKIP : 0; /* The rest of the element content is skipped by the next call, so the value is available without waiting for the end of the element */
     if (p == priv->buf && !is_value) {
@@ -1111,6 +1111,7 @@ static int tfsxml_content(tfsxml_parser* priv, tfsxml_string* v) {
     }
     v->buf = priv->buf;
     v->len = (size_t)(p - priv->buf);
+    v->flags = flags;
     tfsxml_move(priv, p);
     return 0;
 }
@@ -1357,12 +1358,12 @@ static TFSXML_GENERIC int tfsxml_text_generic(tfsxml_parser* priv, tfsxml_string
 /* Text which is not short, for tfsxml_text or tfsxml_value (the header is already finished) */
 static TFSXML_GENERIC int tfsxml_text_long(tfsxml_parser* priv, tfsxml_string* v) {
     const char* const p = priv->buf;
-    const char* q;
-    v->flags = 0;
-    q = tfsxml_find_content(p, tfsxml_end(priv) - 1, '<', &v->flags);
+    unsigned flags = 0;
+    const char* const q = tfsxml_find_content(p, tfsxml_end(priv) - 1, '<', &flags);
     if (q && q[1] != '!') {
         v->buf = p;
         v->len = (size_t)(q - p);
+        v->flags = flags;
         tfsxml_move(priv, q);
         priv->flags = (priv->flags & TFSXML_OPEN) ? TFSXML_SKIP : 0;
         return 0;
@@ -1464,13 +1465,13 @@ static TFSXML_GENERIC int tfsxml_attr_generic(tfsxml_parser* priv, tfsxml_string
 /* Value longer than TFSXML_SHORT, v->buf is its start and all of it may not be available */
 static TFSXML_GENERIC int tfsxml_attr_long(tfsxml_parser* priv, tfsxml_string* n, tfsxml_string* v) {
     const char quote = v->buf[-1];
-    const char* p;
-    v->flags = 0;
-    p = quote == '"' || quote == '\'' ? tfsxml_find_content(v->buf, tfsxml_end(priv), quote, &v->flags) : NULL;
+    unsigned flags = 0;
+    const char* const p = quote == '"' || quote == '\'' ? tfsxml_find_content(v->buf, tfsxml_end(priv), quote, &flags) : NULL;
     if (!p) {
         return tfsxml_attr_generic(priv, n, v);
     }
     v->len = (size_t)(p - v->buf);
+    v->flags = flags;
     tfsxml_move(priv, p + 1);
     return 0;
 }
@@ -2159,7 +2160,7 @@ int tfsxml_equal(tfsxml_string a, const char* b) {
 }
 
 tfsxml_type_t (tfsxml_type)(const tfsxml_string* n) {
-    return (tfsxml_type_t)(n->flags >> TFSXML_TYPE_OFFSET);
+    return (tfsxml_type_t)((unsigned)n->flags >> TFSXML_TYPE_OFFSET);
 }
 
 /** -------------------------------------------------------------------------

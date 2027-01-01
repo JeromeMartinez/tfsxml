@@ -1403,9 +1403,9 @@ public:
     template<typename Visitor> error_code visit(Visitor& visitor);
     /** Current place in the content, OUT_OF_BOUNDS at the end */
     simdjson_inline simdjson_result<const char*> current_location() const noexcept {
-        internal::state* it;
-        SIMDJSON_TRY(internal::access<Self>::get(static_cast<const Self&>(*this), it));
-        return it->location();
+        internal::state* current;
+        SIMDJSON_TRY(internal::access<Self>::get(static_cast<const Self&>(*this), current));
+        return current->location();
     }
 
 protected:

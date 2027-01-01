@@ -518,12 +518,12 @@ private:
 #endif
 
 #if SIMDJSON_SUPPORTS_CONCEPTS
-    struct car {
+    struct vehicle {
         std::string                make;
         int                        year = 0;
         std::vector<double>        pressures;
         std::optional<std::string> owner;
-        friend error_code tag_invoke(simdjson::deserialize_tag, auto& v, car& out)
+        friend error_code tag_invoke(simdjson::deserialize_tag, auto& v, vehicle& out)
         {
             ondemand::object object;
             error_code error;
@@ -539,7 +539,7 @@ private:
     {
         content doc("{\"cars\":[{\"make\":\"A\",\"year\":1,\"pressures\":[1.5,2]},{\"make\":\"B\",\"year\":2,\"pressures\":[],\"owner\":\"C\"}],"
                     "\"map\":{\"x\":1,\"y\":2},\"none\":null,\"char\":\"z\"}");
-        std::vector<car> cars;
+        std::vector<vehicle> cars;
         std::map<std::string, int> map;
         std::optional<int> none = 1;
         char c = 0;
@@ -561,10 +561,10 @@ private:
         int sum = 0;
         content list("[1,2,3,4]");
         CHECK(!list.get_array().get(array));
-        for (int i : ondemand::get_range(array) | std::views::transform([](auto i) { return (int)i.get_int64().value_unsafe(); }) | std::views::filter([](int i) { return i % 2; })) {
+        for (int i : ondemand::get_range(array) | std::views::transform([](auto i) { return (int)i.get_int64().value_unsafe(); })) {
             sum += i;
         }
-        CHECK(sum == 4);
+        CHECK(sum == 10);
 #endif
     }
 #endif

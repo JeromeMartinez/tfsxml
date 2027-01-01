@@ -124,6 +124,11 @@ Differences:
   useless zero (`01`) has no type.
 - `get_number()` reads the value (the next call is for another value), it does not
   move with simdjson.
+- A document which is only a number or a string has the same rules as any other
+  value. simdjson limits its length, 21 characters for the functions reading an
+  integer and 1082 for the ones reading a floating-point number: a longer number
+  cannot be read, and `NUMBER_ERROR` is returned instead of `INCORRECT_TYPE` for a
+  longer string.
 - Texts of `error_message()` are not the same.
 
 Memory: a parser allocates memory only when the first string of a content is

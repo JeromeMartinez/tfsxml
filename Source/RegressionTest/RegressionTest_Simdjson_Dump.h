@@ -63,7 +63,7 @@ public:
 
     /* is_all: all the functions may be called. It is not possible for comparing the implementations if the content is malformed: the functions which read all
      * an array or object find errors which simdjson does not always find with the elements, and simdjson 5.6.0 may crash when a field is searched from the start */
-    dumper(unsigned mode, bool is_all_ = true) : is_stopped(false), is_all(is_all_), string_function(mode < all_modes ? mode : 0), random(mode < all_modes ? 0 : mode * 7919), depth(0), repeats(200), is_long(false), is_same_place(true), root(NULL), begin(NULL) {}
+    dumper(unsigned mode, bool is_all_ = true) : is_stopped(false), is_all(is_all_), string_function(mode < all_modes ? mode : 0), random(mode < all_modes ? 0 : mode * 7919), depth(0), repeats(200), is_long(false), is_very_long(false), is_same_place(true), root(NULL), begin(NULL) {}
 
     void document(ondemand::document& doc, const char* data)
     {
@@ -71,11 +71,16 @@ public:
         root = &doc;
         begin = data;
         put("document");
-        /* simdjson has other results for the integer functions if a document is only a number or string of more than 20 characters */
-        is_long = doc.type() == ondemand::json_type::string || (!doc.raw_json_token().get(token) && token.size() > 20);
+        /* If a document is only a string or a number, simdjson has other results for the functions reading an integer if it has more than 20 characters, and for the ones
+         * reading a floating-point number if it has more than 1082 characters: NUMBER_ERROR whatever is the type (has_long_number() is for the numbers) */
+        if (doc.raw_json_token().get(token)) {
+            token = std::string_view();
+        }
+        is_long = doc.type() == ondemand::json_type::string || token.size() > 20;
+        is_very_long = token.size() > 1082;
         functions(doc);
         element(doc);
-        is_long = false;
+        is_long = is_very_long = false;
         if (!is_stopped) {
             if (doc.at_end()) {
                 out += "end\n";
@@ -257,7 +262,7 @@ private:
     uint32_t random;
     size_t depth;
     unsigned repeats;           /* Limit of values read several times, else the time would be exponential */
-    bool is_long;
+    bool is_long, is_very_long;
     bool is_same_place;         /* The implementations have the same current place: not after a field not found in any order, nor after get_number() */
     const ondemand::document* root;
     const char* begin;
@@ -327,10 +332,14 @@ private:
         }
         if (type != ondemand::json_type::string) {
             string(v, string_function, false);
-            line("double_in_string", v.get_double_in_string());
+            if (!is_very_long) {
+                line("double_in_string", v.get_double_in_string());
+            }
         }
         if (type != ondemand::json_type::number) {
-            line("double", v.get_double());
+            if (!is_very_long) {
+                line("double", v.get_double());
+            }
             if (!is_long) {
                 line("int64", v.get_int64());
                 line("uint64", v.get_uint64());
@@ -360,6 +369,9 @@ private:
 
     template<typename V> void in_string(V& v, unsigned which)
     {
+        if (is_very_long && (which == 0 || which == 3)) {
+            return;
+        }
         switch (which) {
         case 0: line("double", v.get_double_in_string()); break;
         case 1: line("int64", v.get_int64_in_string()); break;

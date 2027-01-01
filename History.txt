@@ -23,7 +23,7 @@ x tfsxml_enter: at most 1023 levels can be entered, -1 is returned for a deeper 
 + tinyxml2 compatibility layer: more than 2 times faster, less memory: names and values are used, and decoded if possible, directly in the copy of the
   content made by the layer (were always copied again)
 + simdjson compatibility layer (tfsjson_simdjson.h, tfsjson_simdjson.cpp): On-Demand API of simdjson 5.6.0 implemented with tfsjson, same values
-  and same checks, 17 times smaller, no padding needed after the content, with regression tests, comparison with simdjson and fuzz target
+  and same checks, 16 times smaller, no padding needed after the content, with regression tests, comparison with simdjson and fuzz target
 + TFSXML_OK, TFSXML_END, TFSXML_MORE: names of the returned values
 + tfsxml.h, tfsjson.h: C++11 layers, loops on elements and attributes, values without copy (view(), std::string_view or
   its replacement before C++17), decoded if needed in a buffer which is not filled with zeros first (tfsxml::buffer, tfsjson::buffer)

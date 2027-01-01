@@ -65,6 +65,9 @@ public:
 #if SIMDJSON_SUPPORTS_CONCEPTS
         types();
 #endif
+#ifndef TEST_IS_REFERENCE
+        differences();
+#endif
         return failures;
     }
 
@@ -289,6 +292,10 @@ private:
             CHECK(content("[" + integer + "]").validate() == expected && content(integer + " ").validate() == expected && content("{\"a\":-" + integer + "}").validate() == expected);
             CHECK(element("[" + integer + "]").value.get_double().error() == expected && is(element("[" + integer + "]").value.get_number(), simdjson::BIGINT_ERROR));
         }
+
+        /* Long numbers */
+        CHECK(is(content("1." + std::string(1080, '0')).get_double(), 1.0));
+        CHECK(is(element("[1." + std::string(2000, '0') + "]").value.get_double(), 1.0));
 
 #ifndef TFSJSON_NO_LIBC /* Else the last digits may be different */
         /* Nearest float, and not the nearest double which is then rounded: middle of 2 float numbers, and of the biggest one and what would be the next one */
@@ -564,6 +571,32 @@ private:
         stream << simdjson::NO_SUCH_FIELD << ' ' << ondemand::json_type::array;
         CHECK(stream.str() == simdjson::error_message(simdjson::NO_SUCH_FIELD) + std::string(" array"));
     }
+
+#ifndef TEST_IS_REFERENCE
+    /* What is not the same with simdjson, see Source/Doc/Simdjson.md */
+    void differences()
+    {
+        /* Nothing is needed after the content */
+        const std::string json = "{\"a\":\"\\q\",\"b\":\"\xFF\",\"c\":[1,[2,3],4],\"d\":{\"e\":5},\"f\":\"g\"}";
+        ondemand::parser parser;
+        ondemand::document doc;
+        ondemand::value c, d, first, second;
+        CHECK(!parser.iterate(json.data(), json.size(), json.size()).get(doc));
+
+        /* Values read in any order and several times, only what is requested is checked */
+        CHECK(!doc["c"].get(c) && !doc["d"].get(d) && !c.at(0).get(first) && !c.at(1).get(second));
+        CHECK(is(doc["f"].get_string(), "g"));
+        CHECK(is(second.at(1).get_uint64(), 3U) && is(d["e"].get_uint64(), 5U) && is(first.get_uint64(), 1U) && is(second.at(0).get_uint64(), 2U));
+        CHECK(is(c.count_elements(), 3U) && is(c.at(2).get_uint64(), 4U) && is(c.at(0).get_uint64(), 1U));
+        CHECK(is(doc["a"].get_string(), simdjson::STRING_ERROR) && is(doc["b"].get_string(), simdjson::UTF8_ERROR));
+        CHECK(is(doc["f"].get_string(), "g"));
+
+        /* No limit of length if the document is only a number */
+        const std::string number = "1." + std::string(2000, '0');
+        CHECK(!content(number).validate() && is(content(number).get_double(), 1.0));
+        CHECK(is(content('"' + number + '"').get_float_in_string(), 1.0F) && is(content('"' + number + '"').get_double(), simdjson::INCORRECT_TYPE));
+    }
+#endif
 
 #if SIMDJSON_EXCEPTIONS
     void conversions()

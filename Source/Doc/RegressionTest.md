@@ -420,7 +420,7 @@ cmake --build Build_Simdjson
 ctest --test-dir Build_Simdjson --output-on-failure      # Comparison on all test files
 Build_Simdjson/tfsxml_RegressionTest_Simdjson_Reference --reference --random=1000000,7 --no-time Dir
 mkdir -p Corpus_Simdjson
-Build_Simdjson/tfsxml_Fuzz_Simdjson -max_total_time=1800 -max_len=300 -dict=Source/Fuzz/Fuzz_Json.dict \
+Build_Simdjson/tfsxml_Fuzz_Simdjson -max_total_time=1800 -max_len=4096 -dict=Source/Fuzz/Fuzz_Json.dict \
   Corpus_Simdjson ../tfsxml-RegressionTestingFiles/Json
 ```
 

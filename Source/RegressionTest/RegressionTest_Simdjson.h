@@ -50,6 +50,7 @@ SOFTWARE.
 #ifdef TFSJSON_SIMDJSON_REFERENCE
     #define TEST_SIMDJSON simdjson
     #define TEST_NAMESPACE reference
+    #define TEST_IS_REFERENCE
     #include "RegressionTest/RegressionTest_Simdjson_Dump.h"
     #include "RegressionTest/RegressionTest_Simdjson_Api.h"
 #endif
@@ -158,6 +159,27 @@ inline bool is_string_after_scalar(const std::string& s)
     return false;
 }
 
+/* Is there a number of more than 1082 characters which is not in an array or object? simdjson does not read it */
+inline bool has_long_number(const std::string& s)
+{
+    size_t depth = 0, count = 0;
+    bool is_in_string = false;
+    for (size_t i = 0; i < s.size() && count <= 1082; i++) {
+        count = !is_in_string && !depth && std::string("+-.0123456789eE").find(s[i]) != std::string::npos ? count + 1 : 0;
+        if (is_in_string && s[i] == '\\') {
+            i++;
+        }
+        else if (s[i] == '"') {
+            is_in_string = !is_in_string;
+        }
+        else if (!is_in_string) {
+            depth += s[i] == '[' || s[i] == '{';
+            depth -= depth && (s[i] == ']' || s[i] == '}');
+        }
+    }
+    return count > 1082;
+}
+
 /* If the content is valid all the results must be the same.
  * Else both must find an error, with the same values before if everything is read. simdjson finds some errors (strings, missing end) before the first value,
  * the compatibility layer when the value is read, and the error codes may be different. Return the difference, or an empty string */
@@ -165,6 +187,9 @@ inline std::string compare_reference(const std::string& data)
 {
     const content c(data);
     std::string expected, result;
+    if (has_long_number(data)) {
+        return std::string();
+    }
     const int expected_error = reference::check(c.padded.data(), c.size, c.padded.size(), expected);
     const int error = compat::check(c.exact, c.size, c.size, result);
     if (!expected_error != !error) {

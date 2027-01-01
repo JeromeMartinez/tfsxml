@@ -280,11 +280,11 @@ static TFSJSON_SIMDJSON_COLD decoded_escape decode_escape(char* out, const char*
     return result;
 }
 
-static std::string_view bad_text(error_code e) { return std::string_view(nullptr, e); }
+static text_view bad_text(error_code e) { return text_view(nullptr, e); }
 
 /* Copy, decode and check a string. Nothing is read after its end, out has the same size and nothing is written after it
  * If there are several errors, UTF8_ERROR is the last one: this is the same with blocks */
-static std::string_view read_text(char* out, const char* p, size_t len, int mode) {
+static text_view read_text(char* out, const char* p, size_t len, int mode) {
     char* const first = out;
     const char* const end = p + len;
     bool is_valid = true;
@@ -328,7 +328,7 @@ static std::string_view read_text(char* out, const char* p, size_t len, int mode
             }
         }
     }
-    return is_valid ? std::string_view(first, (size_t)(out - first)) : bad_text(UTF8_ERROR);
+    return is_valid ? text_view(first, (size_t)(out - first)) : bad_text(UTF8_ERROR);
 }
 
 /* Blocks: a comparison sets all the bits of the bytes which are found, mask() has a bit per byte */
@@ -396,23 +396,27 @@ static TFSJSON_SIMDJSON_INLINE unsigned first_bit(uint64_t x) {
 #endif
 }
 
-/* UTF-8 characters which are not valid, the 3 bytes before p are readable. A byte must be a continuation only if it is after the start of a character long
- * enough, and some values of the first 2 bytes are not used. A character which is cut at the end is found with the next block */
-TFSJSON_SIMDJSON_BLOCK block bad_utf8(const char* p) {
-    const block x = load(p), x1 = load(p - 1);
-    const block expected = either(from(x1, 0xC0), either(from(load(p - 2), 0xE0), from(load(p - 3), 0xF0)));
+/* UTF-8 characters which are not valid in x, the others are the same bytes with the 1, 2 and 3 previous ones. A byte must be a continuation only if it is
+ * after the start of a character long enough, and some values of the first 2 bytes are not used. A character which is cut at the end is found with the
+ * next block */
+TFSJSON_SIMDJSON_BLOCK block bad_utf8(block x, block x1, block x2, block x3) {
+    const block expected = either(from(x1, 0xC0), either(from(x2, 0xE0), from(x3, 0xF0)));
     const block bad = either(equal(lower(x, all(0xC0)), equal(expected, all(0))), either(equal(both(x, all(0xFE)), all(0xC0)), from(x, 0xF5)));
     const block bad_3 = either(both(equal(x1, all(0xE0)), lower(x, all(0xA0))), both(equal(x1, all(0xED)), from(x, 0xA0)));
     const block bad_4 = either(both(equal(x1, all(0xF0)), lower(x, all(0x90))), both(equal(x1, all(0xF4)), from(x, 0x90)));
     return either(bad, either(bad_3, bad_4));
 }
-/* The 3 bytes before p are readable, and block_size bytes after the end. The first one is also checked, it must be ASCII or the start of a character */
+/* The 3 bytes before p are readable, and block_size bytes after the end. There is a quote before the string, what is before it is not used. The first byte
+ * after the string is also checked, it must be ASCII or the start of a character */
 TFSJSON_SIMDJSON_TARGET static bool is_utf8_by_blocks(const char* p, size_t len) {
-    block bad = all(0);
-    for (; len >= block_size; p += block_size, len -= block_size) {
-        bad = either(bad, bad_utf8(p));
+    static const char not_first[] = "\0\0\xFF\xFF\xFF\xFF\xFF\xFF\xFF\xFF\xFF\xFF\xFF\xFF\xFF\xFF\xFF\xFF\xFF\xFF\xFF\xFF\xFF\xFF\xFF\xFF\xFF\xFF\xFF\xFF\xFF\xFF\xFF\xFF";
+    block bad = all(0), last = bad_utf8(load(p), load(p - 1), both(load(p - 2), load(not_first + 1)), both(load(p - 3), load(not_first)));
+    for (; len >= block_size; len -= block_size) {
+        bad = either(bad, last);
+        p += block_size;
+        last = bad_utf8(load(p), load(p - 1), load(p - 2), load(p - 3));
     }
-    return !(mask(bad_utf8(p), all(0)) << (63 - len)) && !is_found(bad);
+    return !(mask(last, all(0)) << (63 - len)) && !is_found(bad);
 }
 
 /* The compilers must not compute again the constants at each step */
@@ -425,7 +429,7 @@ TFSJSON_SIMDJSON_TARGET static bool is_utf8_by_blocks(const char* p, size_t len)
 /* Same as read_text(), by blocks: 2 blocks after the end are read and written, and the 3 bytes before p may be read
  * The checks are done on 2 blocks at once, then what is found is used up to the last one. Escape sequences change the place of what follows, so there is a
  * copy after each one. UTF-8: only the characters of 2 bytes are checked here, as the longer ones are the unusual case, then all is checked again if needed */
-TFSJSON_SIMDJSON_TARGET static std::string_view read_text_by_blocks(char* out, const char* p, size_t len, int mode) {
+TFSJSON_SIMDJSON_TARGET static text_view read_text_by_blocks(char* out, const char* p, size_t len, int mode) {
     block backslash = all('\\'), control = all(0x1F), first_2 = all(0xC0), last_1 = all(0xBF), even = all(0xFE);
     block bad = all(0), high = all(0);
     const char* const begin = p;
@@ -490,7 +494,7 @@ TFSJSON_SIMDJSON_TARGET static std::string_view read_text_by_blocks(char* out, c
     if (!simdjson_likely(!bad_last && !is_found(either(bad, from(high, 0xE0)))) && !is_utf8_by_blocks(begin, len)) {
         return bad_text(UTF8_ERROR);
     }
-    return std::string_view(first, (size_t)(out - first));
+    return text_view(first, (size_t)(out - first));
 }
 #endif
 
@@ -539,7 +543,7 @@ static bool has_blocks() { return true; }
 #endif
 
 /* Long string, or with escape sequences or other characters than ASCII, or near the end of the content */
-std::string_view state::text_slow(const char* buf, unsigned len, int mode) noexcept {
+text_view state::text_slow(const char* buf, unsigned len, int mode) noexcept {
     const size_t offset = (size_t)(buf - begin), size = (size_t)root + margin;
 #ifdef TFSJSON_SIMDJSON_BLOCK
     if (simdjson_likely((uintptr_t)buf + len <= last_end && offset >= decoded_end)) {
@@ -551,7 +555,7 @@ std::string_view state::text_slow(const char* buf, unsigned len, int mode) noexc
 }
 
 /* First string of a content, or not by blocks */
-std::string_view state::text_first(const char* buf, unsigned len, int mode) noexcept {
+text_view state::text_first(const char* buf, unsigned len, int mode) noexcept {
     const size_t offset = (size_t)(buf - begin), size = (size_t)root + margin;
     if (memory_size < 2 * size) {
         std::free(memory);
@@ -571,7 +575,7 @@ std::string_view state::text_first(const char* buf, unsigned len, int mode) noex
             /* A string may be read again: what is after it is not modified, if it was already provided */
             char after[2 * block_size];
             std::memcpy(after, out + len, sizeof(after));
-            const std::string_view result = read_text_by_blocks(out, buf, len, mode);
+            const text_view result = read_text_by_blocks(out, buf, len, mode);
             if (offset < decoded_end) {
                 std::memcpy(out + len, after, sizeof(after));
             }
@@ -789,7 +793,7 @@ simdjson_result<bool> state::is_integer(place v, bool is_document) noexcept {
     if (first == last) {
         return NUMBER_ERROR;
     }
-    if (is_document && raw_token(v).size() != (size_t)(limit - v.start())) {
+    if (is_document && raw_token(v).size != (size_t)(limit - v.start())) {
         return TRAILING_CONTENT;
     }
     return is_followed(last, end, false);
@@ -1076,9 +1080,9 @@ error_code state::scalar_slow(place v, json_type type, tfsjson_string& s) noexce
         Arrays and objects
 ------------------------------------------------------------------------- **/
 
-static TFSJSON_SIMDJSON_INLINE bool is_same(const tfsjson_string& name, std::string_view key) { return name.len == key.size() && !std::memcmp(name.buf, key.data(), key.size()); }
+static TFSJSON_SIMDJSON_INLINE bool is_same(const tfsjson_string& name, text_view key) { return name.len == key.size && !std::memcmp(name.buf, key.data, key.size); }
 
-error_code state::find(place v, std::string_view key) noexcept {
+error_code state::find(place v, text_view key) noexcept {
     int status;
     if (!is_in(v)) {
         if (is_entered(v)) {
@@ -1094,7 +1098,7 @@ error_code state::find(place v, std::string_view key) noexcept {
     return status == finished ? NO_SUCH_FIELD : error_code(status);
 }
 
-error_code state::find_unordered(place v, std::string_view key) noexcept {
+error_code state::find_unordered(place v, text_view key) noexcept {
     unsigned initial, flags;
     int status;
     bool is_first = is_at_first(v);
@@ -1170,7 +1174,7 @@ simdjson_result<bool> state::is_empty(place v, char bracket) noexcept {
     return *first == bracket;
 }
 
-std::string_view state::raw_token(place v) noexcept {
+text_view state::raw_token(place v) noexcept {
     const char* const first = v.start();
     const char* last = first;
     if (*first == '"') {
@@ -1186,10 +1190,10 @@ std::string_view state::raw_token(place v) noexcept {
             last++;
         }
     }
-    return std::string_view(first, (size_t)(skip_spaces(last, limit) - first));
+    return text_view(first, (size_t)(skip_spaces(last, limit) - first));
 }
 
-simdjson_result<std::string_view> state::raw_json(place v) noexcept {
+error_code state::raw_json(place v, text_view& result) noexcept {
     const char* const first = v.start();
     place inside(this, v.len(), v.level() + 2);
     tfsjson_parser t;
@@ -1197,14 +1201,16 @@ simdjson_result<std::string_view> state::raw_json(place v) noexcept {
         return error;
     }
     if (!is_container(*first)) {
-        return v.level() == root_level ? trimmed(raw_token(v)) : simdjson_result<std::string_view>(raw_token(v));
+        result = v.level() == root_level ? trimmed(raw_token(v)) : raw_token(v);
+        return SUCCESS;
     }
     if (p.len == v.len() && !tfsjson_enter(&p)) {
         starts[inside.level() >> 1] = v.len();
     }
     if (is_in(inside)) {
         SIMDJSON_TRY(leave(v.level()));
-        return std::string_view(first, (size_t)(p.buf - first));
+        result = text_view(first, (size_t)(p.buf - first));
+        return SUCCESS;
     }
 
     /* The current place is not changed */
@@ -1212,7 +1218,8 @@ simdjson_result<std::string_view> state::raw_json(place v) noexcept {
     if (tfsjson_enter(&t) || tfsjson_leave(&t)) {
         return INCOMPLETE_ARRAY_OR_OBJECT;
     }
-    return std::string_view(first, (size_t)(t.buf - first));
+    result = text_view(first, (size_t)(t.buf - first));
+    return SUCCESS;
 }
 
 /* All the content, from its start to its end */
@@ -1227,10 +1234,9 @@ walk::~walk() {
 }
 
 error_code walk::read(const tfsjson_string& s) noexcept {
-    SIMDJSON_TRY(it.text(s, 0).get(text));
-    if (!(s.flags & TFSJSON_ENCODED)) {
-        text = std::string_view(s.buf, s.len);
-    }
+    std::string_view decoded;
+    SIMDJSON_TRY(it.text(s, 0).get(decoded));
+    text = s.flags & TFSJSON_ENCODED ? text_view(decoded) : text_view(s.buf, s.len);
     return SUCCESS;
 }
 
@@ -1353,7 +1359,8 @@ static bool to_name(std::string_view text, std::string& name) {
 }
 
 /* The value found is then at the current place */
-error_code state::at_pointer(place v, std::string_view pointer) noexcept {
+error_code state::at_pointer(place v, text_view pointer_) noexcept {
+    std::string_view pointer = pointer_;
     SIMDJSON_TRY(start_at_root(v));
     do {
         const size_t next = pointer.find('/', 1);
@@ -1371,7 +1378,7 @@ error_code state::at_pointer(place v, std::string_view pointer) noexcept {
                 return INVALID_JSON_POINTER;
             }
             else {
-                SIMDJSON_TRY(find_unordered(v, std::string_view(name.data(), name.size())));
+                SIMDJSON_TRY(find_unordered(v, text_view(name.data(), name.size())));
             }
         }
         else if (*v.start() == '[') {
@@ -1395,7 +1402,8 @@ error_code state::at_pointer(place v, std::string_view pointer) noexcept {
 }
 
 /* Converted to a pointer: names are between "." and "[" */
-error_code state::at_path(place v, std::string_view path) noexcept {
+error_code state::at_path(place v, text_view path_) noexcept {
+    const std::string_view path = path_;
     std::string pointer;
     size_t i = !path.empty() && path[0] == '$';
     SIMDJSON_TRY(error);
@@ -1428,7 +1436,7 @@ error_code state::at_path(place v, std::string_view path) noexcept {
             i++;
         }
     }
-    return at_pointer(v, std::string_view(pointer.data(), pointer.size()));
+    return at_pointer(v, text_view(pointer.data(), pointer.size()));
 }
 
 namespace {
@@ -1503,7 +1511,8 @@ static error_code for_each_part(state& it, place v, const path_part* part, const
     return for_each_part(it, it.current(), part + 1, last, callback);
 }
 
-error_code state::for_each(place v, std::string_view path, found_value callback) noexcept {
+error_code state::for_each(place v, text_view path_, found_value callback) noexcept {
+    std::string_view path = path_;
     std::vector<path_part> parts;
     SIMDJSON_TRY(start_at_root(v));
     if (path == "$") {
@@ -1589,31 +1598,31 @@ padded_string padded_string_builder::convert() noexcept {
     return std::move(content);
 }
 
-padded_string_view slice_at(padded_string_view data, char delimiter, size_t block_size, size_t index) noexcept {
+internal::text_view internal::slice_at(text_view data, char delimiter, size_t block_size, size_t index) noexcept {
     size_t begin, end;
-    if (!block_size || index > data.size() / block_size || index * block_size >= data.size()) {
-        return padded_string_view();
+    if (!block_size || index > data.size / block_size || index * block_size >= data.size) {
+        return text_view();
     }
     begin = index * block_size;
-    end = data.size() - begin > block_size ? begin + block_size : data.size();
+    end = data.size - begin > block_size ? begin + block_size : data.size;
 
     /* The start is after the first delimiter of the block. If there is no delimiter, this block is in the middle of a document which is in another part */
     if (begin) {
-        const void* const found = std::memchr(data.data() + begin, delimiter, end - begin);
+        const void* const found = std::memchr(data.data + begin, delimiter, end - begin);
         if (!found) {
-            return padded_string_view();
+            return text_view();
         }
-        begin = (size_t)((const char*)found - data.data()) + 1;
+        begin = (size_t)((const char*)found - data.data) + 1;
     }
-    if (end < data.size()) {
-        const void* const found = std::memchr(data.data() + end, delimiter, data.size() - end);
-        end = found ? (size_t)((const char*)found - data.data()) + 1 : data.size();
+    if (end < data.size) {
+        const void* const found = std::memchr(data.data + end, delimiter, data.size - end);
+        end = found ? (size_t)((const char*)found - data.data) + 1 : data.size;
     }
-    return begin < end ? padded_string_view(data.data() + begin, end - begin, data.capacity() - begin) : padded_string_view();
+    return begin < end ? text_view(data.data + begin, end - begin) : text_view();
 }
 
 /* The size of the file is not requested, it is not available for all the files */
-simdjson_result<padded_string> padded_string::load_file(void* file_) noexcept {
+simdjson_result<padded_string> padded_string::read_file(void* file_) noexcept {
     std::FILE* const file = (std::FILE*)file_;
     padded_string result;
     size_t capacity = 65536, count;
@@ -1640,9 +1649,9 @@ simdjson_result<padded_string> padded_string::load_file(void* file_) noexcept {
     return simdjson_result<padded_string>(std::move(result));
 }
 
-simdjson_result<padded_string> padded_string::load(std::string_view path) noexcept { return load_file(std::fopen(std::string(path.data(), path.size()).c_str(), "rb")); }
-#if defined(_WIN32) && SIMDJSON_CPLUSPLUS17
-simdjson_result<padded_string> padded_string::load(std::wstring_view path) noexcept { return load_file(_wfopen(std::wstring(path).c_str(), L"rb")); }
+simdjson_result<padded_string> padded_string::load_file(const char* path) noexcept { return read_file(std::fopen(path, "rb")); }
+#ifdef _WIN32
+simdjson_result<padded_string> padded_string::load_file(const wchar_t* path) noexcept { return read_file(_wfopen(path, L"rb")); }
 #endif
 
 bool validate_utf8(const char* buf, size_t len) noexcept { return is_utf8(buf, len); }
@@ -1740,23 +1749,6 @@ raw_json_string::raw_json_string(const uint8_t* buf) noexcept {
     s.len = (unsigned)len;
 }
 
-bool raw_json_string::is_free_from_unescaped_quote(std::string_view target) noexcept {
-    for (size_t i = 0; i < target.size(); i++) {
-        if (target[i] == '"') {
-            return false;
-        }
-        i += target[i] == '\\';
-    }
-    return true;
-}
-
-std::string_view field::key_raw_json_token() const noexcept {
-    const char* last = second.start();
-    while (*--last != ':') {
-    }
-    return std::string_view(first.s.buf - 1, (size_t)(last - first.s.buf) + 1);
-}
-
 /** -------------------------------------------------------------------------
         Document
 ------------------------------------------------------------------------- **/
@@ -1771,11 +1763,6 @@ simdjson_result<value> document::get_value() noexcept {
         return it->unclosed();
     }
     return value(v);
-}
-
-simdjson_result<std::string_view> document::raw_json_token() noexcept {
-    SIMDJSON_TRY(check());
-    return it->raw_token(it->root_place());
 }
 
 error_code document::validate() noexcept {
@@ -1820,21 +1807,10 @@ error_code parser::allocate(size_t new_capacity, size_t new_max_depth) noexcept 
     return SUCCESS;
 }
 
-simdjson_result<document> parser::iterate(padded_string_view json) noexcept {
-    SIMDJSON_TRY(start(json.data(), json.size(), json.capacity()));
+simdjson_result<document> parser::iterate(const char* json, size_t len, size_t content_capacity) noexcept {
+    SIMDJSON_TRY(start(json, len, content_capacity));
     return document(it.get());
 }
-
-static simdjson_result<std::string_view> unescape(const tfsjson_string& s, uint8_t*& dst, int mode) noexcept {
-    std::string_view result = read_text((char*)dst, s.buf, s.len, mode);
-    if (!result.data()) {
-        return error_code(result.size());
-    }
-    dst += result.size();
-    return simdjson_result<std::string_view>(std::move(result));
-}
-simdjson_result<std::string_view> parser::unescape(raw_json_string in, uint8_t*& dst, bool allow_replacement) const noexcept { return ondemand::unescape(in.s, dst, allow_replacement); }
-simdjson_result<std::string_view> parser::unescape_wobbly(raw_json_string in, uint8_t*& dst) const noexcept { return ondemand::unescape(in.s, dst, state::wobbly); }
 
 static std::unique_ptr<parser>& thread_parser() {
     static thread_local std::unique_ptr<parser> result;
@@ -1968,26 +1944,17 @@ void document_stream::next() noexcept {
 
 namespace internal {
 
-simdjson_result<std::string_view> trimmed(simdjson_result<std::string_view>&& x) noexcept {
-    std::string_view s;
-    SIMDJSON_TRY(std::move(x).get(s));
-    while (!s.empty() && is_space(s.back())) {
-        s.remove_suffix(1);
-    }
-    return simdjson_result<std::string_view>(std::move(s));
+text_view unescape(const tfsjson_string& s, uint8_t*& dst, int mode) noexcept {
+    const text_view result = read_text((char*)dst, s.buf, s.len, mode);
+    dst += result.data ? result.size : 0;
+    return result;
 }
 
-std::ostream& write(std::ostream& out, simdjson_result<std::string_view>&& x) {
-    std::string_view s;
-    const error_code e = trimmed(std::move(x)).get(s);
-    if (e) {
-#if SIMDJSON_EXCEPTIONS
-        throw simdjson_error(e);
-#else
-        return out << e;
-#endif
+text_view trimmed(text_view x) noexcept {
+    while (x.size && is_space(x.data[x.size - 1])) {
+        x.size--;
     }
-    return out.write(s.data(), (std::streamsize)s.size());
+    return x;
 }
 
 } /* internal */

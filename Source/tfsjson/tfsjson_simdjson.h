@@ -181,14 +181,14 @@ public:
     typedef size_t size_type;
     static constexpr size_t npos = size_t(-1);
 
-    constexpr string_view() noexcept : first(nullptr), count(0) {}
-    constexpr string_view(const char* data, size_t size) noexcept : first(data), count(size) {}
+    constexpr string_view() noexcept : count(0), first(nullptr) {}
+    constexpr string_view(const char* data, size_t size) noexcept : count(size), first(data) {}
 #ifdef __GNUC__
-    constexpr string_view(const char* data) noexcept : first(data), count(__builtin_strlen(data)) {}
+    constexpr string_view(const char* data) noexcept : count(__builtin_strlen(data)), first(data) {}
 #else
-    string_view(const char* data) noexcept : first(data), count(std::strlen(data)) {}
+    string_view(const char* data) noexcept : count(std::strlen(data)), first(data) {}
 #endif
-    string_view(const std::string& s) noexcept : first(s.data()), count(s.size()) {}
+    string_view(const std::string& s) noexcept : count(s.size()), first(s.data()) {}
 
     constexpr const char* data() const noexcept { return first; }
     constexpr size_t size() const noexcept { return count; }
@@ -244,8 +244,9 @@ private:
         }
         return position < count ? position : npos;
     }
-    const char* first;
+    /* Same order as in the standard library of GCC: the linker may keep the version of a function which is not inlined from a file built with C++17 */
     size_t      count;
+    const char* first;
 };
 }
 }
@@ -327,6 +328,19 @@ const char* error_message(error_code error) noexcept;
 /** The content can not be read after this error */
 inline bool is_fatal(error_code error) noexcept { return error == TAPE_ERROR || error == INCOMPLETE_ARRAY_OR_OBJECT; }
 inline std::ostream& operator<<(std::ostream& out, error_code error) { return out << error_message(error); }
+
+namespace internal {
+/* std::string_view is not the same class with all versions of C++. The functions in the .cpp file use this one instead, so the library is built
+ * once and can be used with any version */
+struct text_view {
+    const char* data;
+    size_t      size;
+    text_view() noexcept : data(nullptr), size(0) {}
+    text_view(const char* data_, size_t size_) noexcept : data(data_), size(size_) {}
+    text_view(std::string_view s) noexcept : data(s.data()), size(s.size()) {}
+    operator std::string_view() const noexcept { return std::string_view(data, size); }
+};
+}
 
 /** Thrown by the conversions of a result if there is an error */
 struct simdjson_error : public std::exception {
@@ -439,6 +453,12 @@ template<> struct simdjson_result<std::string_view> : public internal::result_ba
     }
     simdjson_warn_unused simdjson_inline simdjson_result default_if_missing(std::string_view value) && noexcept { return second == NO_SUCH_FIELD ? simdjson_result(std::move(value)) : *this; }
 };
+namespace internal {
+/* Decoded string, or if there is no pointer the size is an error */
+simdjson_inline simdjson_result<std::string_view> to_result(text_view x) noexcept {
+    return simdjson_likely(x.data != nullptr) ? simdjson_result<std::string_view>(std::string_view(x.data, x.size)) : simdjson_result<std::string_view>(error_code(x.size));
+}
+}
 
 #if SIMDJSON_EXCEPTIONS
 template<typename T> inline std::ostream& operator<<(std::ostream& out, simdjson_result<T> value) { return out << value.value(); }
@@ -504,14 +524,18 @@ struct padded_string final {
     operator padded_string_view() const noexcept { return padded_string_view(buf, len, len + SIMDJSON_PADDING); }
 
     /** Content of a file, IO_ERROR if it can not be read */
-    static simdjson_result<padded_string> load(std::string_view path) noexcept;
+    static simdjson_result<padded_string> load(std::string_view path) noexcept { return load_file(std::string(path.data(), path.size()).c_str()); }
 #if defined(_WIN32) && SIMDJSON_CPLUSPLUS17
-    static simdjson_result<padded_string> load(std::wstring_view path) noexcept;
+    static simdjson_result<padded_string> load(std::wstring_view path) noexcept { return load_file(std::wstring(path).c_str()); }
 #endif
 
 private:
     friend class padded_string_builder;
-    static simdjson_result<padded_string> load_file(void* file) noexcept;
+    static simdjson_result<padded_string> load_file(const char* path) noexcept;
+#ifdef _WIN32
+    static simdjson_result<padded_string> load_file(const wchar_t* path) noexcept;
+#endif
+    static simdjson_result<padded_string> read_file(void* file) noexcept;
     char*  buf;
     size_t len;
 };
@@ -570,7 +594,11 @@ private:
 };
 
 /** Part of a content with several documents, so each part can be read by another thread. The end of each part is after the next delimiter */
-padded_string_view slice_at(padded_string_view data, char delimiter, size_t block_size, size_t index) noexcept;
+namespace internal { text_view slice_at(text_view data, char delimiter, size_t block_size, size_t index) noexcept; }
+inline padded_string_view slice_at(padded_string_view data, char delimiter, size_t block_size, size_t index) noexcept {
+    const internal::text_view x = internal::slice_at(std::string_view(data), delimiter, block_size, index);
+    return x.size ? padded_string_view(x.data, x.size, data.capacity() - (size_t)(x.data - data.data())) : padded_string_view();
+}
 
 /** Copy a content without the whitespaces which are outside the strings, dst has at least len bytes. The content is not checked, except that the last string
  *  has an end */
@@ -820,13 +848,12 @@ struct state {
             }
         }
 #endif
-        const std::string_view result = text_slow(s.buf, s.len, mode);
-        return simdjson_likely(result.data() != nullptr) ? simdjson_result<std::string_view>(std::string_view(result)) : simdjson_result<std::string_view>(error_code(result.size()));
+        return to_result(text_slow(s.buf, s.len, mode));
     }
     /* mode: 0, or what is done with the lone surrogates */
     enum { replacement = 1, wobbly = 2 };   /* Replaced by U+FFFD, or encoded as the other characters */
-    std::string_view text_slow(const char* buf, unsigned len, int mode) noexcept;   /* If there is an error there is no pointer, and the size is the error */
-    std::string_view text_first(const char* buf, unsigned len, int mode) noexcept;
+    text_view text_slow(const char* buf, unsigned len, int mode) noexcept;
+    text_view text_first(const char* buf, unsigned len, int mode) noexcept;
 
     /* Copy 32 bytes, return true if the first len ones (at least 1) are ASCII and are not control characters: a signed comparison finds both */
 #if defined(TFSJSON_SIMDJSON_SSE2) && defined(__AVX2__)
@@ -872,14 +899,14 @@ struct state {
     error_code get_number(place v, tfsjson_string& s, ondemand::number& result) noexcept;
     simdjson_result<number_type> type_of_number(place v, bool is_document) noexcept;
     simdjson_result<bool> is_integer(place v, bool is_document) noexcept;
-    std::string_view raw_token(place v) noexcept;
-    simdjson_result<std::string_view> raw_json(place v) noexcept;
-    error_code find(place object, std::string_view key) noexcept;
-    error_code find_unordered(place object, std::string_view key) noexcept;
+    text_view raw_token(place v) noexcept;
+    error_code raw_json(place v, text_view& result) noexcept;
+    error_code find(place object, text_view key) noexcept;
+    error_code find_unordered(place object, text_view key) noexcept;
     error_code at(place array, size_t index) noexcept;
-    error_code at_pointer(place v, std::string_view pointer) noexcept;
-    error_code at_path(place v, std::string_view path) noexcept;
-    error_code for_each(place v, std::string_view path, found_value callback) noexcept;
+    error_code at_pointer(place v, text_view pointer) noexcept;
+    error_code at_path(place v, text_view path) noexcept;
+    error_code for_each(place v, text_view path, found_value callback) noexcept;
     simdjson_result<size_t> count(place v, char bracket) noexcept;
     simdjson_result<bool> is_empty(place v, char bracket) noexcept;
     error_code validate() noexcept;
@@ -895,8 +922,15 @@ private:
 
 simdjson_inline const char* place::start() const noexcept { return it->end - len(); }
 
+text_view unescape(const tfsjson_string& s, uint8_t*& dst, int mode) noexcept;
+
 /* JSON text without the whitespaces after a number, string or literal */
-simdjson_result<std::string_view> trimmed(simdjson_result<std::string_view>&& x) noexcept;
+text_view trimmed(text_view x) noexcept;
+inline simdjson_result<std::string_view> trimmed(simdjson_result<std::string_view>&& x) noexcept {
+    std::string_view s;
+    SIMDJSON_TRY(std::move(x).get(s));
+    return std::string_view(trimmed(text_view(s)));
+}
 
 /* How to get the place of a value from the classes containing it */
 template<typename T> struct access;
@@ -1135,7 +1169,15 @@ public:
     simdjson_inline bool unsafe_is_equal(std::string_view target) const noexcept { return is_equal(target); }
     simdjson_inline bool unsafe_is_equal(const char* target) const noexcept { return is_equal(target); }
     simdjson_inline bool unsafe_is_equal(size_t, std::string_view target) const noexcept { return is_equal(target); }
-    static bool is_free_from_unescaped_quote(std::string_view target) noexcept;
+    static bool is_free_from_unescaped_quote(std::string_view target) noexcept {
+        for (size_t i = 0; i < target.size(); i++) {
+            if (target[i] == '"') {
+                return false;
+            }
+            i += target[i] == '\\';
+        }
+        return true;
+    }
     static bool is_free_from_unescaped_quote(const char* target) noexcept { return is_free_from_unescaped_quote(std::string_view(target)); }
 
 private:
@@ -1529,9 +1571,11 @@ public:
     }
     simdjson_inline simdjson_result<std::string_view> raw_json() noexcept {
         internal::place v;
+        internal::text_view result;
         SIMDJSON_TRY(open(v));
         v.leave();
-        return v.it->raw_json(v);
+        SIMDJSON_TRY(v.it->raw_json(v, result));
+        return std::string_view(result);
     }
     simdjson_inline simdjson_result<value> at_pointer(std::string_view json_pointer) noexcept {
         internal::place v;
@@ -1776,7 +1820,12 @@ public:
     simdjson_inline raw_json_string key() const noexcept { return first; }
     simdjson_inline std::string_view escaped_key() const noexcept { return std::string_view(first.s.buf, first.s.len); }
     /** Same with the quotes and what is before the colon */
-    std::string_view key_raw_json_token() const noexcept;
+    std::string_view key_raw_json_token() const noexcept {
+        const char* last = second.start();
+        while (*--last != ':') {
+        }
+        return std::string_view(first.s.buf - 1, (size_t)(last - first.s.buf) + 1);
+    }
 #if SIMDJSON_SUPPORTS_CHAR8_T
     simdjson_inline simdjson_result<std::u8string_view> unescaped_u8key(bool allow_replacement = false) noexcept {
         std::string_view x;
@@ -1994,8 +2043,10 @@ template<typename Self, typename Base> simdjson_inline simdjson_result<value> va
 template<typename Self, typename Base> simdjson_inline simdjson_result<value> value_functions<Self, Base>::operator[](const char* key) noexcept { return get_object().find_field_unordered(key); }
 template<typename Self, typename Base> simdjson_inline simdjson_result<std::string_view> value_functions<Self, Base>::raw_json() noexcept {
     internal::place v;
+    internal::text_view result;
     SIMDJSON_TRY(open(v));
-    return v.it->raw_json(v);
+    SIMDJSON_TRY(v.it->raw_json(v, result));
+    return std::string_view(result);
 }
 template<typename Self, typename Base> simdjson_inline simdjson_result<value> value_functions<Self, Base>::at_pointer(std::string_view json_pointer) noexcept {
     internal::place v;
@@ -2070,7 +2121,10 @@ public:
     simdjson_result<value> get_value() noexcept;
 
     simdjson_inline bool is_negative() noexcept { return it && *it->root_place().start() == '-'; }
-    simdjson_result<std::string_view> raw_json_token() noexcept;
+    simdjson_result<std::string_view> raw_json_token() noexcept {
+        SIMDJSON_TRY(check());
+        return std::string_view(it->raw_token(it->root_place()));
+    }
     simdjson_inline int32_t current_depth() const noexcept { return it ? it->depth() : 0; }
 
     /** Go back to the start of the document. This is not needed for reading again an array or an object */
@@ -2242,10 +2296,10 @@ public:
     parser& operator=(const parser&) = delete;
 
     /** Start to read a content, which must be valid up to the end of the use of the document. Only its start is checked, the rest is checked when it is read */
-    simdjson_warn_unused simdjson_result<document> iterate(padded_string_view json) noexcept;
-    simdjson_warn_unused simdjson_result<document> iterate(const char* json, size_t len, size_t capacity) noexcept { return iterate(padded_string_view(json, len, capacity)); }
-    simdjson_warn_unused simdjson_result<document> iterate(const uint8_t* json, size_t len, size_t capacity) noexcept { return iterate(padded_string_view(json, len, capacity)); }
-    simdjson_warn_unused simdjson_result<document> iterate(std::string_view json, size_t capacity) noexcept { return iterate(padded_string_view(json, capacity)); }
+    simdjson_warn_unused simdjson_result<document> iterate(const char* json, size_t len, size_t capacity) noexcept;
+    simdjson_warn_unused simdjson_result<document> iterate(const uint8_t* json, size_t len, size_t capacity) noexcept { return iterate((const char*)json, len, capacity); }
+    simdjson_warn_unused simdjson_result<document> iterate(padded_string_view json) noexcept { return iterate(json.data(), json.size(), json.capacity()); }
+    simdjson_warn_unused simdjson_result<document> iterate(std::string_view json, size_t capacity) noexcept { return iterate(json.data(), json.size(), capacity); }
     simdjson_warn_unused simdjson_result<document> iterate(const std::string& json) noexcept { return iterate(json.data(), json.size(), json.size()); }
     simdjson_warn_unused simdjson_result<document> iterate(std::string& json) noexcept { return iterate(json.data(), json.size(), json.size()); }
     simdjson_warn_unused simdjson_result<document> iterate(const simdjson_result<padded_string>& json) noexcept;
@@ -2296,8 +2350,8 @@ public:
     bool threaded;
 
     /** Decode a string in dst, which is then moved after it. The size of the string + 1 is always enough */
-    simdjson_result<std::string_view> unescape(raw_json_string in, uint8_t*& dst, bool allow_replacement = false) const noexcept;
-    simdjson_result<std::string_view> unescape_wobbly(raw_json_string in, uint8_t*& dst) const noexcept;
+    simdjson_result<std::string_view> unescape(raw_json_string in, uint8_t*& dst, bool allow_replacement = false) const noexcept { return internal::to_result(internal::unescape(in.s, dst, allow_replacement)); }
+    simdjson_result<std::string_view> unescape_wobbly(raw_json_string in, uint8_t*& dst) const noexcept { return internal::to_result(internal::unescape(in.s, dst, internal::state::wobbly)); }
 
     /** Parser of the current thread */
     static parser& get_parser();
@@ -2343,7 +2397,7 @@ public:
     error_code next(event& result) noexcept;
 
     const char*      raw;   /* Value in the content */
-    std::string_view text;  /* Name or string, in the content if there is no escape sequence */
+    text_view        text;  /* Name or string, in the content if there is no escape sequence */
     ondemand::number value;
     uint32_t         count; /* Values in the array or object which ends */
 
@@ -2372,8 +2426,8 @@ template<typename Self, typename Base> template<typename Visitor> error_code val
             case walk::object_end:     SIMDJSON_TRY(visitor.on_object_end(x.count)); break;
             case walk::array_start:    SIMDJSON_TRY(visitor.on_array_start()); break;
             case walk::array_end:      SIMDJSON_TRY(visitor.on_array_end(x.count)); break;
-            case walk::key:            SIMDJSON_TRY(visitor.on_key(x.text)); break;
-            case walk::string:         SIMDJSON_TRY(visitor.on_string(x.text)); break;
+            case walk::key:            SIMDJSON_TRY(visitor.on_key(std::string_view(x.text))); break;
+            case walk::string:         SIMDJSON_TRY(visitor.on_string(std::string_view(x.text))); break;
             case walk::int64:          SIMDJSON_TRY(visitor.on_int64(x.value.get_int64(), x.raw)); break;
             case walk::uint64:         SIMDJSON_TRY(visitor.on_uint64(x.value.get_uint64(), x.raw)); break;
             case walk::floating_point: SIMDJSON_TRY(visitor.on_double(x.value.get_double(), x.raw)); break;
@@ -2396,7 +2450,18 @@ template<typename Visitor> error_code parser::visit(padded_string_view json, Vis
 
 namespace internal {
 /* Without exceptions, the text of the error is written */
-std::ostream& write(std::ostream& out, simdjson_result<std::string_view>&& x);
+inline std::ostream& write(std::ostream& out, simdjson_result<std::string_view>&& x) {
+    std::string_view s;
+    const error_code e = trimmed(std::move(x)).get(s);
+    if (e) {
+#if SIMDJSON_EXCEPTIONS
+        throw simdjson_error(e);
+#else
+        return out << e;
+#endif
+    }
+    return out.write(s.data(), (std::streamsize)s.size());
+}
 }
 
 #define TFSJSON_SIMDJSON_TEXT(T) \

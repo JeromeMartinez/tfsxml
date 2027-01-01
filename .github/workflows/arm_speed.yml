@@ -6,20 +6,40 @@ on:
 
 jobs:
 
-  Asm:
-    runs-on: windows-2025-vs2026
+  Speed:
+    runs-on: ${{ matrix.os }}
+    strategy:
+      matrix:
+        os: [ubuntu-26.04]
+        Copy: [1, 2, 3, 4, 5, 6, 7, 8]
+      fail-fast: false
+    steps:
+      - uses: actions/checkout@v6
+      - name: Variants
+        run: |
+          echo "REF $(lscpu | grep -E 'Model name' | head -1)"
+          cd Source/Bench
+          export CF="-march=x86-64 -mtune=generic"
+          python3 Variants/hv.py "J0 Rl Rx" 8 3
+
+  Windows:
+    runs-on: ${{ matrix.os }}
+    strategy:
+      matrix:
+        os: [windows-2025-vs2026]
+        Copy: [1, 2, 3, 4, 5, 6]
+      fail-fast: false
     steps:
       - uses: actions/checkout@v6
       - name: Build
         shell: cmd
         working-directory: Source/Bench
-        run: |
-          for /f "usebackq delims=" %%i in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -property installationPath`) do call "%%i\VC\Auxiliary\Build\vcvars64.bat"
-          mkdir w
-          cl /nologo /O2 /IVariants\json\h0\tfsjson /c /FA /Faw\J0.asm /Fow\J0.obj Variants\json\v\J0.c
-          for %%v in (Rl Rm) do cl /nologo /O2 /I..\tfsjson /c /FA /Faw\%%v.asm /Fow\%%v.obj Variants\json\v\%%v.c
-      - name: Show
+        run: Variants\win.bat
+      - name: Measure
         shell: bash
         working-directory: Source/Bench
         run: |
-          for v in J0 Rl Rm; do tr -d '\r' < w/$v.asm | sed "s/^/ASM $v /"; done
+          echo "REF Model name: $(powershell -Command '(Get-CimInstance Win32_Processor).Name' | head -1)"
+          echo "REF Windows"
+          bash Variants/win.sh 6
+          python Variants/win_doc.py "J0 Rl Rx" 3

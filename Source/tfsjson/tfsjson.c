@@ -1737,8 +1737,8 @@ static TFSJSON_GENERIC unsigned tfsjson_decode_escape(const char* buf, size_t le
     return count;
 }
 
-/* The length for func is an unsigned, so a long content is provided in several blocks */
-static void tfsjson_provide(void* s, const char* buf, size_t len, void (*func)(void*, const char*, unsigned)) {
+/* The length for func is an unsigned, so a long content is provided in several blocks. Not inline: this loop would be copied in each caller */
+static TFSJSON_GENERIC void tfsjson_provide(void* s, const char* buf, size_t len, void (*func)(void*, const char*, unsigned)) {
     const unsigned max = 1U << 30;
     for (; len > max; buf += max, len -= max) {
         func(s, buf, max);

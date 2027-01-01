@@ -1683,8 +1683,8 @@ static int tfsxml_is_cdata(const char* p, const char* end) {
     return tfsxml_markup_start(&p, end) == tfsxml_state_cdata;
 }
 
-/* The length for func is an unsigned, so a long content is provided in several blocks */
-static void tfsxml_provide(void* s, const char* buf, size_t len, void (*func)(void*, const char*, unsigned)) {
+/* The length for func is an unsigned, so a long content is provided in several blocks. Not inline: this loop would be copied in each caller */
+static TFSXML_GENERIC void tfsxml_provide(void* s, const char* buf, size_t len, void (*func)(void*, const char*, unsigned)) {
     const unsigned max = 1U << 30;
     for (; len > max; buf += max, len -= max) {
         func(s, buf, max);

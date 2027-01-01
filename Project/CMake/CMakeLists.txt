@@ -29,6 +29,8 @@ get_filename_component(tfsxml_TESTING_FILES_DEFAULT "${CMAKE_CURRENT_SOURCE_DIR}
 set(TFSXML_TESTING_FILES "${tfsxml_TESTING_FILES_DEFAULT}" CACHE PATH "Clone of https://github.com/MediaArea/tfsxml-RegressionTestingFiles (test files)")
 option(TFSXML_BUILD_TINYXML2 "Build the tinyxml2 compatibility layer (C++)" ON)
 set(TFSXML_TINYXML2_REFERENCE "" CACHE PATH "Directory with tinyxml2.cpp and tinyxml2.h of tinyxml2 6.2.0, for comparing the compatibility layer with tinyxml2")
+option(TFSXML_BUILD_SIMDJSON "Build the simdjson compatibility layer (C++)" ON)
+set(TFSXML_SIMDJSON_REFERENCE "" CACHE PATH "Directory with simdjson.cpp and simdjson.h of simdjson 5.6.0 (singleheader), for comparing the compatibility layer with simdjson")
 
 set(tfsxml_SOURCES_PATH ${CMAKE_CURRENT_SOURCE_DIR}/../../Source)
 
@@ -78,7 +80,7 @@ elseif(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
   set(tfsxml_WARNINGS -Wall -Wextra)
 endif()
 
-if(TFSXML_BUILD_TINYXML2)
+if(TFSXML_BUILD_TINYXML2 OR TFSXML_BUILD_SIMDJSON)
   enable_language(CXX)
   if(MSVC)
     set(tfsxml_CXX_WARNINGS /W4 /wd4996)
@@ -159,6 +161,29 @@ if(TFSXML_BUILD_TINYXML2)
     )
   install(TARGETS tfsxml_tinyxml2 EXPORT tfsxml-export
     PUBLIC_HEADER DESTINATION ${INCLUDE_INSTALL_DIR}/tfsxml
+    RUNTIME DESTINATION ${BIN_INSTALL_DIR}
+    ARCHIVE DESTINATION ${LIB_INSTALL_DIR}
+    LIBRARY DESTINATION ${LIB_INSTALL_DIR})
+endif()
+
+#############################################################################
+# simdjson compatibility layer
+
+if(TFSXML_BUILD_SIMDJSON)
+  set(tfsjson_simdjson_HDRS
+    ${tfsxml_SOURCES_PATH}/tfsjson/tfsjson_simdjson.h
+    )
+  add_library(tfsjson_simdjson ${tfsxml_SOURCES_PATH}/tfsjson/tfsjson_simdjson.cpp ${tfsjson_simdjson_HDRS})
+  target_link_libraries(tfsjson_simdjson PUBLIC tfsjson)
+  target_compile_options(tfsjson_simdjson PRIVATE ${tfsxml_CXX_WARNINGS})
+  set_target_properties(tfsjson_simdjson PROPERTIES
+    CXX_STANDARD 11
+    VERSION ${tfsxml_VERSION}
+    SOVERSION ${tfsxml_MAJOR_VERSION}
+    PUBLIC_HEADER "${tfsjson_simdjson_HDRS}"
+    )
+  install(TARGETS tfsjson_simdjson EXPORT tfsxml-export
+    PUBLIC_HEADER DESTINATION ${INCLUDE_INSTALL_DIR}/tfsjson
     RUNTIME DESTINATION ${BIN_INSTALL_DIR}
     ARCHIVE DESTINATION ${LIB_INSTALL_DIR}
     LIBRARY DESTINATION ${LIB_INSTALL_DIR})
@@ -291,15 +316,17 @@ if(TFSXML_BUILD_TESTS)
     message(WARNING "JSON test files not found in ${TFSXML_TESTING_FILES}/Json, only the API unit tests of tfsjson are run.")
   endif()
 
-  if(TFSXML_BUILD_TINYXML2)
-    # C++ layers (C++ is enabled only with the tinyxml2 compatibility layer)
+  if(TFSXML_BUILD_TINYXML2 OR TFSXML_BUILD_SIMDJSON)
+    # C++ layers (C++ is enabled only with a compatibility layer)
     add_executable(tfsxml_RegressionTest_Cpp ${tfsxml_SOURCES_PATH}/RegressionTest/RegressionTest_Cpp.cpp)
     target_link_libraries(tfsxml_RegressionTest_Cpp PRIVATE tfsxml tfsjson)
     target_compile_options(tfsxml_RegressionTest_Cpp PRIVATE ${tfsxml_CXX_WARNINGS})
     set_property(TARGET tfsxml_RegressionTest_Cpp PROPERTY CXX_STANDARD 11)
     add_test(NAME tfsxml_RegressionTest_Cpp COMMAND tfsxml_RegressionTest_Cpp)
+  endif()
 
-    # Expected results of the compatibility layer
+  if(TFSXML_BUILD_TINYXML2)
+    # Expected results of the tinyxml2 compatibility layer
     find_package(Threads)
     add_executable(tfsxml_RegressionTest_TinyXml2 ${tfsxml_SOURCES_PATH}/RegressionTest/RegressionTest_TinyXml2.cpp)
     target_link_libraries(tfsxml_RegressionTest_TinyXml2 PRIVATE tfsxml_tinyxml2 ${CMAKE_THREAD_LIBS_INIT})
@@ -326,6 +353,34 @@ if(TFSXML_BUILD_TESTS)
         add_test(NAME tfsxml_RegressionTest_TinyXml2_Reference
                  COMMAND tfsxml_RegressionTest_TinyXml2_Reference --reference ${TFSXML_TESTING_FILES}/TinyXml2 ${TFSXML_TESTING_FILES}/Files)
       endif()
+    endif()
+  endif()
+
+  if(TFSXML_BUILD_SIMDJSON)
+    # Expected results of the simdjson compatibility layer
+    set(tfsxml_TEST_SIMDJSON_FILES "")
+    if(EXISTS "${TFSXML_TESTING_FILES}/Json")
+      set(tfsxml_TEST_SIMDJSON_FILES ${TFSXML_TESTING_FILES}/Json)
+    endif()
+    add_executable(tfsxml_RegressionTest_Simdjson ${tfsxml_SOURCES_PATH}/RegressionTest/RegressionTest_Simdjson.cpp)
+    target_link_libraries(tfsxml_RegressionTest_Simdjson PRIVATE tfsjson_simdjson)
+    target_compile_options(tfsxml_RegressionTest_Simdjson PRIVATE ${tfsxml_CXX_WARNINGS})
+    set_property(TARGET tfsxml_RegressionTest_Simdjson PROPERTY CXX_STANDARD 11)
+    add_test(NAME tfsxml_RegressionTest_Simdjson
+             COMMAND tfsxml_RegressionTest_Simdjson ${tfsxml_TEST_SIMDJSON_FILES})
+
+    # Comparison with simdjson
+    if(TFSXML_SIMDJSON_REFERENCE)
+      add_executable(tfsxml_RegressionTest_Simdjson_Reference
+        ${tfsxml_SOURCES_PATH}/RegressionTest/RegressionTest_Simdjson.cpp
+        ${tfsxml_SOURCES_PATH}/tfsjson/tfsjson_simdjson.cpp
+        ${TFSXML_SIMDJSON_REFERENCE}/simdjson.cpp)
+      target_link_libraries(tfsxml_RegressionTest_Simdjson_Reference PRIVATE tfsjson)
+      target_include_directories(tfsxml_RegressionTest_Simdjson_Reference SYSTEM PRIVATE ${TFSXML_SIMDJSON_REFERENCE})
+      target_compile_definitions(tfsxml_RegressionTest_Simdjson_Reference PRIVATE TFSJSON_SIMDJSON_REFERENCE TFSJSON_SIMDJSON_NAMESPACE=tfsjson_simdjson)
+      set_property(TARGET tfsxml_RegressionTest_Simdjson_Reference PROPERTY CXX_STANDARD 17)
+      add_test(NAME tfsxml_RegressionTest_Simdjson_Reference
+               COMMAND tfsxml_RegressionTest_Simdjson_Reference --reference ${tfsxml_TEST_SIMDJSON_FILES})
     endif()
   endif()
 endif()
@@ -445,6 +500,39 @@ if(TFSXML_BUILD_FUZZER)
     if(TFSXML_TINYXML2_REFERENCE)
       target_include_directories(tfsxml_Fuzz_TinyXml2 PRIVATE ${TFSXML_TINYXML2_REFERENCE})
       target_compile_definitions(tfsxml_Fuzz_TinyXml2 PRIVATE TFSXML_TINYXML2_REFERENCE TFSXML_TINYXML2_NAMESPACE=tfsxml_tinyxml2)
+    endif()
+  endif()
+
+  # simdjson compatibility layer, compared with simdjson if available
+  if(TFSXML_BUILD_SIMDJSON AND NOT CMAKE_CXX_COMPILER_ID STREQUAL CMAKE_C_COMPILER_ID)
+    message(STATUS "tfsxml_Fuzz_Simdjson is not built: the C++ compiler (${CMAKE_CXX_COMPILER_ID}) is not of the same kind as the C compiler (${CMAKE_C_COMPILER_ID}), set CMAKE_CXX_COMPILER (e.g. clang++ with clang)")
+  elseif(TFSXML_BUILD_SIMDJSON)
+    set(tfsxml_FUZZ_SIMDJSON_SRCS
+      ${tfsxml_SOURCES_PATH}/Fuzz/Fuzz_Simdjson.cpp
+      ${tfsxml_SOURCES_PATH}/Fuzz/Fuzz_Library_Json.c
+      ${tfsxml_SOURCES_PATH}/Fuzz/Fuzz_Library_Simdjson.cpp
+      )
+    if(TFSXML_SIMDJSON_REFERENCE)
+      list(APPEND tfsxml_FUZZ_SIMDJSON_SRCS ${tfsxml_SOURCES_PATH}/Fuzz/Fuzz_Reference_Simdjson.cpp)
+    endif()
+    if(NOT tfsxml_FUZZ_LIBFUZZER)
+      list(APPEND tfsxml_FUZZ_SIMDJSON_SRCS ${tfsxml_SOURCES_PATH}/Fuzz/Fuzz_Main.c)
+      if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang" AND NOT WIN32)
+        set_source_files_properties(${tfsxml_SOURCES_PATH}/Fuzz/Fuzz_Library_Simdjson.cpp PROPERTIES COMPILE_FLAGS -fsanitize-coverage=trace-pc)
+      endif()
+    endif()
+    add_executable(tfsxml_Fuzz_Simdjson ${tfsxml_FUZZ_SIMDJSON_SRCS})
+    target_include_directories(tfsxml_Fuzz_Simdjson PRIVATE ${tfsxml_SOURCES_PATH})
+    target_compile_options(tfsxml_Fuzz_Simdjson PRIVATE ${tfsxml_FUZZ_FLAGS})
+    set_property(TARGET tfsxml_Fuzz_Simdjson PROPERTY CXX_STANDARD 17)
+    if(NOT "${CMAKE_VERSION}" VERSION_LESS "3.13")
+      target_link_options(tfsxml_Fuzz_Simdjson PRIVATE ${tfsxml_FUZZ_LINK_FLAGS})
+    else()
+      set_target_properties(tfsxml_Fuzz_Simdjson PROPERTIES LINK_FLAGS "${tfsxml_FUZZ_LINK_FLAGS_STRING}")
+    endif()
+    if(TFSXML_SIMDJSON_REFERENCE)
+      target_include_directories(tfsxml_Fuzz_Simdjson SYSTEM PRIVATE ${TFSXML_SIMDJSON_REFERENCE})
+      target_compile_definitions(tfsxml_Fuzz_Simdjson PRIVATE TFSJSON_SIMDJSON_REFERENCE TFSJSON_SIMDJSON_NAMESPACE=tfsjson_simdjson)
     endif()
   endif()
 endif()

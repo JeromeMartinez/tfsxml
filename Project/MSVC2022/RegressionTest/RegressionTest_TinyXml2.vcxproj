@@ -222,6 +222,7 @@
     <ClCompile Include="..\..\..\Source\RegressionTest\RegressionTest_TinyXml2.cpp" />
   </ItemGroup>
   <ItemGroup>
+    <ClInclude Include="..\..\..\Source\RegressionTest\RegressionTest_Files.h" />
     <ClInclude Include="..\..\..\Source\RegressionTest\RegressionTest_TinyXml2.h" />
     <ClInclude Include="..\..\..\Source\tfsxml\tfsxml_tinyxml2.h" />
   </ItemGroup>

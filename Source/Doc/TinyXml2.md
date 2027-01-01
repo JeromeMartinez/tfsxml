@@ -94,11 +94,12 @@ accepts or decodes content differently than the XML specification:
     value (`&lt;&foo;` is `<lfoo;`), `&#` at the end of a value is removed,
     references above U+1FFFFF are removed, `&#0;` ends the C string
   - character references are computed with `unsigned long` as tinyxml2 does,
-    so decimal references with values above 2^32 give different results on
-    Windows (32-bit `unsigned long`) and on other 64-bit platforms
+    so decimal references with values above 2^32 give different results if it
+    has 32 bits (Windows, 32-bit programs)
   - `processEntities` false: entities are kept as is; `COLLAPSE_WHITESPACE`:
     whitespaces of texts are collapsed
-  - typed conversions use `sscanf()` as tinyxml2 does
+  - typed conversions use `sscanf()` as tinyxml2 does, so the value of an
+    integer which is too big for its type depends on the platform too
 - `XMLPrinter` prints the same content (indentation, escaping), including the
   behavior of tinyxml2 6.2.0 when `processEntities` is false (texts and
   attribute values are not printed when the document is printed)

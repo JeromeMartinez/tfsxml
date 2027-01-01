@@ -85,9 +85,9 @@ extern "C"
  */
 typedef struct tfsjson_parser {
     const char*    buf;
-    tfsjson_uint64 len;
-    unsigned       flags;
+    unsigned       flags;   /* Here because ARM64 writes 2 consecutive pointers or lengths at once: the next function would wait for len when it reads buf */
     unsigned       depth;
+    tfsjson_uint64 len;
     tfsjson_uint64 known;
     tfsjson_uint64 after;
     unsigned       types;

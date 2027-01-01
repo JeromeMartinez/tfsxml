@@ -14,7 +14,7 @@ merging a change and before a release.
 | Robustness | `Fuzz` (coverage-guided) | crash, hang, sanitizer report, any check of the fuzz target |
 | Behavior changes | `Fuzz` built with a reference version | trace different from the trace of the reference version |
 | Generated documents | `Generate.py` with `RegressionTest_TinyXml2_Reference` and `RegressionTest` | result different from tinyxml2 or from the Python `json` module |
-| Portability | CI | warning or failure with GCC, Clang, MSVC (CMake, and the solutions of Visual Studio 2022 and 2026), Emscripten (WebAssembly with its SIMD instructions), C89, C++, signed and unsigned `char`, without C library |
+| Portability | CI | warning or failure with GCC, Clang, MSVC (CMake, and the solutions of Visual Studio 2022 and 2026), Emscripten (WebAssembly with its SIMD instructions), C89, C++, signed and unsigned `char`, 32-bit program, without C library |
 | C++ layers | `RegressionTest_Cpp` | results of the C++ part of `tfsxml.h` and `tfsjson.h` different from the expected ones |
 | Time complexity | `RegressionTest` | time not linear with the size of the content (e.g. quadratic) |
 | Contents of more than 4 GiB | `RegressionTest`, `RegressionTest_Cpp` | wrong result with a text, attribute value, name or skipped element of more than 4 GiB |

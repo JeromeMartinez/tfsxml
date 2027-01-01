@@ -140,6 +140,14 @@ static void tfsjson_move(tfsjson_parser* priv, const char* p) {
     #define TFSJSON_KEEP_JUMP(x) (void)0
 #endif
 
+/* Write of the start of a string without the length which follows it. With ARM64, compilers write both with a single instruction, then what reads the start
+ * waits for the computing of the length */
+#if defined(__aarch64__) || defined(_M_ARM64)
+    #define TFSJSON_ALONE(x) (*(const char* volatile*)&(x))
+#else
+    #define TFSJSON_ALONE(x) (x)
+#endif
+
 /* Words of 8 bytes: several characters are searched in 8 bytes at once, without branch on each byte
  * Used only if it is fast: 64-bit little endian processors or WebAssembly, and a compiler known for replacing memcpy() by a single load */
 #if !defined(TFSJSON_NO_WORD) && !defined(TFSJSON_NO_LIBC) && ((defined(__GNUC__) && (defined(__LP64__) || defined(__wasm__)) && defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__) \
@@ -1518,7 +1526,7 @@ int tfsjson_value(tfsjson_parser* priv, tfsjson_string* v) {
             }
 #endif
             if (TFSJSON_LIKELY(p[len + 1] == '"')) {
-                v->buf = p + 1;
+                TFSJSON_ALONE(v->buf) = p + 1;
                 v->len = len;
                 v->flags = (unsigned)TFSJSON_STRING << TFSJSON_TYPE_OFFSET;
                 priv->buf = p + len + 2;
@@ -1598,7 +1606,7 @@ int tfsjson_value(tfsjson_parser* priv, tfsjson_string* v) {
             len = 3 + is_false;
             flags = types[i];
         }
-        v->buf = p;
+        TFSJSON_ALONE(v->buf) = p;
         v->len = len + 1;
         v->flags = flags;
         priv->buf = p + len + 1;

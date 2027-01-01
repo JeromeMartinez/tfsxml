@@ -1108,28 +1108,29 @@ static unsigned test_random(unsigned* seed, unsigned max) {
 
 /* All the ways to decode v provide the expected content. All the buffers have the exact size, the decoded content is truncated in one having this size */
 static int content_is(const tfsxml_string* v, const char* expected, unsigned len, int is_encoded, unsigned size) {
+    static const unsigned rooms[] = { 1, 63, 64 }; /* Bytes after the content, the code is not the same from 64 */
     const unsigned size_len = len < size ? len : size - 1;
     char* const raw = (char*)malloc(v->len + !v->len);
-    char* const whole = (char*)malloc((size_t)v->len + 1);
-    char* const larger = (char*)malloc((size_t)v->len + 64); /* The code is not the same from this size */
     char* const part = (char*)malloc(size);
-    int ok = raw && whole && larger && part && !(v->flags & TFSXML_ENCODED) == !is_encoded;
+    int ok = raw && part && !(v->flags & TFSXML_ENCODED) == !is_encoded;
     if (ok) {
         tfsxml_string copy = *v;
         trace out;
+        unsigned i;
         copy.buf = raw;
         memcpy(raw, v->buf, v->len);
         trace_init(&out);
         tfsxml_decode(&out, &copy, decode_append);
         ok = out.len == len && (!len || !memcmp(out.buf, expected, len)) && tfsxml_equal(copy, expected)
-            && tfsxml_decode_buffer(whole, v->len + 1, &copy) == len && !memcmp(whole, expected, (size_t)len + 1)
-            && tfsxml_decode_buffer(larger, v->len + 64, &copy) == len && !memcmp(larger, expected, (size_t)len + 1)
             && tfsxml_decode_buffer(part, size, &copy) == len && !memcmp(part, expected, size_len) && !part[size_len];
         trace_free(&out);
+        for (i = 0; i < sizeof(rooms) / sizeof(rooms[0]); i++) {
+            char* const whole = (char*)malloc((size_t)v->len + rooms[i]);
+            ok = ok && whole && tfsxml_decode_buffer(whole, v->len + rooms[i], &copy) == len && !memcmp(whole, expected, (size_t)len + 1);
+            free(whole);
+        }
     }
     free(raw);
-    free(whole);
-    free(larger);
     free(part);
     return ok;
 }
@@ -1145,6 +1146,18 @@ static void test_mixed_contents(void) {
     static char xml[8000], content[4000], expected[4000];
     unsigned seed = 1, i, errors = 0;
     CHECK(!start("<a><![CDATA[&lt;]]>x]]></a>") && next_is("a") && !tfsxml_value(&seq_p, &seq_v) && content_is(&seq_v, "&lt;x]]>", 8, 1, 20));
+    for (i = 4; i < 4 * 200; i++) { /* A reference which is not valid is kept, so the decoded content is as long as the content */
+        const unsigned len = i / 4, place = (len - 1) * (i % 4) / 3;
+        unsigned j;
+        for (j = 0; j < len; j++) {
+            content[j] = (char)(j == place ? '&' : 'a' + j % 23);
+        }
+        content[len] = '\0';
+        strcpy(xml, "<a>");
+        strcat(xml, content);
+        strcat(xml, "</a>");
+        errors += start(xml) || !next_is("a") || tfsxml_value(&seq_p, &seq_v) || !content_is(&seq_v, content, len, 1, 1 + len / 2);
+    }
     for (i = 0; i < 6000; i++) {
         const unsigned with_text = test_random(&seed, 3), kinds = test_random(&seed, 3) ? item_count + 1 : first_cdata, step = 1 + test_random(&seed, 100);
         unsigned count = test_random(&seed, 12), size, avail, len = 0, expected_len = 0, has_cdata = 0, is_encoded = 0;
@@ -1274,7 +1287,9 @@ static void test_ends(void) {
                     tfsxml_string n;
                     unsigned size;
                     char* buf;
-                    int result, ok;
+                    int result = TFSXML_END, ok;
+                    n.buf = NULL;
+                    n.len = 0;
                     strcpy(xml, "<a>");
                     strcat(xml, marks[kind][0]);
                     size = (unsigned)strlen(xml);
@@ -1321,6 +1336,7 @@ static int lengths_are_right(const char* space, unsigned spaces, unsigned name, 
     if (!xml) {
         return 0;
     }
+    memset(&p, 0, sizeof(p));
     *q++ = '<';
     memset(q, 'n', name);
     q += name;

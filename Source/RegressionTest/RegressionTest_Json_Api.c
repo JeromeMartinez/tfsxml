@@ -895,6 +895,7 @@ static int is_same_by_parts(const char* json, unsigned size, unsigned first, uns
     tfsjson_string n2;
     unsigned given = first, count = 0, elements = 0;
     int step = -1, level = 0, ok = buffer ? 1 : 0; /* step: -1: init, 0: next, 1: value, 2: enter */
+    memset(&n2, 0, sizeof(n2));
     if (buffer) {
         memcpy(buffer, json, first);
     }

@@ -402,9 +402,9 @@ with the other tools.
 
 ```sh
 RegressionTest_Simdjson ../tfsxml-RegressionTestingFiles/Json  # All the tests (CTest, make check)
-RegressionTest_Simdjson --random=100000,7 --no-time         # Other random contents: count, seed
-RegressionTest_Simdjson --dump File.json                    # Results
-RegressionTest_Simdjson --update Dir                        # Write Simdjson.txt
+RegressionTest_Simdjson --random=100000,7 --no-time            # Other random contents: count, seed
+RegressionTest_Simdjson --dump File.json                       # Results
+RegressionTest_Simdjson --update Dir                           # Write Simdjson.txt
 ```
 
 With simdjson 5.6.0 sources, the tool is also built with simdjson for comparing

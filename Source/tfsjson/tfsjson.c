@@ -94,8 +94,8 @@ enum tfsjson_resume_kind {
 #define TFSJSON_LAYOUT_ONE (1U << 4)
 #define TFSJSON_FLAG_MUST_BE_DECODED TFSJSON_ENCODED
 
-/* Closing bracket after a comma: bit 4 of the flags is set, used only by the simdjson compatibility layer (not available if the content is provided by parts) */
-#define TFSJSON_LAST_COMMA (TFSJSON_LAYOUT_ONE / TFSJSON_FLAG_NEED_COMMA)
+/* Flag of a closing bracket which is after a comma, only for the simdjson compatibility layer (it is not set if the content is provided by parts) */
+#define TFSJSON_LAST_COMMA TFSJSON_LAYOUT_ONE
 
 #define tfsjson_is_space(c) ((c) == ' ' || (c) == '\n' || (c) == '\r' || (c) == '\t')
 
@@ -913,7 +913,7 @@ static TFSJSON_GENERIC int tfsjson_next_generic(tfsjson_parser* priv, tfsjson_st
 
     /* Separator */
     if (p < end && *p == ',' && (priv->flags & TFSJSON_FLAG_NEED_COMMA)) {
-        comma = TFSJSON_FLAG_NEED_COMMA;
+        comma = TFSJSON_LAST_COMMA;
         priv->flags &= ~TFSJSON_FLAG_NEED_COMMA;
         p = tfsjson_skip_spaces(p + 1, end);
         if (p == end) {
@@ -930,7 +930,7 @@ static TFSJSON_GENERIC int tfsjson_next_generic(tfsjson_parser* priv, tfsjson_st
     if (*p == '}' || *p == ']') {
         n->buf = p;
         n->len = 1;
-        n->flags = comma * TFSJSON_LAST_COMMA;
+        n->flags = comma;
         tfsjson_next_char(priv);
         if (priv->depth >= TFSJSON_DEPTH_ONE) {
             tfsjson_leave_level(priv);
@@ -1079,11 +1079,11 @@ static TFSJSON_INLINE const char* tfsjson_short_spaces(const tfsjson_parser* pri
     }
 }
 
-/* End of the current level, p is its closing bracket, flags: TFSJSON_FLAG_NEED_COMMA if there is a comma before */
-static TFSJSON_INLINE int tfsjson_close(tfsjson_parser* priv, tfsjson_string* n, const char* p, unsigned flags) {
+/* End of the current level, p is its closing bracket */
+static TFSJSON_INLINE int tfsjson_close(tfsjson_parser* priv, tfsjson_string* n, const char* p) {
     n->buf = p;
     n->len = 1;
-    n->flags = flags * TFSJSON_LAST_COMMA;
+    n->flags = 0;
     tfsjson_move(priv, p + 1);
     tfsjson_leave_level(priv);
     return -1;
@@ -1106,7 +1106,7 @@ static TFSJSON_INLINE int tfsjson_next_end(tfsjson_parser* priv, tfsjson_string*
     if ((*p | 0x20) != '}') { /* 0x20: also "]" */
         return tfsjson_next_generic(priv, n);
     }
-    return tfsjson_close(priv, n, p, 0);
+    return tfsjson_close(priv, n, p);
 }
 #endif
 
@@ -1116,7 +1116,8 @@ static TFSJSON_INLINE int tfsjson_next_end(tfsjson_parser* priv, tfsjson_string*
     #define TFSJSON_NEXT_MIN 40
 #endif
 #ifdef TFSJSON_WORD
-/* Most usual case: name without escape sequence. p is after the comma or after the opening bracket, at least 40 bytes are available */
+/* Most usual case: name without escape sequence. p is after the comma, which is then still the first byte of the content, or after the opening bracket
+ * At least 40 bytes are available */
 #ifdef TFSJSON_AVX2
 TFSJSON_GENERIC
 #endif
@@ -1137,7 +1138,7 @@ static int tfsjson_next_short(tfsjson_parser* priv, tfsjson_string* n, const cha
         unsigned short end;
         size_t len;
         if (c != '"') {
-            return (c | 0x20) == '}' ? tfsjson_close(priv, n, p, priv->flags) : tfsjson_next_generic(priv, n);
+            return (c | 0x20) == '}' && *priv->buf != ',' ? tfsjson_close(priv, n, p) : tfsjson_next_generic(priv, n);
         }
         n->buf = ++p;
         while (!TFSJSON_LIKELY(tfsjson_short_string(p, &len, 1))) {
@@ -1164,7 +1165,7 @@ static int tfsjson_next_short(tfsjson_parser* priv, tfsjson_string* n, const cha
     }
     type = tfsjson_type_from_char((char)c);
     if (type == TFSJSON_NONE) {
-        return (c | 0x20) == '}' && !n->buf ? tfsjson_close(priv, n, p, priv->flags) : tfsjson_next_generic(priv, n);
+        return (c | 0x20) == '}' && !n->buf && *priv->buf != ',' ? tfsjson_close(priv, n, p) : tfsjson_next_generic(priv, n);
     }
     n->flags = type << TFSJSON_TYPE_OFFSET;
     tfsjson_move(priv, p);

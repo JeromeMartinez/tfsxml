@@ -634,7 +634,7 @@ public:
 
     /** Same, with the value to return if the content can not be converted */
     template<typename T>
-    T get(T default_value = T()) const { to(default_value); return default_value; }
+    T get(T default_value = T{}) const { to(default_value); return default_value; }
 
 private:
     void set(const tfsxml_string& s) { buf = s.buf; len = s.len; flags = s.flags; }

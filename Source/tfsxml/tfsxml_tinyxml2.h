@@ -35,10 +35,10 @@ SOFTWARE.
  * Not provided: functions creating or modifying nodes (NewElement(),
  * InsertEndChild(), SetAttribute(), SetText(), DeleteChild()...) and clones.
  *
- * tfsxml finds the markup, the start and end tags are checked with the
- * grammar of tinyxml2, values are decoded the first time they are read.
- * The parsed content is copied (as tinyxml2 does), the content provided to
- * Parse() can be freed after the call.
+ * tfsxml finds the texts, the markup and the attributes, which are checked
+ * with the grammar of tinyxml2, values are decoded the first time they are
+ * read. The parsed content is copied (as tinyxml2 does), the content provided
+ * to Parse() can be freed after the call.
  *
  * Define TFSXML_TINYXML2_NAMESPACE for using another namespace than tinyxml2
  * (e.g. for using it with the original tinyxml2 in the same program).
@@ -84,7 +84,12 @@ class XMLPrinter;
 class XMLNode;
 class TfsxmlParser;
 
-/* Place of a node or of an attribute in the parsed content */
+/* Start of a block of memory */
+struct TfsxmlBlock {
+    TfsxmlBlock* previous;
+};
+
+/* Place of a node in the parsed content */
 union TfsxmlPlace {
     const char* pos;
     int         line;                   /* Instead of the position, after the first request of a line number in the document */
@@ -206,8 +211,8 @@ class XMLNode
     friend class TfsxmlParser;
 
 public:
-    const XMLDocument* GetDocument() const      { return _document; }
-    XMLDocument* GetDocument()                  { return _document; }
+    const XMLDocument* GetDocument() const;
+    XMLDocument* GetDocument()                  { return const_cast<XMLDocument*>(const_cast<const XMLNode*>(this)->GetDocument()); }
 
     XMLElement* ToElement();
     XMLText* ToText();
@@ -223,7 +228,7 @@ public:
     const XMLUnknown* ToUnknown() const;
 
     /** Name of an element, content of a text, comment, declaration or unknown node, NULL for the document */
-    const char* Value() const;
+    const char* Value() const                   { if (_flags & TFSXML_RAW) { Decode(); } return _value; }
 
     /** Line of the node in the parsed content */
     int GetLineNum() const;
@@ -234,21 +239,21 @@ public:
 
     const XMLNode* FirstChild() const           { return _firstChild; }
     XMLNode* FirstChild()                       { return _firstChild; }
-    const XMLNode* LastChild() const            { return _lastChild; }
-    XMLNode* LastChild()                        { return _lastChild; }
-    const XMLNode* PreviousSibling() const      { return _prev; }
-    XMLNode* PreviousSibling()                  { return _prev; }
+    const XMLNode* LastChild() const            { return _firstChild ? _firstChild->_prev : 0; }
+    XMLNode* LastChild()                        { return _firstChild ? _firstChild->_prev : 0; }
+    const XMLNode* PreviousSibling() const      { return _prev && _prev->_next ? _prev : 0; }
+    XMLNode* PreviousSibling()                  { return _prev && _prev->_next ? _prev : 0; }
     const XMLNode* NextSibling() const          { return _next; }
     XMLNode* NextSibling()                      { return _next; }
 
     /** Elements, with the specified name if name is not NULL */
-    const XMLElement* FirstChildElement(const char* name = 0) const;
+    const XMLElement* FirstChildElement(const char* name = 0) const     { return name ? FindElement(_firstChild, name) : FirstElement(_firstChild); }
     XMLElement* FirstChildElement(const char* name = 0)                 { return const_cast<XMLElement*>(const_cast<const XMLNode*>(this)->FirstChildElement(name)); }
     const XMLElement* LastChildElement(const char* name = 0) const;
     XMLElement* LastChildElement(const char* name = 0)                  { return const_cast<XMLElement*>(const_cast<const XMLNode*>(this)->LastChildElement(name)); }
     const XMLElement* PreviousSiblingElement(const char* name = 0) const;
     XMLElement* PreviousSiblingElement(const char* name = 0)            { return const_cast<XMLElement*>(const_cast<const XMLNode*>(this)->PreviousSiblingElement(name)); }
-    const XMLElement* NextSiblingElement(const char* name = 0) const;
+    const XMLElement* NextSiblingElement(const char* name = 0) const    { return name ? FindElement(_next, name) : FirstElement(_next); }
     XMLElement* NextSiblingElement(const char* name = 0)                { return const_cast<XMLElement*>(const_cast<const XMLNode*>(this)->NextSiblingElement(name)); }
 
     /** Visit of this node and its children */
@@ -267,21 +272,39 @@ protected:
         TFSXML_UNKNOWN
     };
 
-    XMLNode(XMLDocument* document, NodeType type);
+    enum { TFSXML_RAW = 1 };            /* Flag: the value is not yet decoded */
+
+    XMLNode(NodeType type, XMLNode* parent, XMLNode* prev, const char* value, size_t len, const char* pos, unsigned flags, unsigned char detail = 0) :
+        _parent(parent),
+        _firstChild(0),
+        _prev(prev),
+        _next(0),
+        _userData(0),
+        _value(value),
+        _valueLen(len > UINT_MAX ? UINT_MAX : (unsigned)len),
+        _flags((unsigned char)flags),
+        _type((unsigned char)type),
+        _detail(detail)
+    {
+        _place.pos = pos;
+    }
     ~XMLNode() {}
 
-    XMLDocument*                _document;
-    XMLNode*                    _parent;
+    void Decode() const;
+    static const XMLElement* FirstElement(const XMLNode* node);
+    static const XMLElement* FindElement(const XMLNode* node, const char* name);
+
+    XMLNode*                    _parent;        /* NULL for the document */
     XMLNode*                    _firstChild;
-    XMLNode*                    _lastChild;
-    XMLNode*                    _prev;
+    XMLNode*                    _prev;          /* First child of a node: last child, its _next is NULL */
     XMLNode*                    _next;
     void*                       _userData;
-    mutable const char*         _value;         /* Raw content in the parsed content, or decoded value */
-    const char*                 _valueEnd;      /* End of the raw content */
+    mutable const char*         _value;         /* Raw content in the parsed content or decoded value, ended by NUL */
     mutable TfsxmlPlace         _place;
-    mutable unsigned            _flags;         /* Decoding to do */
-    NodeType                    _type;
+    unsigned                    _valueLen;      /* Length of the raw content or of the name, UINT_MAX if it is bigger */
+    mutable unsigned char       _flags;         /* Decoding to do */
+    unsigned char               _type;          /* NodeType */
+    unsigned char               _detail;        /* Element: ElementClosingType, text: true if it is a CDATA section */
 
 private:
     XMLNode(const XMLNode&);
@@ -293,13 +316,12 @@ class XMLText : public XMLNode
     friend class TfsxmlParser;
 
 public:
-    void SetCData(bool isCData)                 { _isCData = isCData; }
-    bool CData() const                          { return _isCData; }
+    void SetCData(bool isCData)                 { _detail = isCData; }
+    bool CData() const                          { return _detail != 0; }
 
 private:
-    explicit XMLText(XMLDocument* document) : XMLNode(document, TFSXML_TEXT), _isCData(false) {}
-
-    bool                        _isCData;
+    XMLText(XMLNode* parent, XMLNode* prev, const char* value, size_t len, const char* pos, unsigned flags, bool isCData) :
+        XMLNode(TFSXML_TEXT, parent, prev, value, len, pos, flags, isCData) {}
 };
 
 class XMLComment : public XMLNode
@@ -307,7 +329,8 @@ class XMLComment : public XMLNode
     friend class TfsxmlParser;
 
 private:
-    explicit XMLComment(XMLDocument* document) : XMLNode(document, TFSXML_COMMENT) {}
+    XMLComment(XMLNode* parent, XMLNode* prev, const char* value, size_t len, const char* pos, unsigned flags) :
+        XMLNode(TFSXML_COMMENT, parent, prev, value, len, pos, flags) {}
 };
 
 /** Processing instruction ("<?" ... "?>") */
@@ -316,7 +339,8 @@ class XMLDeclaration : public XMLNode
     friend class TfsxmlParser;
 
 private:
-    explicit XMLDeclaration(XMLDocument* document) : XMLNode(document, TFSXML_DECLARATION) {}
+    XMLDeclaration(XMLNode* parent, XMLNode* prev, const char* value, size_t len, const char* pos, unsigned flags) :
+        XMLNode(TFSXML_DECLARATION, parent, prev, value, len, pos, flags) {}
 };
 
 /** Other "<!" ... ">" content (e.g. DOCTYPE) */
@@ -325,7 +349,8 @@ class XMLUnknown : public XMLNode
     friend class TfsxmlParser;
 
 private:
-    explicit XMLUnknown(XMLDocument* document) : XMLNode(document, TFSXML_UNKNOWN) {}
+    XMLUnknown(XMLNode* parent, XMLNode* prev, const char* value, size_t len, const char* pos, unsigned flags) :
+        XMLNode(TFSXML_UNKNOWN, parent, prev, value, len, pos, flags) {}
 };
 
 /** -------------------------------------------------------------------------
@@ -339,8 +364,8 @@ class XMLAttribute
     friend class TfsxmlParser;
 
 public:
-    const char* Name() const;
-    const char* Value() const;
+    const char* Name() const                    { return _name; }
+    const char* Value() const                   { if (_flags & TFSXML_RAW) { Decode(); } return _value; }
     int GetLineNum() const;
     const XMLAttribute* Next() const            { return _next; }
 
@@ -361,20 +386,21 @@ public:
     XMLError QueryFloatValue(float* value) const;
 
 private:
-    XMLAttribute() {}
+    enum { TFSXML_RAW = 1 };            /* Flag: the value is not yet decoded */
+
+    XMLAttribute(XMLDocument* document, const char* name, const char* value, unsigned flags) :
+        _document(document), _next(0), _name(name), _value(value), _flags(flags), _line(0) {}
     XMLAttribute(const XMLAttribute&);
     void operator=(const XMLAttribute&);
 
-    bool NameIs(const char* name) const;
+    void Decode() const;
 
     XMLDocument*                _document;
     XMLAttribute*               _next;
     const char*                 _name;          /* In the parsed content */
-    const char*                 _nameEnd;
     mutable const char*         _value;         /* Raw value in the parsed content, or decoded value */
-    const char*                 _valueEnd;      /* End of the raw value */
-    mutable TfsxmlPlace         _place;
     mutable unsigned            _flags;         /* Decoding to do */
+    mutable int                 _line;          /* Known after the first request of a line number in the document */
 };
 
 /** -------------------------------------------------------------------------
@@ -420,7 +446,7 @@ public:
     const XMLAttribute* FindAttribute(const char* name) const;
 
     /** Value of the first child if it is a text, else NULL */
-    const char* GetText() const;
+    const char* GetText() const                 { return _firstChild && _firstChild->ToText() ? _firstChild->Value() : 0; }
 
     /** First child converted to a number or a boolean, XML_NO_TEXT_NODE or XML_CAN_NOT_CONVERT_TEXT if not possible (value is not modified) */
     XMLError QueryIntText(int* ival) const;
@@ -442,15 +468,13 @@ public:
         CLOSED,     /* <foo/> */
         CLOSING     /* </foo> */
     };
-    ElementClosingType ClosingType() const      { return _closingType; }
+    ElementClosingType ClosingType() const      { return (ElementClosingType)_detail; }
 
 private:
-    explicit XMLElement(XMLDocument* document) : XMLNode(document, TFSXML_ELEMENT), _rootAttribute(0), _closingType(OPEN) {}
-
-    bool NameIs(const char* name) const;
+    XMLElement(XMLNode* parent, XMLNode* prev, const char* name, size_t len, const char* pos, ElementClosingType closingType, XMLAttribute* rootAttribute) :
+        XMLNode(TFSXML_ELEMENT, parent, prev, name, len, pos, 0, (unsigned char)closingType), _rootAttribute(rootAttribute) {}
 
     XMLAttribute*               _rootAttribute;
-    ElementClosingType          _closingType;
 };
 
 /** -------------------------------------------------------------------------
@@ -486,7 +510,7 @@ public:
     /** Print the document (to stdout if streamer is NULL) */
     void Print(XMLPrinter* streamer = 0) const;
 
-    void ClearError()                           { SetError(XML_SUCCESS, 0, 0); }
+    void ClearError();
     bool Error() const                          { return _errorID != XML_SUCCESS; }
     XMLError ErrorID() const                    { return _errorID; }
     const char* ErrorName() const;
@@ -502,14 +526,24 @@ private:
     XMLDocument(const XMLDocument&);
     void operator=(const XMLDocument&);
 
-    void ParseBuffer(size_t size, bool keepOnError);
+    void ParseBuffer(const char* xml, size_t nBytes, bool keepOnError);
     void SetError(XMLError error, int lineNum, const char* format, ...);
-    void* Alloc(size_t size) const;
+    void* Alloc(size_t size) const
+    {
+        if (size > _blockLeft) {
+            AllocBlock();
+        }
+        void* const p = _blockPos;
+        _blockPos += size;
+        _blockLeft -= size;
+        return p;
+    }
+    void AllocBlock() const;
+    char* NewBlock(size_t size) const;
     void FreeAll();
-    const char* Decode(const char* start, const char* end, unsigned flags) const;
-    const char* DecodeContent(const char* start, const char* end, unsigned flags) const;
+    const char* Decode(char* start, size_t len, unsigned flags) const;
+    char* CopyValue(char* start, char* q, const char* p, const char* end) const;
     char* AllocValue(size_t size) const;
-    int LineNum(const TfsxmlPlace& place) const;
     void SetLineNums() const;
 
     bool                        _writeBOM;
@@ -517,12 +551,15 @@ private:
     Whitespace                  _whitespaceMode;
     XMLError                    _errorID;
     int                         _errorLineNum;
-    int                         _parseLineNum;
+    const char*                 _errorText;     /* Result of ErrorStr() */
     std::string                 _errorStr;
+    int                         _parseLineNum;
     char*                       _charBuffer;
+    std::vector<const char*>    _endedLines;    /* LF replaced by the end of a name */
     mutable std::atomic<bool>   _hasLineNums;   /* Line numbers are known */
     mutable std::atomic<bool>   _locked;        /* Change of the document while it is read, by one thread at a time */
-    mutable std::vector<char*>  _blocks;        /* Memory of nodes, attributes and decoded values */
+    mutable TfsxmlBlock*        _lastBlock;     /* Memory of nodes, attributes and decoded values */
+    mutable size_t              _blockCount;
     mutable char*               _blockPos;
     mutable size_t              _blockLeft;
 };
@@ -660,6 +697,14 @@ private:
 /** -------------------------------------------------------------------------
         Inline functions
 ------------------------------------------------------------------------- **/
+
+inline const XMLElement* XMLNode::FirstElement(const XMLNode* node)
+{
+    while (node && node->_type != TFSXML_ELEMENT) {
+        node = node->_next;
+    }
+    return static_cast<const XMLElement*>(node);
+}
 
 inline XMLElement* XMLNode::ToElement()                         { return _type == TFSXML_ELEMENT ? static_cast<XMLElement*>(this) : 0; }
 inline XMLText* XMLNode::ToText()                               { return _type == TFSXML_TEXT ? static_cast<XMLText*>(this) : 0; }

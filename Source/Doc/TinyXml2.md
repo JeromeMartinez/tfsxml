@@ -109,11 +109,11 @@ No difference with tinyxml2 is known.
 
 Other differences (no impact on the results):
 - the parsed content is copied (as tinyxml2 does), the one provided by the caller
-  is never modified; names and values are decoded in this copy when they are read
-  for the first time; a separate memory is used only for values with a CR, a
-  reference to LF (`&#10;`) or an invalid reference (line numbers are computed
-  from the copy) and texts with `COLLAPSE_WHITESPACE`; all is freed with the
-  document
+  is never modified; values are decoded in this copy when they are read for the
+  first time; a separate memory is used only for values with a CR, values whose
+  count of LF is changed by the decoding (e.g. `&#10;`, because line numbers are
+  computed from the copy) and texts with `COLLAPSE_WHITESPACE`; all is freed with
+  the document
 - the line numbers of all nodes and attributes are computed at the first call of
   `GetLineNum()`
 - faster than tinyxml2, see the [benchmark](../../README.md#benchmark)
@@ -126,8 +126,7 @@ Same rules as tinyxml2, whose values are also decoded when they are read for the
 first time:
 - each thread can parse and read its own document
 - several threads can read the same document at the same time if each one reads
-  different elements, or if a single thread has already read all its names and
-  values
+  different elements, or if a single thread has already read all its values
 - the same value must not be read for the first time by several threads at the
   same time
 
@@ -138,16 +137,18 @@ starting them.
 ## Implementation
 
 tfsxml provides the text (`tfsxml_text()`, CDATA sections are then split in
-separate nodes), the markup (`tfsxml_next()`), the end tag names and the
-attributes (`tfsxml_attr()`). Values with only valid references are decoded with
-`tfsxml_decode()`, other ones (invalid references) are decoded here with the
-quirks of tinyxml2. Each start and end tag is checked with the
-tinyxml2 grammar. When tfsxml and tinyxml2 would not split a tag the same way
-(malformed tags, e.g. whitespace after `<` or a vertical tab in a tag), the tag
-is parsed with the tinyxml2 grammar and tfsxml is restarted after it
-(`tfsxml_init()` at the next `<`). When tfsxml needs more data at the end of
-the content, the rest is parsed with the tinyxml2 grammar for having the same
-errors as tinyxml2.
+separate nodes), the markup (`tfsxml_next()`) and the attributes
+(`tfsxml_attr()`), which are checked with the tinyxml2 grammar. The most frequent
+tags (start tag without attributes, end tag of the current element) are read
+directly. When tfsxml and tinyxml2 would not split a tag the same way (malformed
+tags, e.g. whitespace after `<` or a vertical tab in a tag), the tag is parsed
+with the tinyxml2 grammar. When tfsxml needs more data at the end of the content,
+the rest is parsed with the tinyxml2 grammar for having the same errors as
+tinyxml2.
+
+Names are ended by NUL in the copy of the content during the parsing, so nothing
+has to be done when they are read. Values are decoded in this copy with the quirks
+of tinyxml2 (invalid references).
 
 ## Tests
 

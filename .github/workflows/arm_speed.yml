@@ -6,35 +6,12 @@ on:
 
 jobs:
 
-  Tables:
-    runs-on: ${{ matrix.os }}
-    strategy:
-      matrix:
-        os: [ubuntu-26.04-arm]
-        Format: [json, xml]
-        Copy: [1, 2, 3]
-        include:
-          - { os: ubuntu-26.04, Format: json, Copy: 1 }
-          - { os: ubuntu-26.04, Format: json, Copy: 2 }
-          - { os: ubuntu-26.04, Format: json, Copy: 3 }
-      fail-fast: false
-    steps:
-      - uses: actions/checkout@v6
-      - name: Tables
-        run: |
-          echo "REF $(lscpu | grep -E 'Model name' | head -1)"
-          cd Source/Bench
-          [ "$(uname -m)" = x86_64 ] && export HUGE=
-          make bench-${{ matrix.Format }} > table.txt 2> errors.txt || true
-          tail -5 errors.txt
-          sed 's/^/REF /' table.txt
-
   Compare:
     runs-on: ${{ matrix.os }}
     strategy:
       matrix:
         os: [ubuntu-26.04-arm, ubuntu-26.04]
-        Copy: [1, 2]
+        Copy: [1, 2, 3]
       fail-fast: false
     steps:
       - uses: actions/checkout@v6
@@ -44,6 +21,13 @@ jobs:
           git fetch -q --depth=1 origin 5ffcbec7bcbe4818341b9a07a5c55cde226ed728
           mkdir base
           git archive FETCH_HEAD Source | tar -x -C base
-          for x in "json 0" "json 1" "json layer" "xml 0" "xml 1" "xml layer"; do
-            python3 Source/Bench/Compare/cmpt.py $x "base=$PWD/base new=$PWD" 8 6 2>&1 | tail -3 | sed 's/^/REF /'
+          V="base=$PWD/base new=$PWD"
+          for v in $(ls -d Source/Bench/Compare/v*/ | xargs -n 1 basename); do
+            mkdir $v
+            cp -r Source $v/
+            for f in tfsxml tfsjson; do cp Source/Bench/Compare/$v/$f.[ch] $v/Source/$f/ 2>/dev/null || true; done
+            V="$V $v=$PWD/$v"
+          done
+          for x in "xml 0" "json 0" "json layer" "xml 1" "json 1" "xml layer"; do
+            python3 Source/Bench/Compare/cmpt.py $x "$V" 8 6 2>&1 | tail -4 | sed 's/^/REF /'
           done

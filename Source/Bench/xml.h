@@ -112,15 +112,18 @@ static std::string generate_other(generator& Generator, int Kind, size_t Size, s
 namespace lib0
 {
     static buffer Buffer;
+    /* Not inline, so the usual case is without function call, as with the other libraries */
+    static NOINLINE void add_encoded(sink& Sink, char Type, const tfsxml_string& Value)
+    {
+        char* const Data = Buffer.reserve(Value.len + 64);
+        Sink.add(Type, std::string_view(Data, tfsxml_decode_buffer(Data, Value.len + 64, &Value)));
+    }
     static void add(sink& Sink, char Type, const tfsxml_string& Value)
     {
-        if (!(Value.flags & TFSXML_ENCODED))
-        {
+        if (Value.flags & TFSXML_ENCODED)
+            add_encoded(Sink, Type, Value);
+        else
             Sink.add(Type, std::string_view(Value.buf, Value.len));
-            return;
-        }
-        char* const Data = Buffer.reserve(Value.len + 1);
-        Sink.add(Type, std::string_view(Data, tfsxml_decode_buffer(Data, Value.len + 1, &Value)));
     }
     /* Any content: each element is entered, its text is used if it has no sub-element */
     static int level(tfsxml_parser& P, sink& Sink, int Depth)
@@ -130,10 +133,14 @@ namespace lib0
         bool Has_Elements = false;
         for (;;)
         {
-            Result = tfsxml_text(&P, &Value);
-            if (Result == TFSXML_OK && !Has_Elements)
-                Text = Value;
-            if (Result == TFSXML_MORE || (Result = tfsxml_next(&P, &Name)) != TFSXML_OK)
+            if (!Has_Elements) /* Else the text is not used, so it is not requested */
+            {
+                if ((Result = tfsxml_text(&P, &Value)) == TFSXML_MORE)
+                    break;
+                if (Result == TFSXML_OK)
+                    Text = Value;
+            }
+            if ((Result = tfsxml_next(&P, &Name)) != TFSXML_OK)
                 break;
             if (tfsxml_type(&Name) != TFSXML_ELEMENT)
                 continue;
@@ -335,8 +342,12 @@ namespace pugixml_common
                 if (Depth < Depth_Max)
                     level(Child, Sink, Depth + 1);
             }
-        if (!Has_Elements && *Node.child_value())
-            Sink.add('T', Node.child_value());
+        if (!Has_Elements)
+        {
+            const char* const Text = Node.child_value();
+            if (*Text)
+                Sink.add('T', Text);
+        }
         Sink.add('>');
     }
     static bool load(pugi::xml_document& Document, const content& Content, bool In_Place)

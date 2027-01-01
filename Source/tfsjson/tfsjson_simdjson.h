@@ -563,6 +563,14 @@ private:
 /** Part of a content with several documents, so each part can be read by another thread. The end of each part is after the next delimiter */
 padded_string_view slice_at(padded_string_view data, char delimiter, size_t block_size, size_t index) noexcept;
 
+/** Copy a content without the whitespaces which are outside the strings, dst has at least len bytes. The content is not checked, except that the last string
+ *  has an end */
+simdjson_warn_unused error_code minify(const char* buf, size_t len, char* dst, size_t& dst_len) noexcept;
+
+/** Replace by spaces the comments (the ones of C++) and the commas between the last value and the end of its array or object. Line feeds are kept */
+simdjson_warn_unused error_code strip_comments(const char* src, char* dst, size_t len) noexcept;
+inline simdjson_warn_unused error_code strip_comments(char* buf, size_t len) noexcept { return strip_comments(buf, buf, len); }
+
 /** Test if a content is valid UTF-8 */
 simdjson_warn_unused bool validate_utf8(const char* buf, size_t len) noexcept;
 inline bool validate_utf8(std::string_view s) noexcept { return validate_utf8(s.data(), s.size()); }
@@ -2192,8 +2200,31 @@ class implementation {
 public:
     std::string name() const { return "tfsjson"; }
     std::string description() const { return "Compatibility layer based on tfsjson"; }
+    bool supported_by_runtime_system() const { return true; }
+
+    simdjson_warn_unused error_code minify(const uint8_t* buf, size_t len, uint8_t* dst, size_t& dst_len) const noexcept { return TFSJSON_SIMDJSON_NAMESPACE::minify((const char*)buf, len, (char*)dst, dst_len); }
+    simdjson_warn_unused error_code strip_comments(const uint8_t* src, uint8_t* dst, size_t len) const noexcept { return TFSJSON_SIMDJSON_NAMESPACE::strip_comments((const char*)src, (char*)dst, len); }
+    simdjson_warn_unused bool validate_utf8(const char* buf, size_t len) const noexcept { return TFSJSON_SIMDJSON_NAMESPACE::validate_utf8(buf, len); }
 };
-inline const implementation* get_active_implementation() noexcept { static const implementation x; return &x; }
+
+/** The one in use. Another value can be set, without effect */
+inline const implementation*& get_active_implementation() noexcept {
+    static const implementation only;
+    static const implementation* active = &only;
+    return active;
+}
+inline const implementation* builtin_implementation() noexcept { return get_active_implementation(); }
+
+namespace internal {
+struct available_implementation_list {
+    const implementation* const* begin() const noexcept { return &get_active_implementation(); }
+    const implementation* const* end() const noexcept { return begin() + 1; }
+    size_t size() const noexcept { return 1; }
+    const implementation* detect_best_supported() const noexcept { return *begin(); }
+    const implementation* operator[](std::string_view name) const noexcept { return name == (*begin())->name() ? *begin() : nullptr; }
+};
+}
+inline internal::available_implementation_list get_available_implementations() noexcept { return internal::available_implementation_list(); }
 
 namespace builtin { using namespace TFSJSON_SIMDJSON_NAMESPACE; }
 }

@@ -39,6 +39,7 @@ SOFTWARE.
  */
 
 #include "tfsjson_simdjson.h"
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <new>
@@ -734,18 +735,18 @@ simdjson_result<float> state::to_float(place v, const tfsjson_string& s) noexcep
     return e ? simdjson_result<float>(failed(v, e)) : simdjson_result<float>(std::move(y));
 }
 
-/* simdjson reads only 21 characters if the document is an integer */
-static error_code integer_error(place v, const tfsjson_string& s, error_code e) { return e == INCORRECT_TYPE && v.level() == state::root_level && s.len > 21 ? NUMBER_ERROR : e; }
+/* simdjson reads only 21 characters if the document is an integer, or 22 with the quotes if it is in a string */
+static error_code integer_error(place v, unsigned len, error_code e) { return e == INCORRECT_TYPE && v.level() == state::root_level && len > 21 ? NUMBER_ERROR : e; }
 
 simdjson_result<uint64_t> state::to_uint64_slow(place v, const tfsjson_string& s) noexcept {
     uint64_t x;
-    const error_code e = integer_error(v, s, read_integer(s.buf, end, false, false, x));
+    const error_code e = integer_error(v, s.len, read_integer(s.buf, end, false, false, x));
     return e ? simdjson_result<uint64_t>(failed(v, e)) : simdjson_result<uint64_t>(std::move(x));
 }
 
 simdjson_result<int64_t> state::to_int64_slow(place v, const tfsjson_string& s) noexcept {
     uint64_t x;
-    const error_code e = integer_error(v, s, read_integer(s.buf, end, false, true, x));
+    const error_code e = integer_error(v, s.len, read_integer(s.buf, end, false, true, x));
     return e ? simdjson_result<int64_t>(failed(v, e)) : simdjson_result<int64_t>((int64_t)x);
 }
 
@@ -771,14 +772,14 @@ simdjson_result<float> state::float_in_string(place v, tfsjson_string& s) noexce
 simdjson_result<uint64_t> state::uint64_in_string(place v, tfsjson_string& s) noexcept {
     uint64_t x;
     SIMDJSON_TRY(scalar(v, json_type::string, s));
-    const error_code e = integer_error(v, s, read_integer(s.buf, s.buf + s.len, true, false, x));
+    const error_code e = integer_error(v, s.len + 1, read_integer(s.buf, s.buf + s.len, true, false, x));
     return e ? simdjson_result<uint64_t>(failed(v, e)) : simdjson_result<uint64_t>(std::move(x));
 }
 
 simdjson_result<int64_t> state::int64_in_string(place v, tfsjson_string& s) noexcept {
     uint64_t x;
     SIMDJSON_TRY(scalar(v, json_type::string, s));
-    const error_code e = integer_error(v, s, read_integer(s.buf, s.buf + s.len, true, true, x));
+    const error_code e = integer_error(v, s.len + 1, read_integer(s.buf, s.buf + s.len, true, true, x));
     return e ? simdjson_result<int64_t>(failed(v, e)) : simdjson_result<int64_t>((int64_t)x);
 }
 
@@ -883,10 +884,10 @@ simdjson_result<const char*> state::location() const noexcept {
 }
 
 /* Another parser at the start of a value, for the functions which do not change the current place */
-static tfsjson_parser parser_at(place v) {
+static tfsjson_parser parser_at(const char* buf, unsigned len) {
     tfsjson_parser t;
-    t.buf = v.start();
-    t.len = v.len();
+    t.buf = buf;
+    t.len = len;
     t.flags = is_pending;
     t.depth = state::root_level;
     t.types = 1;
@@ -894,6 +895,7 @@ static tfsjson_parser parser_at(place v) {
     t.strings = 0;
     return t;
 }
+static tfsjson_parser parser_at(place v) { return parser_at(v.start(), v.len()); }
 
 /* Move to another place. An array or object containing this place is still the current one of its level only if this is known, else it is not
  * an error: functions of this array or object restart from its first element */
@@ -1578,6 +1580,72 @@ simdjson_result<padded_string> padded_string::load(std::wstring_view path) noexc
 
 bool validate_utf8(const char* buf, size_t len) noexcept { return is_utf8(buf, len); }
 
+/* In the next functions, as in simdjson, a backslash keeps the next character even if it is not in a string */
+error_code minify(const char* buf, size_t len, char* dst, size_t& dst_len) noexcept {
+    const char* const end = buf + len;
+    char* out = dst;
+    bool is_in_string = false;
+    for (; buf < end; buf++) {
+        if (is_in_string || !is_space(*buf)) {
+            *out++ = *buf;
+        }
+        if (*buf == '"') {
+            is_in_string = !is_in_string;
+        }
+        else if (*buf == '\\' && buf + 1 < end) {
+            *out++ = *++buf;
+        }
+    }
+    dst_len = is_in_string ? 0 : (size_t)(out - dst);
+    return is_in_string ? UNCLOSED_STRING : SUCCESS;
+}
+
+error_code strip_comments(const char* src, char* dst, size_t len) noexcept {
+    bool is_in_string = false;
+    char previous = ',';        /* Last character which is not a whitespace or in a comment */
+    char* comma = nullptr;      /* Its place, if it is a comma after a value */
+    for (size_t i = 0; i < len; i++) {
+        const char c = src[i], next = i + 1 < len ? src[i + 1] : 0;
+        if (c == '/' && !is_in_string && (next == '/' || next == '*')) {
+            bool is_closed = next == '/';
+            dst[i++] = ' ';
+            dst[i++] = ' ';
+            for (; i < len && !(next == '/' && (src[i] == '\n' || src[i] == '\r')); i++) {
+                if (next == '*' && src[i] == '*' && i + 1 < len && src[i + 1] == '/') {
+                    is_closed = true;
+                    dst[i++] = ' ';
+                    dst[i++] = ' ';
+                    break;
+                }
+                dst[i] = src[i] == '\n' || src[i] == '\r' ? src[i] : ' ';
+            }
+            if (!is_closed) {
+                return UNCLOSED_COMMENT;
+            }
+            i--;
+            continue;
+        }
+        dst[i] = c;
+        if (c == '\\' && i + 1 < len) {
+            dst[++i] = previous = next;
+            comma = nullptr;
+        }
+        else if (c == '"') {
+            is_in_string = !is_in_string;
+            previous = c;
+            comma = nullptr;
+        }
+        else if (!is_in_string && !is_space(c)) {
+            if (comma && (c == ']' || c == '}')) {
+                *comma = ' ';
+            }
+            comma = c == ',' && previous != ',' && previous != ':' && !is_container(previous) ? dst + i : nullptr;
+            previous = c;
+        }
+    }
+    return is_in_string ? UNCLOSED_STRING : SUCCESS;
+}
+
 namespace ondemand {
 
 std::ostream& operator<<(std::ostream& out, json_type type) {
@@ -1752,9 +1820,11 @@ document_stream::document_stream(parser& owner_, const char* buf_, size_t len_, 
 document_stream::iterator document_stream::begin() noexcept {
     if (owner) {
         start = size = truncated = 0;
-        last_error = SUCCESS;
         is_finished = false;
-        next();
+        last_error = owner->allocate(batch_size, owner->max_depth());
+        if (!last_error) {
+            next();
+        }
     }
     return iterator(this);
 }
@@ -1767,48 +1837,33 @@ document_stream::iterator& document_stream::iterator::operator++() noexcept {
 
 /* Next document: its end is searched before it is provided, so a document which is not complete is not provided */
 void document_stream::next() noexcept {
-    const bool is_first = !size;
+    const char separator = format == stream_format::json_sequence ? 0x1E : format == stream_format::comma_delimited ? ',' : ' ';
     const char* p = buf + start + size;
     const char* const end = buf + len;
-    tfsjson_parser t;
-    tfsjson_string s;
     int result;
 
     if (last_error) {
         is_finished = true;
         return;
     }
-    if (!is_first && doc.it->error) {
+    if (size && doc.it->error) {
         last_error = doc.it->error; /* What is after an error is not read */
         return;
     }
-
-    /* What is between 2 documents */
-    p = skip_spaces(p, end);
-    if (format == stream_format::json_sequence) {
-        while (p < end && (is_space(*p) || *p == 0x1E)) {
-            p++;
-        }
-    }
-    else if (format == stream_format::comma_delimited && !is_first && p < end && *p == ',') {
-        p = skip_spaces(p + 1, end);
+    while (p < end && (is_space(*p) || *p == separator)) {
+        p++;
     }
     start = (size_t)(p - buf);
-    size = 0;
-    if (p == end) {
+    size = len - start;
+    if (!size) {
         is_finished = true;
         return;
     }
 
     /* End of the document */
-    const size_t available = (size_t)(end - p), limit = batch_size < SIMDJSON_MAXSIZE_BYTES ? batch_size : (size_t)SIMDJSON_MAXSIZE_BYTES;
-    t.buf = p;
-    t.len = (unsigned)(available < limit ? available : limit);
-    t.flags = is_pending;
-    t.depth = state::root_level;
-    t.types = 1;
-    t.known = t.after = 0;
-    t.strings = 0;
+    const char* const last = p + (std::min)(size, batch_size);
+    tfsjson_parser t = parser_at(p, (unsigned)(last - p));
+    tfsjson_string s;
     if (is_container(*p)) {
         tfsjson_enter(&t);
         result = tfsjson_leave(&t);
@@ -1823,24 +1878,19 @@ void document_stream::next() noexcept {
         return;
     }
     else {
-        const char* const last = p + t.len;
         while (p < last && !(characters[(unsigned char)*p] & is_end) && *p != '"' && *p != 0x1E) {
             p++;
         }
         result = p == last && last != end;
     }
     if (result) {
-        if (available > limit) {
-            last_error = CAPACITY;
-        }
-        else {
-            truncated = available;
-            is_finished = true;
-        }
+        truncated = size;
+        last_error = last == end ? SUCCESS : CAPACITY;
+        is_finished = last == end;
         return;
     }
     size = (size_t)(p - buf) - start;
-    last_error = owner->start(buf + start, size, len - start);
+    last_error = owner->start(buf + start, (size_t)(skip_spaces(p, end) - buf) - start, len - start);
     if (!last_error) {
         doc = document(owner->it.get());
     }

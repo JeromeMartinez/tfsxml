@@ -34,6 +34,7 @@
 /Project/GNU/Library/test/HowToUse_Stream
 /Project/GNU/Library/test/HowToUse_Json
 /Project/GNU/Library/test/RegressionTest_TinyXml2
+/Project/GNU/Library/test/RegressionTest_Simdjson
 /Project/GNU/Library/test/RegressionTest_Cpp
 /Project/GNU/Library/test/*.log
 /Project/GNU/Library/test/*.trs

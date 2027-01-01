@@ -31,6 +31,16 @@ tfsxmlinclude_HEADERS += \
  ../../../Source/tfsxml/tfsxml_tinyxml2.h
 endif
 
+if SIMDJSON
+lib_LTLIBRARIES += libtfsjson_simdjson.la
+libtfsjson_simdjson_la_SOURCES = \
+                       ../../../Source/tfsjson/tfsjson_simdjson.cpp
+libtfsjson_simdjson_la_LIBADD = libtfsjson.la
+libtfsjson_simdjson_la_LDFLAGS = -no-undefined -version-info 0:0:0
+tfsjsoninclude_HEADERS += \
+ ../../../Source/tfsjson/tfsjson_simdjson.h
+endif
+
 AM_TESTS_FD_REDIRECT = 9>&2
 
 TEST_EXTENSIONS = .sh
@@ -59,12 +69,17 @@ test_HowToUse_Json_SOURCES = ../../../Source/Example/HowToUse_Json.c
 test_HowToUse_Json_CFLAGS = $(AM_CFLAGS) -Wall -Wextra
 test_HowToUse_Json_LDADD = libtfsjson.la
 
-if TINYXML2
-TESTS += test/tinyxml2.sh test/cpp.sh
-check_PROGRAMS += test/RegressionTest_TinyXml2 test/RegressionTest_Cpp
+if CPLUSPLUS
+TESTS += test/cpp.sh
+check_PROGRAMS += test/RegressionTest_Cpp
 test_RegressionTest_Cpp_SOURCES = ../../../Source/RegressionTest/RegressionTest_Cpp.cpp
 test_RegressionTest_Cpp_CXXFLAGS = $(AM_CXXFLAGS) -Wall -Wextra
 test_RegressionTest_Cpp_LDADD = libtfsxml.la libtfsjson.la
+endif
+
+if TINYXML2
+TESTS += test/tinyxml2.sh
+check_PROGRAMS += test/RegressionTest_TinyXml2
 test_RegressionTest_TinyXml2_SOURCES = \
                        ../../../Source/RegressionTest/RegressionTest_Files.h \
                        ../../../Source/RegressionTest/RegressionTest_TinyXml2.h \
@@ -73,6 +88,19 @@ test_RegressionTest_TinyXml2_CXXFLAGS = $(AM_CXXFLAGS) -Wall -Wextra
 test_RegressionTest_TinyXml2_LDADD = libtfsxml_tinyxml2.la libtfsxml.la $(PTHREAD_LIBS)
 endif
 
-EXTRA_DIST = test/regression.sh test/example.sh test/json.sh test/tinyxml2.sh test/cpp.sh
+if SIMDJSON
+TESTS += test/simdjson.sh
+check_PROGRAMS += test/RegressionTest_Simdjson
+test_RegressionTest_Simdjson_SOURCES = \
+                       ../../../Source/RegressionTest/RegressionTest_Files.h \
+                       ../../../Source/RegressionTest/RegressionTest_Simdjson.h \
+                       ../../../Source/RegressionTest/RegressionTest_Simdjson_Api.h \
+                       ../../../Source/RegressionTest/RegressionTest_Simdjson_Dump.h \
+                       ../../../Source/RegressionTest/RegressionTest_Simdjson.cpp
+test_RegressionTest_Simdjson_CXXFLAGS = $(AM_CXXFLAGS) -Wall -Wextra
+test_RegressionTest_Simdjson_LDADD = libtfsjson_simdjson.la libtfsjson.la
+endif
+
+EXTRA_DIST = test/regression.sh test/example.sh test/json.sh test/tinyxml2.sh test/simdjson.sh test/cpp.sh
 
 AM_CPPFLAGS = -I$(srcdir)/../../../Source

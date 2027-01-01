@@ -48,7 +48,10 @@ dnl
 AC_ARG_ENABLE([debug],            [AS_HELP_STRING([--enable-debug],             [Enable full debug])],                          , [enable_debug=no])
 AC_ARG_ENABLE([no_libc],          [AS_HELP_STRING([--enable-no_libc],           [Do not use the C library (no memchr)])],       , [enable_no_libc=no])
 AC_ARG_ENABLE([tinyxml2],         [AS_HELP_STRING([--disable-tinyxml2],         [Do not build the tinyxml2 compatibility layer (C++)])], , [enable_tinyxml2=yes])
+AC_ARG_ENABLE([simdjson],         [AS_HELP_STRING([--disable-simdjson],         [Do not build the simdjson compatibility layer (C++)])], , [enable_simdjson=yes])
 AM_CONDITIONAL([TINYXML2], [test "$enable_tinyxml2" = "yes"])
+AM_CONDITIONAL([SIMDJSON], [test "$enable_simdjson" = "yes"])
+AM_CONDITIONAL([CPLUSPLUS], [test "$enable_tinyxml2" = "yes" || test "$enable_simdjson" = "yes"])
 
 dnl #########################################################################
 dnl ### C compiler options used to compile
@@ -59,6 +62,7 @@ dnl No C library
 dnl
 if test "$enable_no_libc" = "yes"; then
 	CFLAGS="$CFLAGS -DTFSXML_NO_LIBC -DTFSJSON_NO_LIBC"
+	CXXFLAGS="$CXXFLAGS -DTFSXML_NO_LIBC -DTFSJSON_NO_LIBC"
 fi
 
 dnl -------------------------------------------------------------------------
@@ -105,6 +109,7 @@ echo "Configured tfsxml for '$build'"
 echo ""
 echo "  Without C library?                                      $enable_no_libc"
 echo "  tinyxml2 compatibility layer?                           $enable_tinyxml2"
+echo "  simdjson compatibility layer?                           $enable_simdjson"
 echo ""
 echo "  Create static lib?                                      $enable_static"
 echo "  Create shared lib?                                      $enable_shared"

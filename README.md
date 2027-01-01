@@ -17,7 +17,9 @@ XMP and other XML based metadata.
 A [compatibility layer with the tinyxml2 API](Source/Doc/TinyXml2.md)
 (C++, read-only DOM, same results as tinyxml2 6.2.0) is also provided.
 
-A [JSON parser](#json) with the same principles, tfsjson, is also provided.
+A [JSON parser](#json) with the same principles, tfsjson, is also provided, with a
+[compatibility layer with the simdjson API](Source/Doc/Simdjson.md) (C++,
+On-Demand, same results as simdjson 5.6.0).
 
 ## Usage
 
@@ -252,16 +254,17 @@ compilers, but only a warning with older C compilers: it must be fixed, as
 buffer has only a BOM and whitespaces. `tfsxml_enter()` returns `-1` after 1023
 entered levels. Other functions are the same.
 
-The tinyxml2 compatibility layer (`tfsxml_tinyxml2` library, C++11) is built
-by default, `-DTFSXML_BUILD_TINYXML2=OFF` (CMake) or `--disable-tinyxml2`
-(GNU autotools) disable it.
+The tinyxml2 and simdjson compatibility layers (`tfsxml_tinyxml2` and
+`tfsjson_simdjson` libraries, C++11) are built by default,
+`-DTFSXML_BUILD_TINYXML2=OFF` and `-DTFSXML_BUILD_SIMDJSON=OFF` (CMake) or
+`--disable-tinyxml2` and `--disable-simdjson` (GNU autotools) disable them.
 
 ## Tests
 
 The regression test tool checks the API, the expected traces of the test files,
 and that the results do not depend on how the content is split in chunks. A
-fuzzer is also available. The tinyxml2 compatibility layer has its own expected
-results, and can be compared with tinyxml2.
+fuzzer is also available. The tinyxml2 and simdjson compatibility layers have their
+own expected results, and can be compared with tinyxml2 and simdjson.
 
 The test files are in the
 [tfsxml-RegressionTestingFiles](https://github.com/MediaArea/tfsxml-RegressionTestingFiles)
@@ -409,7 +412,8 @@ WebAssembly:
   best of 2 ways to manage the memory freed after a big content (kept by the program, or given back to the system) is used.
 - Most of the other libraries do more: they check the content, and some of them create a tree which can be read several times
   and in any order.
-- tinyxml2 layer: same program as the one for tinyxml2, built with `tfsxml_tinyxml2.h`.
+- tinyxml2 and simdjson layers: same programs as the ones for tinyxml2 and simdjson, built with `tfsxml_tinyxml2.h` and
+  `tfsjson_simdjson.h`.
 - RapidJSON, DOM: a tree with all the values is created, then read. SAX: no tree, a function of the caller is
   called for each value ("events"). Its option for SSE2 or NEON is used, SSE2 is converted by Emscripten with WebAssembly.
 - tfsxml and tfsjson use SSE2, which is available with all the x86-64 processors, and AVX2 for the members of the JSON

@@ -737,8 +737,8 @@ namespace lib9 { static const library Library = { "yyjson", yyjson_common::read<
 namespace lib10 { static const library Library = { "yyjson, in place", yyjson_common::read<true>, yyjson_common::find<true> }; }
 #endif
 
-#if WITH(11)
-/* Names of the types are parameters: other libraries can have the same interface */
+#if WITH(11) || WITH(12)
+/* simdjson, and the layer with the same interface over tfsjson */
 template<typename Api>
 struct simdjson_api
 {
@@ -867,6 +867,25 @@ namespace lib11
 }
 #endif
 
+#if WITH(12)
+#define TFSJSON_SIMDJSON_NAMESPACE tfsjson_simdjson /* Both have the same namespace */
+#include "tfsjson/tfsjson_simdjson.h"
+namespace lib12
+{
+    struct names
+    {
+        typedef tfsjson_simdjson::ondemand::parser parser;
+        typedef tfsjson_simdjson::ondemand::document document;
+        typedef tfsjson_simdjson::ondemand::value value;
+        typedef tfsjson_simdjson::ondemand::object object;
+        typedef tfsjson_simdjson::ondemand::array array;
+        typedef tfsjson_simdjson::ondemand::field field;
+        typedef tfsjson_simdjson::ondemand::json_type json_type;
+    };
+    static const library Library = { "**tfsjson, simdjson layer**", simdjson_api<names>::read, simdjson_api<names>::find };
+}
+#endif
+
 static const char* const Behaviors[][2] =
 {
     { "Truncated",                 "{\"a\":[1,2" },
@@ -928,6 +947,9 @@ static const library* const Libraries[] =
 #endif
 #if WITH(11)
     &lib11::Library,
+#endif
+#if WITH(12)
+    &lib12::Library,
 #endif
     NULL
 };

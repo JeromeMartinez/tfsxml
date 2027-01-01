@@ -16,4 +16,7 @@
   <Project Path="Library/tfsjson.vcxproj" Id="e8d6fe77-6313-572a-8615-61a4fb4028ef" />
   <Project Path="Example/HowToUse_Json.vcxproj" Id="c9fedb41-8a13-5a49-bb6d-a5d5edf63a4a" />
   <Project Path="Fuzz/Fuzz_Json.vcxproj" Id="04fced24-3993-5811-a9fa-f5b3bcace401" />
+  <Project Path="Library/tfsjson_simdjson.vcxproj" Id="d2acdde4-59d5-5339-b5af-14154762b561" />
+  <Project Path="RegressionTest/RegressionTest_Simdjson.vcxproj" Id="40cd0923-b466-5ef4-8818-16f4e05af84f" />
+  <Project Path="Fuzz/Fuzz_Simdjson.vcxproj" Id="9a44d961-7188-5608-bb67-a923ad2eb096" />
 </Solution>

@@ -43,12 +43,13 @@ bench-xml: $(O)/ready $(B)/tfsxml.o
 	$(B)/behavior-xml > $(B)/behavior-xml.txt
 
 bench-json: $(O)/ready $(B)/tfsjson.o
+	$(CXX) $(CXXFLAGS) $(SECTIONS) -DTFSJSON_SIMDJSON_NAMESPACE=tfsjson_simdjson -I.. -c ../tfsjson/tfsjson_simdjson.cpp -o $(B)/tfsjson_simdjson.o
 	rm -f $(B)/json.a
-	$(AR) rcs $(B)/json.a $(B)/tfsjson.o $(O)/cjson.o $(O)/yyjson.o $(O)/simdjson.o
+	$(AR) rcs $(B)/json.a $(B)/tfsjson.o $(B)/tfsjson_simdjson.o $(O)/cjson.o $(O)/yyjson.o $(O)/simdjson.o
 	$(CXX) -std=c++17 $(CXXFLAGS) behavior.cpp $(filter-out %.o,$(JSON)) $(JSON_OTHERS) -o $(B)/behavior-json
 	mkdir -p $(B)/json
-	sh size.sh $(B)/json 12 $(filter-out %.o,$(JSON)) $(JSON_OTHERS) > $(B)/sizes-json.txt
-	sh bench.sh $(B)/json 12 $(JSON_CONTENTS) $(B)/sizes-json.txt $(filter-out %.o,$(JSON)) $(JSON_OTHERS)
+	sh size.sh $(B)/json 13 $(filter-out %.o,$(JSON)) $(JSON_OTHERS) > $(B)/sizes-json.txt
+	sh bench.sh $(B)/json 13 $(JSON_CONTENTS) $(B)/sizes-json.txt $(filter-out %.o,$(JSON)) $(JSON_OTHERS)
 	$(B)/behavior-json > $(B)/behavior-json.txt
 
 $(B)/tfsxml.o: ../tfsxml/tfsxml.c ../tfsxml/tfsxml.h | $(B)

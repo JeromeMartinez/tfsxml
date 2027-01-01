@@ -2427,7 +2427,7 @@ static int tfsjson_to_double_short(const tfsjson_string* v, double* result) {
     static const double signs[] = { 1, -1 };
     const char* p = v->buf;
     const char* const end = p + (size_t)v->len;
-    const size_t negative = *p == '-', after = (unsigned)v->flags / TFSJSON_LAYOUT_ONE - 1;
+    const size_t negative = *p == '-', after = v->flags / TFSJSON_LAYOUT_ONE - 1;
     const char* const dot = end - after;
     tfsjson_uint64 mantissa = 0;
     p += negative;
@@ -2472,7 +2472,7 @@ static TFSJSON_GENERIC int tfsjson_to_double_long(const tfsjson_string* v, doubl
 /* More than 8 characters: usually at most 8 digits on each side of the decimal separator */
 static TFSJSON_GENERIC int tfsjson_to_double_medium(const tfsjson_string* v, double* result) {
     const char* p = v->buf;
-    const size_t len = (size_t)v->len, negative = *p == '-', after = (unsigned)v->flags / TFSJSON_LAYOUT_ONE - 1;
+    const size_t len = (size_t)v->len, negative = *p == '-', after = v->flags / TFSJSON_LAYOUT_ONE - 1;
     const size_t before = len - negative - after;
     if (before - 1 <= 7 && after - 2 <= 15 && p[negative + before] == '.') {
         tfsjson_uint64 a, b;
@@ -2512,7 +2512,7 @@ static TFSJSON_GENERIC int tfsjson_to_double_medium(const tfsjson_string* v, dou
 
 int tfsjson_to_double(const tfsjson_string* v, double* result) {
 #if TFSJSON_EXACT_DOUBLE
-    if (TFSJSON_LIKELY((unsigned)v->flags >= TFSJSON_LAYOUT_ONE)) {
+    if (TFSJSON_LIKELY(v->flags >= TFSJSON_LAYOUT_ONE)) {
 #ifdef TFSJSON_WORD
         if (TFSJSON_LIKELY(v->len <= 8)) {
             return tfsjson_to_double_short(v, result);

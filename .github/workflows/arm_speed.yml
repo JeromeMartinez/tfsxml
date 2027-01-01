@@ -25,7 +25,7 @@ jobs:
           for v in $(ls -d Source/Bench/Compare/v*/ | xargs -n 1 basename); do
             mkdir $v
             cp -r Source $v/
-            for f in tfsxml tfsjson; do cp Source/Bench/Compare/$v/$f.[ch] $v/Source/$f/ 2>/dev/null || true; done
+            for f in tfsxml tfsjson; do cp Source/Bench/Compare/$v/$f* $v/Source/$f/; done
             V="$V $v=$PWD/$v"
           done
           for x in "xml 0" "json 0" "json layer" "xml 1" "json 1" "xml layer"; do

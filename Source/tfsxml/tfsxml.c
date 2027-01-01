@@ -224,8 +224,7 @@ enum tfsxml_state {
         #define tfsxml_has_avx2() 1
     #elif defined(__GNUC__) && ((defined(__clang__) && __clang_major__ >= 4) || (!defined(__clang__) && __GNUC__ >= 8))
         #define TFSXML_AVX2 __attribute__((target("avx2")))
-        #include <cpuid.h>
-        #define tfsxml_cpuid(info, leaf) __cpuid_count(leaf, 0, info[0], info[1], info[2], info[3])
+        #define tfsxml_cpuid(info, leaf) __asm__ __volatile__("cpuid" : "=a"(info[0]), "=b"(info[1]), "=c"(info[2]), "=d"(info[3]) : "a"(leaf), "c"(0))
         #define tfsxml_get(known)        __atomic_load_n(&known, __ATOMIC_RELAXED)
         #define tfsxml_set(known, value) __atomic_store_n(&known, value, __ATOMIC_RELAXED)
         static unsigned tfsxml_xgetbv(void) {

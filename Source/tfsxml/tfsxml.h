@@ -268,7 +268,8 @@ void tfsxml_decode(void* s, const tfsxml_string* v, void (*func)(void* func_s, c
  *
  * @return  length of the whole decoded content (without the NUL character), the content is truncated if it is not lower than size
  *
- * @note the decoded content is never longer than the encoded one, a buffer of v->len + 1 bytes is always enough
+ * @note the decoded content is never longer than the encoded one, a buffer of v->len + 1 bytes is always enough (a bit faster with v->len + 64 bytes)
+ * @note the bytes of the buffer after the NUL character may be modified
  * @note the buffer must not be the parsed one
  */
 unsigned tfsxml_decode_buffer(char* buf, unsigned size, const tfsxml_string* v);
@@ -561,14 +562,18 @@ private:
 
     char*       memory;
     std::size_t capacity;
-    char        local[256];
+    char        local[256 + 64];
 };
 
 /** Part of the content, not decoded, it can be provided to the C functions */
 class string : public tfsxml_string {
 public:
     string() : tfsxml_string() {}
-    string(const tfsxml_string& s) : tfsxml_string(s) {}
+    /* Not the default copy: a trivial one is done in registers with a read of len and flags at once just after they are written
+     * one by one, which is slow */
+    string(const tfsxml_string& s) { set(s); }
+    string(const string& s) : tfsxml_string() { set(s); }
+    string& operator=(const string& s) { set(s); return *this; }
 
     /** true if there is a content, even if it is empty */
     explicit operator bool() const { return buf != nullptr; }
@@ -594,8 +599,9 @@ public:
         if (!is_encoded()) {
             return View(buf, len);
         }
-        char* const s = decoded.reserve(static_cast<std::size_t>(len) + 1);
-        const unsigned size = tfsxml_decode_buffer(s, len + 1, this);
+        const unsigned room = len < ~64U ? 64 : 1; /* tfsxml_decode_buffer() is faster with 64 bytes after the content */
+        char* const s = decoded.reserve(static_cast<std::size_t>(len) + room);
+        const unsigned size = tfsxml_decode_buffer(s, len + room, this);
         return View(s, size);
     }
 
@@ -630,7 +636,9 @@ public:
     T get(T default_value = T()) const { to(default_value); return default_value; }
 
 private:
-    bool is_same(const char* s, std::size_t size) const { return buf && len == size && (!size || !std::memcmp(buf, s, size)); }
+    void set(const tfsxml_string& s) { buf = s.buf; len = s.len; flags = s.flags; }
+
+    bool is_same(const char* s, std::size_t size) const { return len == size && (size ? !std::memcmp(buf, s, size) : buf != nullptr); }
 
     /* Comparison during the decoding, s is what is not yet compared */
     struct comparison {
@@ -730,7 +738,7 @@ private:
 class attribute_range {
 public:
     attribute_range(document* doc_, unsigned id_) : doc(doc_), id(id_) {}
-    attribute_iterator begin() const { return doc ? attribute_iterator(doc, id) : attribute_iterator(); }
+    inline attribute_iterator begin() const;
     attribute_iterator end() const { return attribute_iterator(); }
 
 private:
@@ -812,6 +820,7 @@ private:
     friend class element;
     friend class iterator;
     friend class attribute_iterator;
+    friend class attribute_range;
 
     void init(const void* data, std::size_t size) {
         id = 0;
@@ -877,6 +886,9 @@ inline iterator& iterator::operator++() {
     }
     return *this;
 }
+
+/* Most usual case first: no attribute before the end of the start tag */
+inline attribute_iterator attribute_range::begin() const { return doc && (!doc->p.len || *doc->p.buf != '>') ? attribute_iterator(doc, id) : attribute_iterator(); }
 
 inline attribute_iterator& attribute_iterator::operator++() {
     if (doc->id != id || tfsxml_attr(&doc->p, &a.name, &a.value)) {

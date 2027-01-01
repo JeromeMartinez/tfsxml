@@ -66,6 +66,7 @@ test_RegressionTest_Cpp_SOURCES = ../../../Source/RegressionTest/RegressionTest_
 test_RegressionTest_Cpp_CXXFLAGS = $(AM_CXXFLAGS) -Wall -Wextra
 test_RegressionTest_Cpp_LDADD = libtfsxml.la libtfsjson.la
 test_RegressionTest_TinyXml2_SOURCES = \
+                       ../../../Source/RegressionTest/RegressionTest_Files.h \
                        ../../../Source/RegressionTest/RegressionTest_TinyXml2.h \
                        ../../../Source/RegressionTest/RegressionTest_TinyXml2.cpp
 test_RegressionTest_TinyXml2_CXXFLAGS = $(AM_CXXFLAGS) -Wall -Wextra

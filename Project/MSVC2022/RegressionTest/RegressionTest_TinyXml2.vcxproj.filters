@@ -16,6 +16,9 @@
     </ClCompile>
   </ItemGroup>
   <ItemGroup>
+    <ClInclude Include="..\..\..\Source\RegressionTest\RegressionTest_Files.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
     <ClInclude Include="..\..\..\Source\RegressionTest\RegressionTest_TinyXml2.h">
       <Filter>Header Files</Filter>
     </ClInclude>

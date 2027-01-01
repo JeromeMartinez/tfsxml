@@ -42,6 +42,7 @@ SOFTWARE.
     #define _CRT_SECURE_NO_WARNINGS
 #endif
 #include "RegressionTest/RegressionTest_TinyXml2.h"
+#include "RegressionTest/RegressionTest_Files.h"
 #include <algorithm>
 #include <ctime>
 #include <vector>
@@ -50,93 +51,11 @@ SOFTWARE.
     #define TEST_THREADS
     #include <thread>
 #endif
-#ifdef _WIN32
-    #include <windows.h>
-#else
-    #include <dirent.h>
-    #include <sys/stat.h>
-#endif
 
 using namespace regressiontest_tinyxml2;
+using namespace regressiontest_files;
 
 namespace {
-
-bool read_file(const std::string& name, std::string& data)
-{
-    FILE* f = fopen(name.c_str(), "rb");
-    if (!f) {
-        return false;
-    }
-    char buf[65536];
-    size_t size;
-    data.clear();
-    while ((size = fread(buf, 1, sizeof(buf), f))) {
-        data.append(buf, size);
-    }
-    fclose(f);
-    return true;
-}
-
-bool write_file(const std::string& name, const std::string& data)
-{
-    FILE* f = fopen(name.c_str(), "wb");
-    if (!f) {
-        return false;
-    }
-    const bool ok = fwrite(data.data(), 1, data.size(), f) == data.size();
-    return fclose(f) == 0 && ok;
-}
-
-bool ends_with(const std::string& s, const char* suffix)
-{
-    const size_t len = strlen(suffix);
-    return s.size() >= len && !s.compare(s.size() - len, len, suffix);
-}
-
-/* Files of a directory (recursive) or the file itself, sorted */
-void list_files(const std::string& path, std::vector<std::string>& files)
-{
-#ifdef _WIN32
-    WIN32_FIND_DATAA data;
-    HANDLE h = FindFirstFileA((path + "\\*").c_str(), &data);
-    if (h == INVALID_HANDLE_VALUE) {
-        files.push_back(path);
-        return;
-    }
-    std::vector<std::string> names;
-    do {
-        if (strcmp(data.cFileName, ".") && strcmp(data.cFileName, "..")) {
-            names.push_back(data.cFileName);
-        }
-    } while (FindNextFileA(h, &data));
-    FindClose(h);
-    std::sort(names.begin(), names.end());
-    for (size_t i = 0; i < names.size(); i++) {
-        list_files(path + "\\" + names[i], files);
-    }
-#else
-    struct stat st;
-    if (stat(path.c_str(), &st) || !S_ISDIR(st.st_mode)) {
-        files.push_back(path);
-        return;
-    }
-    DIR* dir = opendir(path.c_str());
-    if (!dir) {
-        return;
-    }
-    std::vector<std::string> names;
-    while (struct dirent* entry = readdir(dir)) {
-        if (strcmp(entry->d_name, ".") && strcmp(entry->d_name, "..")) {
-            names.push_back(entry->d_name);
-        }
-    }
-    closedir(dir);
-    std::sort(names.begin(), names.end());
-    for (size_t i = 0; i < names.size(); i++) {
-        list_files(path + "/" + names[i], files);
-    }
-#endif
-}
 
 /* Dump of all modes (a dump identical to the one of the first mode is not repeated) */
 std::string dump_all(const std::string& data, bool reference)
@@ -406,11 +325,12 @@ int main(int argc, char* argv[])
             update = true;
         }
         else if (arg == "--reference") {
-#ifndef TFSXML_TINYXML2_REFERENCE
+#ifdef TFSXML_TINYXML2_REFERENCE
+            reference = true;
+#else
             fprintf(stderr, "--reference: tinyxml2 is not available in this build\n");
             return 1;
 #endif
-            reference = true;
         }
         else if (arg == "--dump") {
             dump = true;

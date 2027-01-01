@@ -2128,19 +2128,41 @@ tfsxml_type_t (tfsxml_type)(const tfsxml_string* n) {
         Conversion to numbers and booleans
 ------------------------------------------------------------------------- **/
 
-/* Text without surrounding whitespaces, decoded in small if needed. Return NULL if it is not available */
-static const char* tfsxml_number_text(const tfsxml_string* v, char* small, unsigned size, const char** end) {
+/* Decoded content of a number or a boolean, without its surrounding whitespaces */
+struct tfsxml_number {
+    char     buf[64];
+    unsigned len;       /* More than the size of buf if the content is not a number: too long, or whitespaces inside */
+    int      has_space; /* There are whitespaces after what is in buf */
+};
+
+static void tfsxml_number_append(void* s, const char* buf, unsigned len) {
+    struct tfsxml_number* number = (struct tfsxml_number*)s;
+    for (; len && number->len <= sizeof(number->buf); buf++, len--) {
+        if (tfsxml_is_space(*buf)) {
+            number->has_space = number->len != 0;
+        }
+        else if (number->has_space || number->len == sizeof(number->buf)) {
+            number->len = sizeof(number->buf) + 1;
+        }
+        else {
+            number->buf[number->len++] = *buf;
+        }
+    }
+}
+
+/* Text without surrounding whitespaces, decoded in number if needed. Return NULL if it is not available */
+static const char* tfsxml_number_text(const tfsxml_string* v, struct tfsxml_number* number, const char** end) {
     const char* p = v->buf;
     unsigned len = v->len;
     if (!p) {
         return NULL;
     }
     if (v->flags & TFSXML_ENCODED) {
-        len = tfsxml_decode_buffer(small, size, v);
-        if (len >= size) {
-            return NULL; /* Too long for being a number having escaped characters */
-        }
-        p = small;
+        number->len = 0;
+        number->has_space = 0;
+        tfsxml_decode(number, v, tfsxml_number_append);
+        *end = number->buf + number->len;
+        return number->len <= sizeof(number->buf) ? number->buf : NULL;
     }
     while (len && tfsxml_is_space(*p)) {
         p++;
@@ -2155,9 +2177,9 @@ static const char* tfsxml_number_text(const tfsxml_string* v, char* small, unsig
 
 /* Absolute value of an integer and its sign */
 static int tfsxml_get_integer(const tfsxml_string* v, uint64_t* value, int* negative) {
-    char small[64];
+    struct tfsxml_number number;
     const char* end;
-    const char* p = tfsxml_number_text(v, small, sizeof(small), &end);
+    const char* p = tfsxml_number_text(v, &number, &end);
     uint64_t result = 0;
     if (!p || p == end) {
         return -1;
@@ -2311,9 +2333,9 @@ int tfsxml_to_double(const tfsxml_string* v, double* result) {
 #if TFSXML_EXACT_DOUBLE
     uint64_t mantissa = 0;
 #endif
-    char small[64];
+    struct tfsxml_number number;
     const char* end;
-    const char* p = tfsxml_number_text(v, small, sizeof(small), &end);
+    const char* p = tfsxml_number_text(v, &number, &end);
     const char* start;
     const char* first = NULL; /* First digit which is not 0 */
     const char* last;
@@ -2441,9 +2463,9 @@ int tfsxml_to_double(const tfsxml_string* v, double* result) {
 }
 
 int tfsxml_to_bool(const tfsxml_string* v, int* result) {
-    char small[64];
+    struct tfsxml_number number;
     const char* end;
-    const char* p = tfsxml_number_text(v, small, sizeof(small), &end);
+    const char* p = tfsxml_number_text(v, &number, &end);
     tfsxml_string text;
     if (!p) {
         return -1;

@@ -28,8 +28,8 @@ SOFTWARE.
  *
  * Included once per implementation, for comparing the simdjson compatibility
  * layer with simdjson or with a previous dump:
- * DUMP_SIMDJSON    namespace of the implementation
- * DUMP_NAMESPACE   namespace of the functions of this file
+ * TEST_SIMDJSON    namespace of the implementation
+ * TEST_NAMESPACE   namespace of the functions of this file
  *
  * "=!N" is an error, "=!!N" an error because the content is malformed. The dump
  * ends at the first error after which simdjson can not continue ("stop").
@@ -42,12 +42,12 @@ SOFTWARE.
 #include <vector>
 #include <stdint.h>
 
-namespace DUMP_NAMESPACE
+namespace TEST_NAMESPACE
 {
 
-namespace ondemand = DUMP_SIMDJSON::ondemand;
-using DUMP_SIMDJSON::error_code;
-using DUMP_SIMDJSON::simdjson_result;
+namespace ondemand = TEST_SIMDJSON::ondemand;
+using TEST_SIMDJSON::error_code;
+using TEST_SIMDJSON::simdjson_result;
 
 /* Counts of the ways to read the same content */
 enum {
@@ -61,12 +61,15 @@ public:
     std::string out;
     bool is_stopped;            /* After an error */
 
-    /* If the content is not valid, the functions which read all an array or object are not called before its elements */
-    dumper(unsigned mode, bool is_valid_ = true) : is_stopped(false), is_valid(is_valid_), string_function(mode < all_modes ? mode : 0), random(mode < all_modes ? 0 : mode * 7919), depth(0), repeats(200), is_long(false) {}
+    /* is_all: all the functions may be called. It is not possible for comparing the implementations if the content is malformed: the functions which read all
+     * an array or object find errors which simdjson does not always find with the elements, and simdjson 5.6.0 may crash when a field is searched from the start */
+    dumper(unsigned mode, bool is_all_ = true) : is_stopped(false), is_all(is_all_), string_function(mode < all_modes ? mode : 0), random(mode < all_modes ? 0 : mode * 7919), depth(0), repeats(200), is_long(false), is_same_place(true), root(NULL), begin(NULL) {}
 
-    void document(ondemand::document& doc)
+    void document(ondemand::document& doc, const char* data)
     {
         std::string_view token;
+        root = &doc;
+        begin = data;
         put("document");
         /* simdjson has other results for the integer functions if a document is only a number or string of more than 20 characters */
         is_long = doc.type() == ondemand::json_type::string || (!doc.raw_json_token().get(token) && token.size() > 20);
@@ -78,7 +81,7 @@ public:
                 out += "end\n";
             }
             else {
-                stop(DUMP_SIMDJSON::TRAILING_CONTENT);
+                stop(TEST_SIMDJSON::TRAILING_CONTENT);
             }
         }
     }
@@ -176,6 +179,7 @@ public:
         line(name, std::string());
         put_string(value.data(), value.size());
     }
+    void line(const char* name, const char* value) { line(name, (int64_t)(value - begin)); }
     void line(const char* name, ondemand::number_type value) { line(name, (int64_t)value); }
     void line(const char* name, ondemand::json_type value) { line(name, (int64_t)value); }
     void line(const char* name, const ondemand::number& value)
@@ -235,15 +239,27 @@ public:
     }
 
 private:
-    const bool is_valid;
+    const bool is_all;
     const unsigned string_function;
     uint32_t random;
     size_t depth;
     unsigned repeats;           /* Limit of values read several times, else the time would be exponential */
     bool is_long;
+    bool is_same_place;         /* The implementations have the same current place: not after a field not found in any order, nor after get_number() */
+    const ondemand::document* root;
+    const char* begin;
     std::vector<std::string> names;
     std::string current;        /* JSON pointer of the current value */
 
+    void place(bool is_same = true)
+    {
+        is_same_place = is_same;
+        if (is_same) {
+            line("depth", root->current_depth());
+            line("at", root->current_location());
+        }
+        out += '\n';
+    }
     void stop(error_code error)
     {
         line("stop", error, true);
@@ -278,6 +294,7 @@ private:
         line("is_string", v.is_string());
         line("token", simdjson_result<std::string_view>(v.raw_json_token()));
         line("negative", v.is_negative());
+        line("depth", v.current_depth());
         if (!is_long) {
             line("integer", v.is_integer());
             line("number_type", v.get_number_type());
@@ -343,7 +360,9 @@ private:
     {
         if (type == ondemand::json_type::number) {
             if (random) {
-                number(v, choice(7));
+                const unsigned which = choice(7);
+                number(v, which);
+                place(which != 0);
                 return;
             }
             for (unsigned i = 0; i < 7; i++) {
@@ -356,11 +375,12 @@ private:
                     in_string(v, choice(4));
                 }
                 string(v, choice(4), true);
+                place();
                 return;
             }
             ondemand::raw_json_string raw;
             const error_code error = v.get_raw_json_string().get(raw);
-            line("raw", error, error != DUMP_SIMDJSON::SUCCESS);
+            line("raw", error, error != TEST_SIMDJSON::SUCCESS);
             for (unsigned i = 0; i < 4; i++) {
                 in_string(v, i);
             }
@@ -375,6 +395,7 @@ private:
         else {
             line("unknown", v.get_bool(), true);
         }
+        place();
     }
 
     template<typename V> void element(V& v)
@@ -408,7 +429,6 @@ private:
         }
         else {
             scalar(v, type);
-            out += '\n';
         }
     }
 
@@ -432,7 +452,7 @@ private:
         if (!random) {
             functions(v);
         }
-        switch (choice(is_valid ? 8 : 20)) {
+        switch (choice(is_all ? 8 : 20)) {
         case 1: /* Not read */
             out += " skipped\n";
             break;
@@ -451,7 +471,7 @@ private:
 
     void array(ondemand::array& a)
     {
-        if (is_valid && (!random || !choice(4))) {
+        if (is_all && (!random || !choice(4))) {
             size_t count = 0;
             bool is_empty = false;
             error_code error = a.count_elements().get(count);
@@ -467,7 +487,7 @@ private:
             }
             line("empty", is_empty);
         }
-        if (is_valid && (!random || !choice(8))) {
+        if (is_all && (!random || !choice(8))) {
             if (!line("raw_json", a.raw_json(), true)) {
                 is_stopped = true;
                 out += '\n';
@@ -516,12 +536,13 @@ private:
                 return;
             }
         }
-        put("]\n");
+        put("]");
+        place();
     }
 
     void object(ondemand::object& o)
     {
-        if (is_valid && (!random || !choice(4))) {
+        if (is_all && (!random || !choice(4))) {
             size_t count = 0;
             bool is_empty = false;
             error_code error = o.count_fields().get(count);
@@ -537,7 +558,7 @@ private:
             }
             line("empty", is_empty);
         }
-        if (is_valid && (!random || !choice(8))) {
+        if (is_all && (!random || !choice(8))) {
             if (!line("raw_json", o.raw_json(), true)) {
                 is_stopped = true;
                 out += '\n';
@@ -604,7 +625,8 @@ private:
                 return;
             }
         }
-        put("}\n");
+        put("}");
+        place();
     }
 
     void find(ondemand::object& o)
@@ -616,7 +638,8 @@ private:
             error_code error;
             put("find ");
             put_string(name.data(), name.size());
-            if (choice(3)) {
+            const bool is_unordered = is_all && choice(3);
+            if (is_unordered) {
                 error = o[name].get(v);
             }
             else {
@@ -624,12 +647,12 @@ private:
                 error = o.find_field(name).get(v);
             }
             if (error) {
-                if (error != DUMP_SIMDJSON::NO_SUCH_FIELD) {
+                if (error != TEST_SIMDJSON::NO_SUCH_FIELD) {
                     stop(error);
                     return;
                 }
                 line("", error);
-                out += '\n';
+                place(!is_unordered);
                 continue;
             }
             value(v, name);
@@ -637,7 +660,8 @@ private:
                 return;
             }
         }
-        put("}\n");
+        put("}");
+        place(is_same_place);
     }
 
     void found(simdjson_result<ondemand::value> result)
@@ -668,7 +692,7 @@ struct visitor
 
     visitor(const char* data) : begin(data) {}
 
-    error_code event(const char* s) { out += s; return DUMP_SIMDJSON::SUCCESS; }
+    error_code event(const char* s) { out += s; return TEST_SIMDJSON::SUCCESS; }
     error_code event(char c, uint32_t n)
     {
         char buf[16];
@@ -707,11 +731,11 @@ inline error_code open(ondemand::parser& parser, ondemand::document& doc, const 
 }
 
 /* Values read with the functions of the API, see all_modes and random_modes */
-inline std::string dump(const char* data, size_t size, size_t capacity, unsigned mode, bool is_valid)
+inline std::string dump(const char* data, size_t size, size_t capacity, unsigned mode, bool is_all)
 {
     ondemand::parser parser;
     ondemand::document doc;
-    dumper d(mode, is_valid);
+    dumper d(mode, is_all);
     const error_code error = open(parser, doc, data, size, capacity);
     if (error) {
         d.line("iterate", error, true);
@@ -719,7 +743,7 @@ inline std::string dump(const char* data, size_t size, size_t capacity, unsigned
         return d.out;
     }
     d.find_names(data, size);
-    d.document(doc);
+    d.document(doc, data);
     return d.out;
 }
 
@@ -746,7 +770,7 @@ inline error_code check(const char* data, size_t size, size_t capacity, std::str
     if (!error) {
         dumper first(0), d(0);
         doc.rewind();
-        first.document(doc);
+        first.document(doc, data);
         d.pointers = first.pointers;
         d.lookup(doc);
         out += d.out;

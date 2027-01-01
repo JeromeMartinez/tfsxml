@@ -40,22 +40,24 @@ SOFTWARE.
     #endif
 #endif
 #include "tfsjson/tfsjson_simdjson.h"
-#define DUMP_SIMDJSON TFSJSON_SIMDJSON_NAMESPACE
-#define DUMP_NAMESPACE dump_compat
+#define TEST_SIMDJSON TFSJSON_SIMDJSON_NAMESPACE
+#define TEST_NAMESPACE compat
 #include "RegressionTest/RegressionTest_Simdjson_Dump.h"
-#undef DUMP_SIMDJSON
-#undef DUMP_NAMESPACE
+#include "RegressionTest/RegressionTest_Simdjson_Api.h"
+#undef TEST_SIMDJSON
+#undef TEST_NAMESPACE
 #ifdef TFSJSON_SIMDJSON_REFERENCE
-    #define DUMP_SIMDJSON simdjson
-    #define DUMP_NAMESPACE dump_reference
+    #define TEST_SIMDJSON simdjson
+    #define TEST_NAMESPACE reference
     #include "RegressionTest/RegressionTest_Simdjson_Dump.h"
+    #include "RegressionTest/RegressionTest_Simdjson_Api.h"
 #endif
 #include <algorithm>
 
 namespace regressiontest_simdjson
 {
 
-const unsigned mode_count = dump_compat::all_modes + dump_compat::random_modes;
+const unsigned mode_count = compat::all_modes + compat::random_modes;
 
 /* Content followed by the count of bytes needed by simdjson, and content with the exact size (the sanitizers then detect a read outside of it) */
 struct content {
@@ -97,14 +99,15 @@ inline std::string difference(const std::string& what, const std::string& expect
 inline std::string compare_sizes(const std::string& data)
 {
     const content c(data);
-    std::string expected_others, others;
-    const bool is_valid = !dump_compat::check(c.padded.data(), c.size, c.padded.size(), expected_others);
-    if (is_valid != !dump_compat::check(c.exact, c.size, c.size, others) || expected_others != others) {
-        return difference("visit() or JSON pointers, with and without bytes after the content", expected_others, others);
+    std::string expected, result;
+    const int expected_error = compat::check(c.padded.data(), c.size, c.padded.size(), expected);
+    const int error = compat::check(c.exact, c.size, c.size, result);
+    if (expected_error != error || expected != result) {
+        return difference("visit() or JSON pointers, with and without bytes after the content", expected, result);
     }
     for (unsigned mode = 0; mode < mode_count; mode++) {
-        const std::string expected = dump_compat::dump(c.padded.data(), c.size, c.padded.size(), mode, is_valid);
-        const std::string result = dump_compat::dump(c.exact, c.size, c.size, mode, is_valid);
+        expected = compat::dump(c.padded.data(), c.size, c.padded.size(), mode, true);
+        result = compat::dump(c.exact, c.size, c.size, mode, true);
         if (expected != result) {
             return difference("mode " + std::to_string(mode) + ", with and without bytes after the content", expected, result);
         }
@@ -114,14 +117,14 @@ inline std::string compare_sizes(const std::string& data)
 
 #ifdef TFSJSON_SIMDJSON_REFERENCE
 /* If the content is valid all the results must be the same.
- * Else both must find an error, with the same values before. simdjson finds some errors (strings, missing end) before the first value, the compatibility
- * layer when the value is read, and the error codes may be different. Return the difference, or an empty string */
+ * Else both must find an error, with the same values before if everything is read. simdjson finds some errors (strings, missing end) before the first value,
+ * the compatibility layer when the value is read, and the error codes may be different. Return the difference, or an empty string */
 inline std::string compare_reference(const std::string& data)
 {
     const content c(data);
     std::string expected, result;
-    const int expected_error = dump_reference::check(c.padded.data(), c.size, c.padded.size(), expected);
-    const int error = dump_compat::check(c.exact, c.size, c.size, result);
+    const int expected_error = reference::check(c.padded.data(), c.size, c.padded.size(), expected);
+    const int error = compat::check(c.exact, c.size, c.size, result);
     if (!expected_error != !error) {
         return difference("validate(): " + std::to_string(expected_error) + " / " + std::to_string(error), expected, result);
     }
@@ -138,17 +141,16 @@ inline std::string compare_reference(const std::string& data)
     }
 
     for (unsigned mode = 0; mode < mode_count; mode++) {
-        expected = dump_reference::dump(c.padded.data(), c.size, c.padded.size(), mode, !error);
-        result = dump_compat::dump(c.exact, c.size, c.size, mode, !error);
+        expected = reference::dump(c.padded.data(), c.size, c.padded.size(), mode, !error);
+        result = compat::dump(c.exact, c.size, c.size, mode, !error);
         if (expected == result) {
             continue;
         }
         const size_t line = line_of(expected, first_difference(expected, result));
-        const size_t expected_line = line_of(expected, expected.find("=!!")), error_line = line_of(result, result.find("=!!"));
-        if (!error ||                                                                       /* The content is valid */
-            (!error_line && (mode < dump_compat::all_modes || !expected_line)) ||           /* Error not found although all the values are read */
-            ((!expected_line || line < expected_line) && (!error_line || line < error_line)) || /* Different before the first error */
-            (error_line && expected_line && error_line + 1 < expected_line)) {                                     /* Error found too early */
+        const size_t error_line = line_of(result, result.find("=!!"));
+        const bool is_accepted = error && (mode < compat::all_modes ? error_line && (std::min)(error_line, line_of(expected, expected.find("=!!")) - 1) <= line + 1
+                                                                         : (std::max)(line_of(expected, expected.rfind("=!!")), line_of(result, result.rfind("=!!"))) >= line);
+        if (!is_accepted) {
             return difference("mode " + std::to_string(mode), expected, result);
         }
     }

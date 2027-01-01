@@ -282,10 +282,12 @@ static TFSJSON_SIMDJSON_COLD decoded_escape decode_escape(char* out, const char*
 
 static std::string_view bad_text(error_code e) { return std::string_view(nullptr, e); }
 
-/* Copy, decode and check a string. Nothing is read after its end, out has the same size and nothing is written after it */
+/* Copy, decode and check a string. Nothing is read after its end, out has the same size and nothing is written after it
+ * If there are several errors, UTF8_ERROR is the last one: this is the same with blocks */
 static std::string_view read_text(char* out, const char* p, size_t len, int mode) {
     char* const first = out;
     const char* const end = p + len;
+    bool is_valid = true;
     while (p < end) {
         const unsigned char c = (unsigned char)*p;
         if (c == '\\') {
@@ -304,9 +306,7 @@ static std::string_view read_text(char* out, const char* p, size_t len, int mode
         }
         else if (c >= 0x80) {
             const size_t following = utf8_following((const unsigned char*)p, (size_t)(end - p));
-            if (!following) {
-                return bad_text(UTF8_ERROR);
-            }
+            is_valid &= following != 0;
             std::memcpy(out, p, 1 + following);
             p += 1 + following;
             out += 1 + following;
@@ -328,7 +328,7 @@ static std::string_view read_text(char* out, const char* p, size_t len, int mode
             }
         }
     }
-    return std::string_view(first, (size_t)(out - first));
+    return is_valid ? std::string_view(first, (size_t)(out - first)) : bad_text(UTF8_ERROR);
 }
 
 /* Blocks: a comparison sets all the bits of the bytes which are found, mask() has a bit per byte */
@@ -783,20 +783,23 @@ simdjson_result<int64_t> state::int64_in_string(place v, tfsjson_string& s) noex
     return e ? simdjson_result<int64_t>(failed(v, e)) : simdjson_result<int64_t>((int64_t)x);
 }
 
-simdjson_result<bool> state::is_integer(place v) noexcept {
+simdjson_result<bool> state::is_integer(place v, bool is_document) noexcept {
     const char* const first = v.start() + (*v.start() == '-');
     const char* const last = skip_digits(first, end);
     if (first == last) {
         return NUMBER_ERROR;
     }
+    if (is_document && raw_token(v).size() != (size_t)(limit - v.start())) {
+        return TRAILING_CONTENT;
+    }
     return is_followed(last, end, false);
 }
 
-simdjson_result<number_type> state::type_of_number(place v) noexcept {
+simdjson_result<number_type> state::type_of_number(place v, bool is_document) noexcept {
     const bool is_negative = *v.start() == '-';
     uint64_t x;
     bool is_an_integer;
-    SIMDJSON_TRY(is_integer(v).get(is_an_integer));
+    SIMDJSON_TRY(is_integer(v, is_document).get(is_an_integer));
     if (!is_an_integer) {
         return simdjson_result<number_type>(number_type::floating_point_number);
     }
@@ -811,7 +814,7 @@ simdjson_result<number_type> state::type_of_number(place v) noexcept {
 }
 
 error_code state::get_number(place v, tfsjson_string& s, ondemand::number& result) noexcept {
-    SIMDJSON_TRY(type_of_number(v).get(result.type));
+    SIMDJSON_TRY(type_of_number(v, false).get(result.type));
     if (result.type == number_type::big_integer) {
         return v.start()[*v.start() == '-'] == '0' ? NUMBER_ERROR : BIGINT_ERROR;
     }
@@ -875,7 +878,28 @@ error_code state::set_error(error_code e) noexcept {
     return error = e;
 }
 
-simdjson_result<const char*> state::location() const noexcept {
+/* Same as with simdjson: if the current place is the start of an empty array or object, it becomes the end of this array or object */
+void state::leave_empty() noexcept {
+    if (!error && !(p.flags & (is_pending | need_comma))) {
+        const char* const next = skip_spaces(p.buf, end);
+        if (next < end && *next == p.buf[-1] + 2) {
+            tfsjson_leave(&p);
+        }
+    }
+}
+
+bool state::is_finished() noexcept {
+    leave_empty();
+    return !error && !p.len && p.depth == root_level;
+}
+
+int32_t state::depth() noexcept {
+    leave_empty();
+    return (int32_t)(p.depth >> 1) + (p.flags & is_pending || (!(p.flags & need_comma) && p.buf[-1] == '['));
+}
+
+simdjson_result<const char*> state::location() noexcept {
+    leave_empty();
     const char* const next = skip_spaces(p.buf, limit);
     if (next == limit && !error) {
         return OUT_OF_BOUNDS;
@@ -1212,6 +1236,7 @@ error_code walk::read(const tfsjson_string& s) noexcept {
 
 error_code walk::next(event& result) noexcept {
     tfsjson_string s;
+    error_code error;
     if (!is_before) {
         if (it.p.depth == first) {
             result = finished;
@@ -1257,9 +1282,12 @@ error_code walk::next(event& result) noexcept {
             result = string;
             return read(s);
         case json_type::number:
-            SIMDJSON_TRY(it.get_number(v, s, value));
+            error = it.get_number(v, s, value);
+            if (error == BIGINT_ERROR) { /* validate() continues after it */
+                SIMDJSON_TRY(it.scalar(v, type, s));
+            }
             result = value.is_int64() ? int64 : value.is_uint64() ? uint64 : floating_point;
-            return SUCCESS;
+            return error;
         case json_type::boolean:
             result = boolean;
             return it.scalar(v, type, s) || !it.is_ended(s) ? *raw == 't' ? T_ATOM_ERROR : F_ATOM_ERROR : SUCCESS;

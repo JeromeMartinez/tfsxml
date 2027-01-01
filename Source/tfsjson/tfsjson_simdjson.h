@@ -703,8 +703,10 @@ struct state {
     void rewind() noexcept;
     simdjson_inline place current() noexcept { return place(this, p.len, p.depth); }
     simdjson_inline place root_place() noexcept { return place(this, root, root_level); }
-    simdjson_result<const char*> location() const noexcept;
-    bool is_finished() const noexcept { return !error && !p.len && p.depth == root_level; }
+    simdjson_result<const char*> location() noexcept;
+    bool is_finished() noexcept;
+    int32_t depth() noexcept;
+    void leave_empty() noexcept;
 
     /* Go to the next element, bracket is the end of the array or object */
     simdjson_inline int next(unsigned level, char bracket) noexcept {
@@ -868,8 +870,8 @@ struct state {
     simdjson_result<uint64_t> uint64_in_string(place v, tfsjson_string& s) noexcept;
     simdjson_result<int64_t> int64_in_string(place v, tfsjson_string& s) noexcept;
     error_code get_number(place v, tfsjson_string& s, ondemand::number& result) noexcept;
-    simdjson_result<number_type> type_of_number(place v) noexcept;
-    simdjson_result<bool> is_integer(place v) noexcept;
+    simdjson_result<number_type> type_of_number(place v, bool is_document) noexcept;
+    simdjson_result<bool> is_integer(place v, bool is_document) noexcept;
     std::string_view raw_token(place v) noexcept;
     simdjson_result<std::string_view> raw_json(place v) noexcept;
     error_code find(place object, std::string_view key) noexcept;
@@ -1243,12 +1245,12 @@ public:
     simdjson_inline simdjson_result<number_type> get_number_type() noexcept {
         internal::place v;
         SIMDJSON_TRY(open(v));
-        return v.it->type_of_number(v);
+        return v.it->type_of_number(v, internal::access<Self>::is_document);
     }
     simdjson_inline simdjson_result<bool> is_integer() noexcept {
         internal::place v;
         SIMDJSON_TRY(open(v));
-        return v.it->is_integer(v);
+        return v.it->is_integer(v, internal::access<Self>::is_document);
     }
 
     /** Decoded string, in the memory of the parser up to the next content. STRING_ERROR if it is not valid
@@ -1441,8 +1443,8 @@ public:
     simdjson_inline bool is_negative() noexcept { return *start() == '-'; }
     /** From the start of the value up to the start of what follows (whitespaces included), only the bracket for an array or object */
     simdjson_inline std::string_view raw_json_token() noexcept { return it->raw_token(*this); }
-    /** Count of levels of the current place */
-    simdjson_inline int32_t current_depth() const noexcept { return (int32_t)(it->p.depth >> 1) + 1; }
+    /** Levels of the current place, a value which is not yet read is a level */
+    simdjson_inline int32_t current_depth() const noexcept { return it->depth(); }
 };
 
 /** Result with a value, document or document_reference */
@@ -2069,7 +2071,7 @@ public:
 
     simdjson_inline bool is_negative() noexcept { return it && *it->root_place().start() == '-'; }
     simdjson_result<std::string_view> raw_json_token() noexcept;
-    simdjson_inline int32_t current_depth() const noexcept { return it ? (int32_t)(it->p.depth >> 1) + 1 : 0; }
+    simdjson_inline int32_t current_depth() const noexcept { return it ? it->depth() : 0; }
 
     /** Go back to the start of the document. This is not needed for reading again an array or an object */
     void rewind() noexcept { if (it) { it->rewind(); } }

@@ -5,8 +5,8 @@ for /f "usebackq delims=" %%i in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\
 cd Variants\dec
 mkdir p
 cl 2>&1 | findstr Version
-for %%v in (Cm Dg Dh) do cl /nologo /O2 /I..\json\v "/DLIB=\"../json/v/%%v.c\"" decv.c /Fop\ /Fep\json_%%v.exe
-for %%v in (Hp Ij Ik) do cl /nologo /O2 /I..\xml\v "/DLIB=\"../xml/v/%%v.c\"" decx.c /Fop\ /Fep\xml_%%v.exe
-cl /nologo /O2 /c /FAs /Fap\json.asm /I..\json\v ..\json\v\Dh.c /Fop\
-cl /nologo /O2 /c /FAs /Fap\xml.asm /I..\xml\v ..\xml\v\Ik.c /Fop\
+for %%v in (Cm Dh Dq) do cl /nologo /O2 /I..\json\v "/DLIB=\"../json/v/%%v.c\"" decv.c /Fop\ /Fep\json_%%v.exe
+for %%v in (Hp Ik In) do cl /nologo /O2 /I..\xml\v "/DLIB=\"../xml/v/%%v.c\"" decx.c /Fop\ /Fep\xml_%%v.exe
+cl /nologo /O2 /c /FAs /Fap\json.asm /I..\json\v ..\json\v\Dq.c /Fop\
+cl /nologo /O2 /c /FAs /Fap\xml.asm /I..\xml\v ..\xml\v\In.c /Fop\
 dir p\*.exe

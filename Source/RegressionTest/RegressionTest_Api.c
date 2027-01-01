@@ -1666,6 +1666,41 @@ static void big_append(void* s, const char* buf, unsigned len) {
     *(tfsxml_uint64*)s += len;
 }
 
+/* In chunks of 1 MiB, also with a 32-bit program: what is not read is skipped, and the parts not yet consumed are always short. Return the count of failures */
+int test_big_chunks(void) {
+    static const char* const contents[][2] = {
+        { "<a><b>", "</b></a><c d='e'/>" },
+        { "<a b='", "'/><c d='e'/>" },
+        { "<a><!--", "--></a><c d='e'/>" },
+        { "<a><![CDATA[", "]]></a><c d='e'/>" }
+    };
+    const size_t size = (size_t)1 << 20;
+    char* const buf = (char*)malloc(size);
+    tfsxml_parser p;
+    tfsxml_string n, v;
+    unsigned content;
+    failures = 0;
+    CHECK(buf);
+    for (content = 0; buf && content < sizeof(contents) / sizeof(contents[0]); content++) {
+        const char* const end = contents[content][1];
+        unsigned chunks = 0;
+        int result;
+        memset(buf, 'x', size);
+        CHECK(!tfsxml_init(&p, contents[content][0], strlen(contents[content][0]), 0) && !tfsxml_next(&p, &n) && tfsxml_equal(n, "a"));
+        while ((result = tfsxml_next(&p, &n)) == TFSXML_MORE && p.len < 100 && ++chunks <= 4097) {
+            memset(buf, 'x', 100);
+            memcpy(buf, p.buf, p.len);
+            if (chunks == 4097) {
+                memcpy(buf + size - strlen(end), end, strlen(end));
+            }
+            CHECK(!tfsxml_feed(&p, buf, size));
+        }
+        CHECK(chunks == 4097 && !result && tfsxml_equal(n, "c") && !tfsxml_attr(&p, &n, &v) && tfsxml_equal(n, "d") && tfsxml_equal(v, "e"));
+    }
+    free(buf);
+    return failures;
+}
+
 /* Return the count of failures, -1 if it is not possible (32-bit program or not enough memory) */
 int test_big(void) {
     const size_t size = ((size_t)1 << 16 << 16) + 1000; /* 1000 in a 32-bit program */

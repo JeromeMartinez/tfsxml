@@ -1107,6 +1107,34 @@ static size_t big_content(char* buf, size_t size, const char* begin, const char*
     return size - begin_len - end_len;
 }
 
+/* In chunks of 1 MiB, also with a 32-bit program: what is not read is skipped, and the parts not yet consumed are always short. Return the count of failures */
+int test_json_big_chunks(void) {
+    static const char* const contents[][2] = { { "[\"", "\",1]" }, { "[[\"", "\"],1]" }, { "[{\"", "\":2},1]" } };
+    const size_t size = (size_t)1 << 20;
+    char* const buf = (char*)malloc(size);
+    unsigned content;
+    failures = 0;
+    CHECK(buf);
+    for (content = 0; buf && content < sizeof(contents) / sizeof(contents[0]); content++) {
+        const char* const end = contents[content][1];
+        unsigned chunks = 0;
+        int result;
+        memset(buf, 'x', size);
+        CHECK(!tfsjson_init(&p, contents[content][0], strlen(contents[content][0]), 0) && next_is(NULL, TFSJSON_ARRAY) && !tfsjson_enter(&p) && !tfsjson_next(&p, &n));
+        while ((result = tfsjson_next(&p, &n)) == TFSJSON_MORE && p.len < 100 && ++chunks <= 4097) {
+            memset(buf, 'x', 100);
+            memcpy(buf, p.buf, p.len);
+            if (chunks == 4097) {
+                memcpy(buf + size - strlen(end), end, strlen(end));
+            }
+            CHECK(!tfsjson_feed(&p, buf, size));
+        }
+        CHECK(chunks == 4097 && !result && tfsjson_type(&n) == TFSJSON_NUMBER && value_is("1", TFSJSON_NUMBER) && end_is("]"));
+    }
+    free(buf);
+    return failures;
+}
+
 /* Return the count of failures, -1 if it is not possible (32-bit program or not enough memory) */
 int test_json_big(void) {
     const size_t size = ((size_t)1 << 16 << 16) + 1000; /* 1000 in a 32-bit program */

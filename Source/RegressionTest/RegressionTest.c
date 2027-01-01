@@ -52,7 +52,9 @@ SOFTWARE.
 int test_api(void);
 int test_json_api(void);
 int test_big(void);
+int test_big_chunks(void);
 int test_json_big(void);
+int test_json_big_chunks(void);
 int test_time(void);
 int test_speed(const char* file_name, double seconds, int value_depth, const char* write_dir, int whole_only);
 
@@ -671,9 +673,10 @@ int main(int argc, char* argv[]) {
             failed |= api != 0;
             if (option_time) {
                 static const char* const results[] = { "not tested", "OK", "FAILED" };
-                int big = test_big(), json_big = test_json_big(), time;
+                int big = test_big(), json_big = test_json_big(), chunks = test_big_chunks(), json_chunks = test_json_big_chunks(), time;
                 printf("Contents of more than 4 GiB: %s (XML), %s (JSON)\n", results[(big > 0) + (big >= 0)], results[(json_big > 0) + (json_big >= 0)]);
-                failed |= big > 0 || json_big > 0;
+                printf("Contents of more than 4 GiB, in chunks: %s (XML), %s (JSON)\n", results[1 + (chunks > 0)], results[1 + (json_chunks > 0)]);
+                failed |= big > 0 || json_big > 0 || chunks > 0 || json_chunks > 0;
                 time = test_time();
                 printf("Time complexity tests: %s\n", time ? "FAILED" : "OK");
                 failed |= time != 0;

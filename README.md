@@ -9,7 +9,8 @@ Tiny Fast Streamable XML parser
 - **Fast**: no copy, no tree, the content is decoded only on request,
   long content is scanned by blocks of up to 64 bytes
 - **Streamable**: the content can be provided in several chunks, the parser
-  says when it needs more data and resumes where it stopped
+  says when it needs more data and resumes where it stopped, so a 32-bit program
+  can read a document of more than 4 GiB
 
 Used by [MediaInfoLib](https://github.com/MediaArea/MediaInfoLib) for ADM,
 XMP and other XML based metadata.
@@ -87,9 +88,9 @@ Strings returned before point to the previous buffer. When there is no more data
 call `tfsxml_finish(&p)`: if it returns `0` the whole content is parsed, else call
 the same function again, it returns `1` only if the content is truncated.
 
-The content, and each name or value, can have more than 4 GiB. With a 32-bit program,
-such content must be provided in chunks, and a value of more than 4 GiB can only be
-skipped, because a value is returned in a single buffer.
+The size of the document is not limited. With a 32-bit program, or a WebAssembly one,
+a document of more than 4 GiB must be provided in chunks: only each name or value which
+is read must be in a single buffer, longer ones can be skipped.
 
 See [HowToUse_Stream.c](Source/Example/HowToUse_Stream.c) for a complete example.
 
@@ -442,7 +443,7 @@ XML:
 
 | Library | Pros | Cons |
 |---|---|---|
-| **tfsxml** | No allocation, the content can be provided in several chunks: it does not need to be whole in memory<br>Fastest with all the tested contents (1.43 to 1.67 GB/s with mixed content), for reading everything or only a part<br>Smallest (20 KB), C89 with a C++11 interface, 1 file and 1 header<br>What is before an error is provided | Few errors are reported<br>Content is read only once and in order, no tree (except with the tinyxml2 layer)<br>No custom entities, no writing |
+| **tfsxml** | No allocation, the content can be provided in several chunks: it does not need to be whole in memory, a 32-bit program can read more than 4 GiB<br>Fastest with all the tested contents (1.43 to 1.67 GB/s with mixed content), for reading everything or only a part<br>Smallest (20 KB), C89 with a C++11 interface, 1 file and 1 header<br>What is before an error is provided | Few errors are reported<br>Content is read only once and in order, no tree (except with the tinyxml2 layer)<br>No custom entities, no writing |
 | [pugixml](https://github.com/zeux/pugixml) | Fast (0.36 to 0.63 GB/s with mixed content)<br>Tree which can be modified, XPath, writing<br>UTF-16 and UTF-32 | Whole content in memory, plus 1.1 to 4.8 times its size<br>Some errors are not reported (attribute twice, 2 roots)<br>No custom entities |
 | [tinyxml2](https://github.com/leethomason/tinyxml2) | Simple interface, tree which can be modified, writing<br>1 file and 1 header | Slow (0.12 to 0.16 GB/s with mixed content)<br>Whole content in memory, plus 1.3 to 8.5 times its size<br>Text after a CDATA section must be read separately<br>No custom entities |
 | [expat](https://github.com/libexpat/libexpat) | Reports all the tested errors<br>Low memory, content in several chunks<br>Custom entities, several encodings | Slow (0.08 to 0.14 GB/s with mixed content)<br>Callbacks: the caller must keep the context<br>Big (158 KB) |
@@ -452,12 +453,12 @@ JSON:
 
 | Library | Pros | Cons |
 |---|---|---|
-| **tfsjson** | No allocation, the content can be provided in several chunks: it does not need to be whole in memory<br>Fastest with all the tested contents (1.60 to 1.82 GB/s with mixed content), except small objects with some processors, and by far when only a part of the content is needed<br>Small (21 KB), C89 with a C++11 interface, 1 file and 1 header<br>What is before an error is provided<br>[Layer with the API of simdjson](Source/Doc/Simdjson.md) (32 KB): reports errors, in the part which is read, and the values can be read in any order | With recent x86-64 processors having AVX-512, simdjson is as fast with mixed content, and faster with small objects: 7 to 10% on Intel, about 30% on AMD (Zen 4 and Zen 5), where yyjson is also 20 to 30% faster<br>Few errors are reported, and content is read only once and in order (except with the simdjson layer)<br>No tree, no writing |
-| [simdjson](https://github.com/simdjson/simdjson) | Fast (1.26 to 1.45 GB/s with mixed content), first with small objects with recent x86-64 processors<br>Reports errors, in the part which is read | Biggest (544 KB), C++ only<br>Whole content in memory, plus 1.0 times its size (5.7 times are reserved), and it must be followed by 64 bytes |
+| **tfsjson** | No allocation, the content can be provided in several chunks: it does not need to be whole in memory, a 32-bit program can read more than 4 GiB<br>Fastest with all the tested contents (1.60 to 1.82 GB/s with mixed content), except small objects with some processors, and by far when only a part of the content is needed<br>Small (21 KB), C89 with a C++11 interface, 1 file and 1 header<br>What is before an error is provided<br>[Layer with the API of simdjson](Source/Doc/Simdjson.md) (32 KB): reports errors, in the part which is read, and the values can be read in any order | With recent x86-64 processors having AVX-512, simdjson is as fast with mixed content, and faster with small objects: 7 to 10% on Intel, about 30% on AMD (Zen 4 and Zen 5), where yyjson is also 20 to 30% faster<br>Few errors are reported, and content is read only once and in order (except with the simdjson layer)<br>No tree, no writing |
+| [simdjson](https://github.com/simdjson/simdjson) | Fast (1.26 to 1.45 GB/s with mixed content), first with small objects with recent x86-64 processors<br>Reports errors, in the part which is read | Biggest (544 KB), C++ only<br>Whole content in memory, plus 1.0 times its size (5.7 times are reserved), and it must be followed by 64 bytes<br>At most 4 GiB, also with a 64-bit program |
 | [yyjson](https://github.com/ibireme/yyjson) | Fast (0.62 to 0.99 GB/s with mixed content, 0.78 to 1.02 GB/s if it is decoded in place), without SIMD code, among the fastest with small objects<br>C89, 1 file and 1 header<br>Reports errors, tree, writing | Big (105 KB)<br>Whole content in memory, plus 1.0 to 2.7 times its size (3.7 times are reserved), or up to 1.7 times if it is decoded in place (2.7 times are reserved) |
 | [RapidJSON](https://github.com/Tencent/rapidjson) | Tree (DOM, 0.45 to 0.59 GB/s with mixed content) or events (SAX, 0.68 to 0.73 GB/s), faster if it is decoded in place (0.69 to 0.93 and 1.01 to 1.06 GB/s)<br>Among the fastest with long texts if they are decoded in place<br>Small (11 to 20 KB)<br>Events are without allocation of the content<br>Reports errors, writing | C++ only<br>Whole content in memory, plus 1.0 to 3.4 times its size with a tree<br>Crashes with a very deep content, except with an option<br>No release since 2016 |
 | [cJSON](https://github.com/DaveGamble/cJSON) | Smallest (5 KB), C89, 1 file and 1 header<br>Simple interface, tree which can be modified, writing | Slower (0.18 to 0.24 GB/s with mixed content)<br>Whole content in memory, plus 1.1 to 7.4 times its size<br>Text after the end is not reported |
-| [jsmn](https://github.com/zserge/jsmn) | Small, 1 header, C<br>No allocation by the library itself | Strings and numbers are not decoded<br>Slow (0.18 to 0.19 GB/s with mixed content)<br>An array of all the values must be provided (up to 2 times the size of the content)<br>Very slow with a very deep content<br>No commit since 2021 |
+| [jsmn](https://github.com/zserge/jsmn) | Small, 1 header, C<br>No allocation by the library itself | Strings and numbers are not decoded<br>Slow (0.18 to 0.19 GB/s with mixed content)<br>An array of all the values must be provided (up to 2 times the size of the content)<br>At most 2 GiB, also with a 64-bit program<br>Very slow with a very deep content<br>No commit since 2021 |
 | [nlohmann/json](https://github.com/nlohmann/json) | Most convenient interface in C++<br>Reports errors, tree which can be modified, writing, binary formats | Slowest (0.06 to 0.08 GB/s with mixed content)<br>Whole content in memory, plus 1.1 to 3.3 times its size<br>C++ only |
 
 Handling of unusual XML content, with the options used for the benchmark ("nothing": error, and
@@ -475,6 +476,7 @@ no content is provided; "stops": error, but what is before is provided):
 | Text after the root | Ignored | Nothing | Ignored | Stops | Nothing |
 | Invalid UTF-8 | Kept as is | Kept as is | Kept as is | Stops | Nothing |
 | Maximum depth | 1023, deeper content is skipped | 498 | None found | None found | 256, or 2048 with an option |
+| More than 4 GiB, 32-bit program | Read in chunks | Not possible | Not possible | Read in chunks | Read in chunks |
 
 Handling of unusual JSON content:
 
@@ -494,6 +496,8 @@ Handling of unusual JSON content:
 | Text after the end | Stops | Nothing | Ignored | Nothing | Nothing | Nothing | Nothing |
 | 2 values, one per line | Both | First one | First one | Nothing | Nothing | Nothing | Stops |
 | Maximum depth | 1023, deeper content is skipped | None, but the time is quadratic | 1000 | None, crash with 1,000,000 levels | None found | None found | None found |
+| More than 4 GiB, 64-bit program | Read | Nothing | Read | Read | Read | Read | Nothing |
+| More than 4 GiB, 32-bit program | Read in chunks | Not possible | Not possible | Read in chunks, only with SAX | Read in chunks, only with SAX | Not possible | Not possible |
 
 RapidJSON, nlohmann/json and yyjson have options for accepting some of them, e.g. comments. The simdjson layer of tfsjson
 has the results of simdjson, except that it stops with invalid UTF-8, and that at most 1023 levels can be read.

@@ -19,5 +19,31 @@ jobs:
         run: |
           echo "REF $(lscpu | grep -E 'Model name' | head -1)"
           cd Source/Bench/Variants/dec
-          bash decv.sh "Cm Da Db" 6
-          [ "$(uname -m)" != x86_64 ] || { echo "REF SSE2"; bash decv.sh "Cm Db" 6 -DTFSJSON_NO_AVX2; }
+          for d in real esc; do
+            echo "REF $d.json"; bash run.sh json "Cm Dg" 8 3 "" $d.json
+            echo "REF $d.xml"; bash run.sh xml "Hp Ij" 8 3 "" $d.xml
+          done
+          if [ "$(uname -m)" = x86_64 ]; then
+            echo "REF SSE2 real.json"; bash run.sh json "Cm Dg" 8 3 -DTFSJSON_NO_AVX2 real.json
+            echo "REF SSE2 real.xml"; bash run.sh xml "Hp Ij" 8 3 -DTFSXML_NO_AVX2 real.xml
+          fi
+
+  Windows:
+    runs-on: ${{ matrix.os }}
+    strategy:
+      matrix:
+        os: [windows-2025-vs2026, windows-11-arm]
+        Copy: [1, 2, 3]
+      fail-fast: false
+    steps:
+      - uses: actions/checkout@v6
+      - name: Build
+        shell: cmd
+        working-directory: Source/Bench
+        run: Variants\dec\win.bat
+      - name: Measure
+        shell: bash
+        working-directory: Source/Bench
+        run: |
+          echo "REF Model name: $(powershell -Command '(Get-CimInstance Win32_Processor).Name' | head -1)"
+          bash Variants/dec/win.sh

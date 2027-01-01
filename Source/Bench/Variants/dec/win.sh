@@ -1,0 +1,2 @@
+cd "$(dirname "$0")"
+for f in json xml; do v="Cm Dg"; [ $f = xml ] && v="Hp Ij"; for d in real esc; do echo "REF MSVC $d.$f"; for r in $(seq 12); do for x in $v; do echo "$x $(p/${f}_$x.exe $d.$f | tr -d '\r')"; done; done | awk '{if(!($1 in b)){o[++n]=$1; b[$1]=$2; c[$1]=$3} if($2<b[$1])b[$1]=$2; if($3<c[$1])c[$1]=$3} END{for(i=1;i<=n;i++){v=o[i]; printf "REF %-6s avec place %6.1f ns (%+5.1f %%)   sans place %6.1f ns (%+5.1f %%)\n",v,b[v],100*(b[o[1]]/b[v]-1),c[v],100*(c[o[1]]/c[v]-1)}}'; done; done

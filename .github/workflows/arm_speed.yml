@@ -6,33 +6,11 @@ on:
 
 jobs:
 
-  Speed:
-    runs-on: ${{ matrix.os }}
-    strategy:
-      matrix:
-        os: [ubuntu-26.04, ubuntu-26.04-arm]
-        Copy: [1, 2, 3, 4, 5, 6, 7, 8]
-      fail-fast: false
-    steps:
-      - uses: actions/checkout@v6
-      - name: Variants
-        run: |
-          echo "REF $(lscpu | grep -E 'Model name' | head -1)"
-          cd Source/Bench
-          export PADMAX=255
-          K="24 1"
-          [ "$(uname -m)" = x86_64 ] && export CF="-march=x86-64 -mtune=generic" || K="12 2"
-          for L in 0 1; do
-            export L
-            echo "REF JSON, L=$L"
-            bash Variants/blv.sh json "J0 PC PI PM" $K
-          done
-
   Windows:
     runs-on: windows-2025-vs2026
     strategy:
       matrix:
-        Copy: [1, 2, 3]
+        Copy: [1, 2, 3, 4, 5, 6]
       fail-fast: false
     steps:
       - uses: actions/checkout@v6
@@ -40,6 +18,18 @@ jobs:
         shell: cmd
         working-directory: Source/Bench
         run: Variants\win.bat
+      - name: Assembly
+        if: matrix.Copy == 1
+        shell: bash
+        working-directory: Source/Bench
+        run: |
+          for v in F2 Fj; do
+            for f in tfsxml_find_content_avx2 tfsxml_decode_avx2 tfsxml_skip_avx2 tfsxml_next; do
+              [ $v = Fj ] && [ $f != tfsxml_next ] && continue
+              echo "ASM $v $f"
+              tr -d '\r' < w/$v.cod | awk -v f=$f '$1==f && $2=="PROC"{p=1} p && !/^;/ && NF{print "ASM   " $0} $1==f && $2=="ENDP"{p=0}'
+            done
+          done
       - name: Measure
         shell: bash
         working-directory: Source/Bench

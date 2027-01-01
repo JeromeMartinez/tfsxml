@@ -61,9 +61,10 @@ text before the next element or markup (mixed content, e.g. `<p>a <b>b</b> c</p>
 
 `tfsxml_decode()` provides the decoded content to a function,
 `tfsxml_decode_buffer()` writes it in a buffer (`v.len + 1` bytes are always
-enough). `tfsxml_to_int64()`, `tfsxml_to_uint64()`, `tfsxml_to_double()` and
-`tfsxml_to_bool()` convert a value without copy and whatever is the locale,
-they return `-1` if it is not possible.
+enough, it is a bit faster with `v.len + 64` bytes). `tfsxml_to_int64()`,
+`tfsxml_to_uint64()`, `tfsxml_to_double()` and `tfsxml_to_bool()` convert a
+value without copy and whatever is the locale, they return `-1` if it is not
+possible.
 
 Strings are compared with `tfsxml_equal()` (decoded content),
 `tfsxml_strcmp_charp()`, `tfsxml_strncmp_charp()` and

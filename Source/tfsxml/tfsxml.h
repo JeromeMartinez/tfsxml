@@ -268,7 +268,8 @@ void tfsxml_decode(void* s, const tfsxml_string* v, void (*func)(void* func_s, c
  *
  * @return  length of the whole decoded content (without the NUL character), the content is truncated if it is not lower than size
  *
- * @note the decoded content is never longer than the encoded one, a buffer of v->len + 1 bytes is always enough
+ * @note the decoded content is never longer than the encoded one, a buffer of v->len + 1 bytes is always enough (a bit faster with v->len + 64 bytes)
+ * @note the bytes of the buffer after the NUL character may be modified
  * @note the buffer must not be the parsed one
  */
 unsigned tfsxml_decode_buffer(char* buf, unsigned size, const tfsxml_string* v);
@@ -561,7 +562,7 @@ private:
 
     char*       memory;
     std::size_t capacity;
-    char        local[256];
+    char        local[256 + 64];
 };
 
 /** Part of the content, not decoded, it can be provided to the C functions */
@@ -598,8 +599,9 @@ public:
         if (!is_encoded()) {
             return View(buf, len);
         }
-        char* const s = decoded.reserve(static_cast<std::size_t>(len) + 1);
-        const unsigned size = tfsxml_decode_buffer(s, len + 1, this);
+        const unsigned room = len < ~64U ? 64 : 1; /* tfsxml_decode_buffer() is faster with 64 bytes after the content */
+        char* const s = decoded.reserve(static_cast<std::size_t>(len) + room);
+        const unsigned size = tfsxml_decode_buffer(s, len + room, this);
         return View(s, size);
     }
 

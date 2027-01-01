@@ -18,17 +18,9 @@ jobs:
       - name: Variants
         run: |
           echo "REF $(lscpu | grep -E 'Model name' | head -1)"
-          cd Source/Bench/Variants/dec
-          for d in real esc long; do
-            echo "REF $d.json"; bash run.sh json "Cm Dw Ek" 8 3 "" $d.json
-            echo "REF $d.xml"; bash run.sh xml "Hp In Jk" 8 3 "" $d.xml
-          done
-          echo "REF plain.json"; bash run.sh json "Cm Dw Ek" 8 3 -DPLAIN=1 plain.json
-          echo "REF plain.xml"; bash run.sh xml "Hp In Jk" 8 3 -DPLAIN=1 plain.xml
-          if [ "$(uname -m)" = x86_64 ]; then
-            echo "REF SSE2 real.json"; bash run.sh json "Cm Dw Ek" 8 3 -DTFSJSON_NO_AVX2 real.json
-            echo "REF SSE2 real.xml"; bash run.sh xml "Hp In Jk" 8 3 -DTFSXML_NO_AVX2 real.xml
-          fi
+          cd Source/Bench
+          [ "$(uname -m)" = x86_64 ] && export CF="-march=x86-64 -mtune=generic"
+          python3 Variants/hbg.py 10 2
 
   Windows:
     runs-on: ${{ matrix.os }}
@@ -42,10 +34,32 @@ jobs:
       - name: Build
         shell: cmd
         working-directory: Source/Bench
-        run: Variants\dec\win.bat
+        run: Variants\win.bat
       - name: Measure
         shell: bash
         working-directory: Source/Bench
         run: |
           echo "REF Model name: $(powershell -Command '(Get-CimInstance Win32_Processor).Name' | head -1)"
-          bash Variants/dec/win.sh
+          echo "REF Windows"
+          bash Variants/win.sh 6
+
+  Tables:
+    runs-on: ${{ matrix.os }}
+    strategy:
+      matrix:
+        os: [ubuntu-26.04-arm, ubuntu-26.04]
+        Copy: [1, 2, 3, 4]
+      fail-fast: false
+    steps:
+      - uses: actions/checkout@v6
+      - name: Tables
+        run: |
+          echo "REF $(lscpu | grep -E 'Model name' | head -1)"
+          echo "REF cible $(gcc -Q --help=target 2>/dev/null | grep -E '^ *-m(arch|tune|cpu)=' | tr -s ' \t\n' ' ')"
+          cd Source/Bench
+          [ "$(uname -m)" = x86_64 ] && export HUGE=
+          for f in xml json; do
+              make bench-$f > table.txt 2> errors.txt || true
+              tail -5 errors.txt
+              sed 's/^/REF /' table.txt
+          done

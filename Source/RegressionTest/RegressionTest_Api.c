@@ -1111,8 +1111,9 @@ static int content_is(const tfsxml_string* v, const char* expected, unsigned len
     const unsigned size_len = len < size ? len : size - 1;
     char* const raw = (char*)malloc(v->len + !v->len);
     char* const whole = (char*)malloc((size_t)v->len + 1);
+    char* const larger = (char*)malloc((size_t)v->len + 64); /* The code is not the same from this size */
     char* const part = (char*)malloc(size);
-    int ok = raw && whole && part && !(v->flags & TFSXML_ENCODED) == !is_encoded;
+    int ok = raw && whole && larger && part && !(v->flags & TFSXML_ENCODED) == !is_encoded;
     if (ok) {
         tfsxml_string copy = *v;
         trace out;
@@ -1122,11 +1123,13 @@ static int content_is(const tfsxml_string* v, const char* expected, unsigned len
         tfsxml_decode(&out, &copy, decode_append);
         ok = out.len == len && (!len || !memcmp(out.buf, expected, len)) && tfsxml_equal(copy, expected)
             && tfsxml_decode_buffer(whole, v->len + 1, &copy) == len && !memcmp(whole, expected, (size_t)len + 1)
+            && tfsxml_decode_buffer(larger, v->len + 64, &copy) == len && !memcmp(larger, expected, (size_t)len + 1)
             && tfsxml_decode_buffer(part, size, &copy) == len && !memcmp(part, expected, size_len) && !part[size_len];
         trace_free(&out);
     }
     free(raw);
     free(whole);
+    free(larger);
     free(part);
     return ok;
 }
@@ -1153,8 +1156,10 @@ static void test_mixed_contents(void) {
         for (;; count--) {
             const unsigned text_len = with_text ? test_random(&seed, test_random(&seed, 4) ? 24 : 150) : 0;
             const unsigned item = test_random(&seed, kinds);
-            memset(content + len, 'x', text_len);
-            memset(expected + expected_len, 'x', text_len);
+            unsigned j;
+            for (j = 0; j < text_len; j++) {
+                content[len + j] = expected[expected_len + j] = (char)('a' + j % 23); /* So the blocks are not the same ones */
+            }
             len += text_len;
             expected_len += text_len;
             if (!count) {

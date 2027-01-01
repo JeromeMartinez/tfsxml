@@ -713,8 +713,11 @@ static void test_escapes(void) {
         for (j = 0; j < size; j++) {
             seed = (seed * 1103515245 + 12345) & 0x7FFFFFFF;
             if ((seed >> 16) % (2u << (i & 7))) {
-                trace_puts(&json, "x");
-                trace_puts(&expected, "x");
+                char letter[2];
+                letter[0] = (char)('a' + j % 23); /* So the blocks are not the same ones */
+                letter[1] = '\0';
+                trace_puts(&json, letter);
+                trace_puts(&expected, letter);
             }
             else {
                 const char* const* const item = items[(seed >> 24) % 5];
@@ -737,12 +740,15 @@ static void test_escapes(void) {
         }
         for (j = 0; j <= v.len; j++) {
             tfsjson_string part = v;
-            char* const buf = (char*)malloc(j + 1);
+            unsigned room;
             part.len = j;
             decoded.len = 0;
             tfsjson_decode(&decoded, &part, decode_append);
-            errors += !buf || tfsjson_decode_buffer(buf, j + 1, &part) != decoded.len || memcmp(buf, decoded.len ? decoded.buf : "", decoded.len) || buf[decoded.len];
-            free(buf);
+            for (room = 1; room <= 64; room += room == 1 ? 62 : 1) { /* The code is not the same from 64 */
+                char* const buf = (char*)malloc(j + room);
+                errors += !buf || tfsjson_decode_buffer(buf, j + room, &part) != decoded.len || memcmp(buf, decoded.len ? decoded.buf : "", decoded.len) || buf[decoded.len];
+                free(buf);
+            }
         }
         errors += decoded.len != expected.len || (expected.len && memcmp(decoded.buf, expected.buf, expected.len));
         errors += !next_is(NULL, TFSJSON_STRING) || tfsjson_value(&p, &v) || !tfsjson_equal(v, "\t") || !end_is("]");

@@ -122,8 +122,8 @@ namespace lib0
     /* Not inline, so the usual case is without function call, as with the other libraries */
     static NOINLINE void add_encoded(sink& Sink, char Type, const tfsjson_string& Value)
     {
-        char* const Data = Buffer.reserve(Value.len + 1);
-        Sink.add(Type, std::string_view(Data, tfsjson_decode_buffer(Data, Value.len + 1, &Value)));
+        char* const Data = Buffer.reserve(Value.len + 64);
+        Sink.add(Type, std::string_view(Data, tfsjson_decode_buffer(Data, Value.len + 64, &Value)));
     }
     static void add(sink& Sink, char Type, const tfsjson_string& Value)
     {

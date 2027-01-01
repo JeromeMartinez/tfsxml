@@ -34,6 +34,11 @@ jobs:
           - name: Linux (without AVX2) # Used by the other x86-64 jobs if the processor has it
             os: ubuntu-26.04
             CFLAGS: -O2 -Wall -Wextra -Werror -DTFSXML_NO_AVX2 -DTFSJSON_NO_AVX2
+          - name: Linux (32-bit, without SSE2)
+            os: ubuntu-26.04
+            packages: gcc-multilib g++-multilib
+            CC: gcc -m32
+            CXX: g++ -m32
           - name: Sanitizers
             os: ubuntu-26.04
             CFLAGS: -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer
@@ -74,6 +79,9 @@ jobs:
         env:
           HOMEBREW_NO_REQUIRE_TAP_TRUST: 1
         run: brew install automake libtool
+      - name: 32-bit compiler
+        if: matrix.packages
+        run: sudo apt-get update && sudo apt-get install -y ${{ matrix.packages }}
       - name: Configure
         run: |
           cd Project/GNU/Library

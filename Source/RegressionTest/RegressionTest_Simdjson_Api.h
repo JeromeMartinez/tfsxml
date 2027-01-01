@@ -93,6 +93,13 @@ private:
         return !std::move(x).get(value) && std::string(value.data(), value.size()) == expected;
     }
 
+    /* A register may have more precision than double (32-bit programs without SSE2) */
+    static double rounded(double x)
+    {
+        volatile double result = x;
+        return result;
+    }
+
     /* Content with its parser, other functions are the ones of the document */
     struct content : public ondemand::document {
         ondemand::parser        parser;
@@ -264,7 +271,7 @@ private:
             case 3: {
                 ondemand::number number;
                 CHECK(is(value.get_number_type(), ondemand::number_type::unsigned_integer) && is(value.get_int64(), simdjson::INCORRECT_TYPE));
-                CHECK(!value.get_number().get(number) && number.is_uint64() && number.get_uint64() == UINT64_MAX && number.as_double() == 18446744073709551615.0);
+                CHECK(!value.get_number().get(number) && number.is_uint64() && number.get_uint64() == UINT64_MAX && rounded(number.as_double()) == 18446744073709551616.0);
                 break;
             }
             case 4: CHECK(is(value.get_int64(), INT64_MIN)); break;

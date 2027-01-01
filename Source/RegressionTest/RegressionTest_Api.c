@@ -1087,28 +1087,27 @@ static void test_skip(void) {
 static void test_long_contents(void) {
     static char xml[400], expected[400], decoded[400];
     static const char* const items[4] = { "", "&amp;", "<![CDATA[&]]>", "&" };
+    static const unsigned lengths[4] = { 0, 5, 13, 1 };
     unsigned kind, size, i, errors = 0;
     for (kind = 0; kind < 4; kind++) {
         for (size = 0; size < 150; size++) {
             for (i = 0; i <= size; i++) { /* Place of the item */
                 tfsxml_parser p;
                 tfsxml_string n, v, v2;
-                const unsigned len = (unsigned)strlen(items[kind]);
+                const unsigned len = lengths[kind];
                 char* q = xml;
                 memcpy(q, "<a b=\"", 6);
                 q += 6;
-                memset(q, 'x', size);
+                memset(q, 'x', size + len);
                 if (kind == 1) {
                     memcpy(q + i, items[kind], len);
-                    memset(q + i + len, 'x', size - i);
                     q += len;
                 }
                 q += size;
                 memcpy(q, "\">", 2);
                 q += 2;
-                memset(q, 'y', i);
+                memset(q, 'y', size + len);
                 memcpy(q + i, items[kind], len);
-                memset(q + i + len, 'y', size - i);
                 q += size + len;
                 memcpy(q, "</a>", 4);
                 q += 4;

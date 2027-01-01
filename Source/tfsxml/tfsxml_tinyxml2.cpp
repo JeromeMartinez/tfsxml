@@ -498,12 +498,12 @@ void TfsxmlParser::Run()
             result = tfsxml_text(&priv, &s);
             if (!result && s.len) {
                 if (s.flags & TFSXML_ENCODED) {
-                    AddTexts(start, p, p + (size_t)s.len);
+                    AddTexts(start, p, p + s.len);
                 }
                 else {
-                    AddText(start, p, p + (size_t)s.len, textFlags, false);
+                    AddText(start, p, p + s.len, textFlags, false);
                 }
-                p += (size_t)s.len;
+                p += s.len;
                 continue;
             }
             if (result > 0 || !strncmp(p + 1, "!DOCTYPE", 8)) {
@@ -517,7 +517,7 @@ void TfsxmlParser::Run()
             continue;
         }
         *p = '\0';
-        if (nameEnd && nameEnd == s.buf + (size_t)s.len && *nameEnd != '\n') {
+        if (nameEnd && nameEnd == s.buf + s.len && *nameEnd != '\n') {
             p = StartTag(p, nameEnd);
         }
         else if (p[1] == '!' || p[1] == '?') {
@@ -609,7 +609,7 @@ char* TfsxmlParser::Tail(char* p)
 char* TfsxmlParser::Markup()
 {
     char* const p = (char*)s.buf;
-    char* const e = p + (size_t)s.len; /* ">" */
+    char* const e = p + s.len; /* ">" */
     if (*p == '?') {
         if (!AddDeclaration(p - 1, e - 1)) {
             return 0;
@@ -654,17 +654,17 @@ TFSXML_FORCEINLINE char* TfsxmlParser::StartTag(char* lt, char* nameEnd)
             break;
         }
         char* const attr = (char*)s.buf;
-        char* const attrEnd = attr + (size_t)s.len;
+        char* const attrEnd = attr + s.len;
         char* const value = (char*)v.buf;
         char* q = tfsxml_skip_whitespaces(attrEnd);
         if (!TFSXML_IS(*attr, TFSXML_NAME_START) || tfsxml_name_end(attr) != attrEnd) {
             break;
         }
         q = tfsxml_skip_whitespaces(q + 1); /* After "=", else the value is not after a quote at this place */
-        if ((*q != '"' && *q != '\'') || q + 1 != value || !AddAttribute(attr, attrEnd, value, value + (size_t)v.len, rawFlags | (v.flags & TFSXML_ENCODED ? entityFlags : 0))) {
+        if ((*q != '"' && *q != '\'') || q + 1 != value || !AddAttribute(attr, attrEnd, value, value + v.len, rawFlags | (v.flags & TFSXML_ENCODED ? entityFlags : 0))) {
             break;
         }
-        p = value + (size_t)v.len + 1;
+        p = value + v.len + 1;
     }
     return ParseAttributes(lt, lt + 1, nameEnd, p, XMLElement::OPEN);
 }

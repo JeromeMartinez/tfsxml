@@ -201,7 +201,7 @@ static int lean_refill(lean* l) {
     if (!l->chunk || l->exposed >= l->size) {
         return 0;
     }
-    keep = (size_t)l->p.len;
+    keep = l->p.len;
     add = l->size - l->exposed < l->chunk ? l->size - l->exposed : l->chunk;
     if (keep + add > l->buffer_cap) {
         unsigned char* buffer = (unsigned char*)malloc(keep + add);

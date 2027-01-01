@@ -387,7 +387,7 @@ static double time_measure(const trace* content, int is_json, int mode, size_t c
         tfsjson_parser p;
         if (!tfsjson_init(&p, w.data, w.size, 0)) {
             if (chunk && p.len > chunk) {
-                w.exposed -= (size_t)p.len - chunk;
+                w.exposed -= p.len - chunk;
                 p.len = chunk;
             }
             time_json_walk(&p, &w, mode);
@@ -395,7 +395,7 @@ static double time_measure(const trace* content, int is_json, int mode, size_t c
     }
     else if (!tfsxml_init(&w.p, w.data, w.size, 0)) {
         if (chunk && w.p.len > chunk) {
-            w.exposed -= (size_t)w.p.len - chunk;
+            w.exposed -= w.p.len - chunk;
             w.p.len = chunk;
         }
         time_walk(&w, mode);

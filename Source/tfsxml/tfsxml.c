@@ -488,9 +488,9 @@ static TFSXML_INLINE size_t tfsxml_first_jump(tfsxml_jump found, int bits) {
 
 /* Same as len, but what follows does not wait for it if it is the expected one, because the processor predicts the jump. The expected one is read twice, and
  * the compiler can not know that both are the same. ARM64 processors are faster without it */
-static TFSXML_INLINE size_t tfsxml_expect(size_t len, tfsxml_uint64* expected) {
+static TFSXML_INLINE size_t tfsxml_expect(size_t len, size_t* expected) {
 #ifdef TFSXML_SSE2
-    const size_t result = (size_t)*(volatile tfsxml_uint64*)expected;
+    const size_t result = *(volatile size_t*)expected;
     if (TFSXML_LIKELY(len == *expected)) {
         return result;
     }
@@ -502,7 +502,7 @@ static TFSXML_INLINE size_t tfsxml_expect(size_t len, tfsxml_uint64* expected) {
 }
 
 /* Element name, or another control character. expected: length of the last start tag name (for tfsxml_expect), NULL if this name is not the one of an end tag */
-static TFSXML_INLINE int tfsxml_short_name(const char* p, size_t* len, tfsxml_uint64* expected) {
+static TFSXML_INLINE int tfsxml_short_name(const char* p, size_t* len, size_t* expected) {
 #if defined(TFSXML_BLOCK_16) && !defined(TFSXML_NEON)
     tfsxml_block x;
     tfsxml_mask found;
@@ -793,14 +793,13 @@ static int tfsxml_scan(const char** pp, const char* end, int state) {
         Parser helpers
 ------------------------------------------------------------------------- **/
 
-/* End of the available content. Lengths are 64-bit integers also in a 32-bit program, there the ones of what is in memory are converted to size_t:
- * it is needed for pointers, and faster */
+/* End of the available content */
 static const char* tfsxml_end(const tfsxml_parser* priv) {
-    return priv->buf + (size_t)priv->len;
+    return priv->buf + priv->len;
 }
 
 static void tfsxml_move(tfsxml_parser* priv, const char* p) {
-    priv->len = (size_t)priv->len - (size_t)(p - priv->buf);
+    priv->len -= (size_t)(p - priv->buf);
     priv->buf = p;
 }
 
@@ -813,7 +812,7 @@ static TFSXML_COLD int tfsxml_suspend(tfsxml_parser* priv, int state, const char
 
 /* State for resuming, tfsxml_state_none if there is none */
 static int tfsxml_resumed(const tfsxml_parser* priv) {
-    return (priv->flags & TFSXML_STARTED) || (size_t)priv->checked <= (size_t)priv->len ? (int)(priv->flags >> TFSXML_STATE) : (int)tfsxml_state_none;
+    return (priv->flags & TFSXML_STARTED) || priv->checked <= priv->len ? (int)(priv->flags >> TFSXML_STATE) : (int)tfsxml_state_none;
 }
 
 /* One entered element less, no change if there is no entered element (junk end tag) */
@@ -942,15 +941,11 @@ TFSXML_AVX2 static const char* tfsxml_skip_avx2(const char* p, const char* end, 
 #endif
 #endif
 
-/* Skip content until the end of count levels of elements (if a skip is in progress, this count is the one of priv with maybe one more)
+/* Skip content until the end of several elements, each one is in the next one, level is their count (if a skip is in progress, the one of priv with maybe one more)
  * return 0 when done, 1 if more data is needed */
-static int tfsxml_skip(tfsxml_parser* priv, tfsxml_uint64 count) {
+static int tfsxml_skip(tfsxml_parser* priv, size_t level) {
     const char* p = priv->buf;
     const char* end = tfsxml_end(priv);
-    /* Native integer, for the speed of a 32-bit program. If there are more levels, a buffer can not have enough tags for reaching 0 or the biggest integer */
-    const size_t max = ~(~(size_t)0 >> 1);
-    size_t level = count < max ? (size_t)count : max;
-    const tfsxml_uint64 others = count - level;
     int state = (priv->flags & TFSXML_STARTED) ? tfsxml_resumed(priv) : (int)tfsxml_state_none;
 #ifdef TFSXML_BLOCK_16
     unsigned wait = 0;
@@ -1041,12 +1036,12 @@ static int tfsxml_skip(tfsxml_parser* priv, tfsxml_uint64 count) {
         return 0;
     }
     priv->flags = (priv->flags & TFSXML_LEAVING) | TFSXML_STARTED | (unsigned)state << TFSXML_STATE;
-    priv->checked = others + level;
+    priv->checked = level;
     return 1;
 }
 
 /* Count of levels to skip before the next item */
-static tfsxml_uint64 tfsxml_level(const tfsxml_parser* priv) {
+static size_t tfsxml_level(const tfsxml_parser* priv) {
     return (priv->flags & TFSXML_STARTED) ? priv->checked : (priv->flags & (TFSXML_OPEN | TFSXML_SKIP)) != 0;
 }
 
@@ -1066,7 +1061,7 @@ static int tfsxml_content(tfsxml_parser* priv, tfsxml_string* v) {
     int state = tfsxml_resumed(priv);
     unsigned flags = 0;
     if (state == tfsxml_state_text || state == tfsxml_in(tfsxml_state_cdata, tfsxml_state_text)) {
-        p += (size_t)priv->checked;
+        p += priv->checked;
         flags = priv->flags / TFSXML_CONTENT & (TFSXML_ENCODED | TFSXML_CDATA);
     }
     else {
@@ -1120,11 +1115,11 @@ static int tfsxml_content(tfsxml_parser* priv, tfsxml_string* v) {
         Splitting of the XML content in blocks
 ------------------------------------------------------------------------- **/
 
-int tfsxml_init(tfsxml_parser* priv, const void* buf, tfsxml_uint64 len, unsigned version) {
+int tfsxml_init(tfsxml_parser* priv, const void* buf, size_t len, unsigned version) {
     static const char bom[] = "\xEF\xBB\xBF";
     unsigned i;
 
-    if (version != 0 || len != (size_t)len) { /* There is no buffer with such length in a 32-bit program */
+    if (version != 0) {
         return -1;
     }
 
@@ -1153,9 +1148,9 @@ int tfsxml_init(tfsxml_parser* priv, const void* buf, tfsxml_uint64 len, unsigne
     return *priv->buf == '<' ? 0 : -1;
 }
 
-int tfsxml_feed(tfsxml_parser* priv, const void* buf, tfsxml_uint64 len) {
-    if (len < priv->len || len != (size_t)len) {
-        return -1; /* The part not yet consumed is missing, or there is no buffer with such length */
+int tfsxml_feed(tfsxml_parser* priv, const void* buf, size_t len) {
+    if (len < priv->len) {
+        return -1; /* The part not yet consumed is missing */
     }
     priv->buf = (const char*)buf;
     priv->len = len;
@@ -1205,7 +1200,7 @@ static TFSXML_GENERIC int tfsxml_next_generic(tfsxml_parser* priv, tfsxml_string
         state = type;
         if (resumed) {
             state = resumed;
-            p = begin + (size_t)priv->checked;
+            p = begin + priv->checked;
             resumed = tfsxml_state_none;
         }
         state = tfsxml_scan(&p, end, state);
@@ -1407,7 +1402,7 @@ static TFSXML_GENERIC int tfsxml_attr_generic(tfsxml_parser* priv, tfsxml_string
     }
     state = tfsxml_resumed(priv);
     if (state) {
-        p += (size_t)priv->checked;
+        p += priv->checked;
     }
     else {
         p = tfsxml_skip_spaces(p, end);
@@ -1585,7 +1580,7 @@ int tfsxml_enter(tfsxml_parser* priv) {
 }
 
 int tfsxml_leave(tfsxml_parser* priv) {
-    tfsxml_uint64 level;
+    size_t level;
 
     if (!(priv->flags & TFSXML_LEAVING)) {
         /* An element must be entered */
@@ -1704,10 +1699,10 @@ void tfsxml_decode(void* s, const tfsxml_string* v, void (*func)(void*, const ch
     int has_cdata_end = (v->flags & TFSXML_ENCODED) != TFSXML_REFERENCE;
 
     if (!(v->flags & TFSXML_ENCODED)) {
-        tfsxml_provide(s, p, (size_t)v->len, func);
+        tfsxml_provide(s, p, v->len, func);
         return;
     }
-    end = p + (size_t)v->len;
+    end = p + v->len;
     while (p < end) {
         char utf8[4];
         const char* value = utf8;
@@ -1772,7 +1767,7 @@ void tfsxml_decode(void* s, const tfsxml_string* v, void (*func)(void*, const ch
 int tfsxml_strcmp_charp(tfsxml_string a, const char* b) {
     const unsigned char* p = (const unsigned char*)a.buf;
     const unsigned char* q = (const unsigned char*)b;
-    size_t len = (size_t)a.len;
+    size_t len = a.len;
 
     for (;; p++, q++, len--) {
         if (!len) {
@@ -1787,10 +1782,10 @@ int tfsxml_strcmp_charp(tfsxml_string a, const char* b) {
     }
 }
 
-int tfsxml_strncmp_charp(tfsxml_string a, const char* b, tfsxml_uint64 n) {
+int tfsxml_strncmp_charp(tfsxml_string a, const char* b, size_t n) {
     const unsigned char* p = (const unsigned char*)a.buf;
     const unsigned char* q = (const unsigned char*)b;
-    size_t len = (size_t)a.len;
+    size_t len = a.len;
 
     for (; n; p++, q++, len--, n--) {
         if (!len) {
@@ -1836,7 +1831,7 @@ tfsxml_string tfsxml_strstr_charp(tfsxml_string a, const char* b) {
 
 /* Length of the part before the last ":" + 1, 0 if there is no ":" */
 static size_t tfsxml_prefix_end(tfsxml_string a) {
-    size_t i = (size_t)a.len;
+    size_t i = a.len;
     while (i && a.buf[i - 1] != ':') {
         i--;
     }
@@ -1919,15 +1914,15 @@ static void tfsxml_copy(char* out, const char* in, size_t len) {
 }
 
 struct tfsxml_buffer {
-    char*         buf;
-    tfsxml_uint64 size;
-    size_t        len;
+    char*  buf;
+    size_t size;
+    size_t len;
 };
 
 static void tfsxml_buffer_append(void* s, const char* buf, unsigned len) {
     struct tfsxml_buffer* b = (struct tfsxml_buffer*)s;
     if (b->len < b->size) {
-        tfsxml_copy(b->buf + b->len, buf, (size_t)(len < b->size - b->len ? len : b->size - b->len));
+        tfsxml_copy(b->buf + b->len, buf, len < b->size - b->len ? len : b->size - b->len);
     }
     b->len += len;
 }
@@ -2103,33 +2098,33 @@ static size_t tfsxml_decode_blocks(char* out, const char* p, size_t len, int has
 }
 #endif
 
-tfsxml_uint64 tfsxml_decode_buffer(char* buf, tfsxml_uint64 size, const tfsxml_string* v) {
+size_t tfsxml_decode_buffer(char* buf, size_t size, const tfsxml_string* v) {
     struct tfsxml_buffer b;
 #ifdef TFSXML_WORD
     if ((v->flags & TFSXML_ENCODED) == TFSXML_REFERENCE && size > v->len) {
 #ifdef TFSXML_AVX2
         if (v->len >= 16 && tfsxml_has_avx2()) {
-            return tfsxml_decode_blocks(buf, v->buf, (size_t)v->len, size - v->len >= 64);
+            return tfsxml_decode_blocks(buf, v->buf, v->len, size - v->len >= 64);
         }
 #elif defined(TFSXML_BLOCK_16)
         if (v->len >= 16) {
-            return tfsxml_decode_blocks(buf, v->buf, (size_t)v->len, size - v->len >= 64);
+            return tfsxml_decode_blocks(buf, v->buf, v->len, size - v->len >= 64);
         }
 #endif
-        return tfsxml_decode_direct(buf, v->buf, (size_t)v->len);
+        return tfsxml_decode_direct(buf, v->buf, v->len);
     }
 #endif
     b.buf = buf;
     b.size = size;
     b.len = 0;
     if (!(v->flags & TFSXML_ENCODED)) {
-        tfsxml_provide(&b, v->buf, (size_t)v->len, tfsxml_buffer_append);
+        tfsxml_provide(&b, v->buf, v->len, tfsxml_buffer_append);
     }
     else if (v->len) {
         tfsxml_decode(&b, v, tfsxml_buffer_append);
     }
     if (size) {
-        buf[(size_t)(b.len < size ? b.len : size - 1)] = '\0';
+        buf[b.len < size ? b.len : size - 1] = '\0';
     }
     return b.len;
 }
@@ -2192,7 +2187,7 @@ static void tfsxml_number_append(void* s, const char* buf, unsigned len) {
 /* Text without surrounding whitespaces, decoded in number if needed. Return NULL if it is not available */
 static const char* tfsxml_number_text(const tfsxml_string* v, struct tfsxml_number* number, const char** end) {
     const char* p = v->buf;
-    size_t len = (size_t)v->len;
+    size_t len = v->len;
     if (!p) {
         return NULL;
     }

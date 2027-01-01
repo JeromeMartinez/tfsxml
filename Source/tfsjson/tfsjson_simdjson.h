@@ -814,7 +814,7 @@ struct state {
 
     /* What follows a number or a literal is valid */
     simdjson_inline bool is_ended(const tfsjson_string& s) const noexcept {
-        const char* const after = s.buf + (size_t)s.len;
+        const char* const after = s.buf + s.len;
         return TFSJSON_SIMDJSON_LIKELY(after < end) ? (characters[(unsigned char)*after] & is_end) != 0 : after == end;
     }
 
@@ -826,7 +826,7 @@ struct state {
         }
         /* First digit then next character: from 0x000A to 0x09FF if it is valid */
         const unsigned first = ((unsigned)(unsigned char)s.buf[is_negative] << 8 | (unsigned char)s.buf[is_negative + 1]) ^ 0x3030;
-        return first - 0x000A < 0x0A00 - 0x000A && characters[(unsigned char)s.buf[(size_t)s.len]] & is_end;
+        return first - 0x000A < 0x0A00 - 0x000A && characters[(unsigned char)s.buf[s.len]] & is_end;
     }
     simdjson_inline simdjson_result<double> to_double(place v, const tfsjson_string& s) noexcept {
         double x;
@@ -870,7 +870,7 @@ struct state {
         if (TFSJSON_SIMDJSON_LIKELY(s.len <= 32 && !(s.flags & TFSJSON_ENCODED) && (uintptr_t)s.buf <= last_32)) {
             char* const out = (char*)((uintptr_t)s.buf + copy);
             if (TFSJSON_SIMDJSON_LIKELY(copy_32(out, s.buf, (unsigned)s.len))) {
-                return std::string_view(out, (size_t)s.len);
+                return std::string_view(out, s.len);
             }
         }
 #endif
@@ -1445,7 +1445,7 @@ protected:
     }
     /* If this is a document, nothing is expected after the value */
     template<typename T> simdjson_inline simdjson_result<T> finish(const internal::place& v, const tfsjson_string& s, simdjson_result<T>&& x) noexcept {
-        if (!x.error() && !internal::access<Self>::is_end(v, s.buf + (size_t)s.len + (tfsjson_type(&s) == TFSJSON_STRING))) {
+        if (!x.error() && !internal::access<Self>::is_end(v, s.buf + s.len + (tfsjson_type(&s) == TFSJSON_STRING))) {
             return v.it->failed(v, TRAILING_CONTENT);
         }
         return std::move(x);
@@ -1847,7 +1847,7 @@ public:
     }
     /** Name as it is in the content */
     simdjson_inline raw_json_string key() const noexcept { return first; }
-    simdjson_inline std::string_view escaped_key() const noexcept { return std::string_view(first.s.buf, (size_t)first.s.len); }
+    simdjson_inline std::string_view escaped_key() const noexcept { return std::string_view(first.s.buf, first.s.len); }
     /** Same with the quotes and what is before the colon */
     std::string_view key_raw_json_token() const noexcept {
         const char* last = second.start();
@@ -1861,7 +1861,7 @@ public:
         SIMDJSON_TRY(unescaped_key(allow_replacement).get(x));
         return std::u8string_view((const char8_t*)x.data(), x.size());
     }
-    simdjson_inline std::u8string_view escaped_u8key() const noexcept { return std::u8string_view((const char8_t*)first.s.buf, (size_t)first.s.len); }
+    simdjson_inline std::u8string_view escaped_u8key() const noexcept { return std::u8string_view((const char8_t*)first.s.buf, first.s.len); }
 #endif
     simdjson_inline ondemand::value& value() & noexcept { return second; }
     simdjson_inline ondemand::value value() && noexcept { return second; }

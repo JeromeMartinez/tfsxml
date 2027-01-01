@@ -495,8 +495,8 @@ inline std::string decode_with_tfsxml(const std::string& value, bool isAttribute
     if (tfsxml_init(&p, xml.data(), (unsigned)xml.size(), 0) || tfsxml_next(&p, &n) || (isAttribute ? tfsxml_attr(&p, &n, &v) : tfsxml_value(&p, &v))) {
         return "no value";
     }
-    std::string out((size_t)v.len + 1, '\0'), other;
-    out.resize((size_t)tfsxml_decode_buffer(&out[0], v.len + 1, &v));
+    std::string out(v.len + 1, '\0'), other;
+    out.resize(tfsxml_decode_buffer(&out[0], v.len + 1, &v));
     tfsxml_decode(&other, &v, tfsxml_decode_string);
     return out == other ? out : "different with tfsxml_decode_buffer (" + out + ") and tfsxml_decode (" + other + ")";
 }

@@ -70,7 +70,7 @@ static size_t read_more(stream* s, const char* buf, size_t len) {
 
 /* Return 0 if there is nothing more to parse */
 static int refill(stream* s) {
-    const size_t old_len = (size_t)s->p.len;
+    const size_t old_len = s->p.len;
     const size_t len = read_more(s, s->p.buf, old_len);
     tfsxml_feed(&s->p, s->buf, len);
     if (len != old_len) {

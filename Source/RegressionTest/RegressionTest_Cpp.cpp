@@ -78,7 +78,7 @@ static void test_view(const String& plain, const String& encoded, const std::str
     /* All lengths, in any order */
     for (unsigned i = 0; i < 2000; i++) {
         const std::string end(i * 997 % 2000, 'c');
-        const std::string text = std::string(encoded.buf, static_cast<std::size_t>(encoded.len)) + end;
+        const std::string text = std::string(encoded.buf, encoded.len) + end;
         const std::string expected = decoded + end;
         String longer = encoded;
         longer.buf = text.data();

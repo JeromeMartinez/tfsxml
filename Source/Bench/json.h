@@ -122,15 +122,15 @@ namespace lib0
     /* Not inline, so the usual case is without function call, as with the other libraries */
     static NOINLINE void add_encoded(sink& Sink, char Type, const tfsjson_string& Value)
     {
-        char* const Data = Buffer.reserve((size_t)Value.len + 64);
-        Sink.add(Type, std::string_view(Data, (size_t)tfsjson_decode_buffer(Data, Value.len + 64, &Value)));
+        char* const Data = Buffer.reserve(Value.len + 64);
+        Sink.add(Type, std::string_view(Data, tfsjson_decode_buffer(Data, Value.len + 64, &Value)));
     }
     static void add(sink& Sink, char Type, const tfsjson_string& Value)
     {
         if (Value.flags & TFSJSON_ENCODED)
             add_encoded(Sink, Type, Value);
         else
-            Sink.add(Type, std::string_view(Value.buf, (size_t)Value.len));
+            Sink.add(Type, std::string_view(Value.buf, Value.len));
     }
     /* Return false if the content is truncated or refused */
     static bool level(tfsjson_parser& P, sink& Sink, int Depth)

@@ -23,40 +23,34 @@ SOFTWARE.
 */
 
 /*
- * Tiny Fast Streamable XML parser
+ * Tiny Fast Streamable JSON parser
  *
- * No allocation, no copy: returned strings point to the buffer provided by
- * the caller. Encoded content (entities, CDATA) is decoded only on request.
- *
- * Streaming: when a function returns 1 (need of more data), priv->buf and
- * priv->len are the part of the buffer not yet consumed by the parser. The
- * caller provides a new buffer starting with this part followed by more data,
- * sets priv->buf and priv->len to the new buffer and its length (priv->flags
- * must not be modified) and calls the same function again. Strings returned
- * before point to the previous buffer.
+ * Same principles as tfsxml: no allocation, no copy, returned strings point to
+ * the buffer provided by the caller, encoded content (escape sequences) is
+ * decoded only on request.
  *
  * C++11 or later: the same parser is also available as loops, see the end of
  * this file.
  */
 
-#ifndef TFSXML_H
-#define TFSXML_H
+#ifndef TFSJSON_H
+#define TFSJSON_H
 
 /* 64-bit integers: <stdint.h> is in the language only since C99 and C++11, else they are the ones of the compiler */
 #if (defined(__STDC_VERSION__) && __STDC_VERSION__ >= 199901L) \
     || (defined(__cplusplus) && __cplusplus >= 201103L) || (defined(_MSVC_LANG) && _MSVC_LANG >= 201103L)
     #include <stdint.h>
-    typedef int64_t tfsxml_int64;
-    typedef uint64_t tfsxml_uint64;
+    typedef int64_t tfsjson_int64;
+    typedef uint64_t tfsjson_uint64;
 #elif defined(__UINT64_TYPE__) /* GCC and Clang, same type as uint64_t */
-    __extension__ typedef __INT64_TYPE__ tfsxml_int64;
-    __extension__ typedef __UINT64_TYPE__ tfsxml_uint64;
+    __extension__ typedef __INT64_TYPE__ tfsjson_int64;
+    __extension__ typedef __UINT64_TYPE__ tfsjson_uint64;
 #elif defined(__GNUC__) || defined(__clang__)
-    __extension__ typedef long long tfsxml_int64;
-    __extension__ typedef unsigned long long tfsxml_uint64;
+    __extension__ typedef long long tfsjson_int64;
+    __extension__ typedef unsigned long long tfsjson_uint64;
 #elif defined(_MSC_VER) || defined(__BORLANDC__)
-    typedef __int64 tfsxml_int64;
-    typedef unsigned __int64 tfsxml_uint64;
+    typedef __int64 tfsjson_int64;
+    typedef unsigned __int64 tfsjson_uint64;
 #else
     #error "No 64-bit integer type available"
 #endif
@@ -67,71 +61,90 @@ extern "C"
 #endif /* __cplusplus */
 
 /** -------------------------------------------------------------------------
-        Splitting of the XML content in blocks
+        Splitting of the JSON content in blocks
 ------------------------------------------------------------------------- **/
 
 /** Parser
  *
  * @param buf    pointer to the part of the buffer not yet consumed by the parser
  * @param len    length of this part
- * @param flags, depth, checked  private data, can change between versions of the library
+ * @param flags, depth, known, after, types, strings  private data, can change between versions of the library
  *
- * @note use tfsxml_feed for providing more data
+ * @note use tfsjson_feed for providing more data
+ *
+ * @note this is not a validator, some malformed contents are accepted.
+ *       When malformed content is detected, functions return -1 and the parser no longer advances: what was already provided
+ *       is valid, the loops of the caller end, and priv->buf is at the malformed place (n->buf is NULL with tfsjson_next).
+ *       tfsjson_leave skips the end of the malformed element, for continuing with the following ones.
+ *       A closing bracket always closes the current level, even if it is not the expected one (e.g. "[1}")
+ *       or if it is after a comma (e.g. "[1,]")
+ *
+ * @note at most 1023 levels can be entered, tfsjson_enter returns -1 for the next one (as if it was not possible to enter).
+ *       It is then skipped by the next call, as any not entered element.
+ *       A skip is limited to 2^23 - 1 levels, functions return -1 and the parser no longer advances for deeper content
  */
-typedef struct tfsxml_parser {
-    const char*   buf;
-    unsigned      flags;
-    unsigned      depth;
-    tfsxml_uint64 len;
-    tfsxml_uint64 checked;
-} tfsxml_parser;
+typedef struct tfsjson_parser {
+    const char*    buf;
+    unsigned       flags;
+    unsigned       depth;
+    tfsjson_uint64 len;
+    tfsjson_uint64 known;
+    tfsjson_uint64 after;
+    unsigned       types;
+    unsigned       strings;
+} tfsjson_parser;
 
-/** Part of the content (name, attribute value...), it points to the buffer of the caller
+/** Part of the content (name, value), it points to the buffer of the caller
  *
  * @param buf    pointer to the content, not NUL terminated
  * @param len    length of the content
  * @param flags  private data, can change between versions of the library
  */
-typedef struct tfsxml_string {
-    const char*   buf;
-    tfsxml_uint64 len;
-    unsigned      flags;
-} tfsxml_string;
+typedef struct tfsjson_string {
+    const char*    buf;
+    tfsjson_uint64 len;
+    tfsjson_uint64 flags;
+} tfsjson_string;
 
-/** Bits of tfsxml_string::flags, one of them is set if the content is not the same after decoding. If none is set, buf and len are the decoded content */
-#define TFSXML_ENCODED 3u
+/** Bit of tfsjson_string::flags, set if the content is not the same after decoding. If not set, buf and len are the decoded content */
+#define TFSJSON_ENCODED 1u
 
-/** Type of what is provided by tfsxml_next */
-typedef enum tfsxml_type_t {
-    TFSXML_NONE        = 0,
-    TFSXML_ELEMENT     = 1,
-    TFSXML_COMMENT     = 2, /* <!-- text --> */
-    TFSXML_INSTRUCTION = 3, /* <?target data?> */
-    TFSXML_DECLARATION = 4  /* <!DOCTYPE ...> and other declarations */
-} tfsxml_type_t;
+/* Place of the type in tfsjson_string::flags, use tfsjson_type() */
+#define TFSJSON_TYPE_OFFSET 1
+#define TFSJSON_TYPE_MASK   7u
+
+/** Type of a value */
+typedef enum tfsjson_type_t {
+    TFSJSON_NONE    = 0,
+    TFSJSON_OBJECT  = 1,
+    TFSJSON_ARRAY   = 2,
+    TFSJSON_STRING  = 3,
+    TFSJSON_NUMBER  = 4,
+    TFSJSON_BOOLEAN = 5,
+    TFSJSON_NULL    = 6
+} tfsjson_type_t;
 
 /** Values returned by the functions of the parser */
-#define TFSXML_OK    0  /* Done, the result is available */
-#define TFSXML_END  -1  /* Not available: end of the current level, no more attribute, no value, malformed content... */
-#define TFSXML_MORE  1  /* More data is needed, see tfsxml_feed and tfsxml_finish */
+#define TFSJSON_OK    0  /* Done, the result is available */
+#define TFSJSON_END  -1  /* Not available: end of the current level, no more attribute, no value, malformed content... */
+#define TFSJSON_MORE  1  /* More data is needed, see tfsjson_feed and tfsjson_finish */
 
 /** Initialize the parser
  *
- * @param priv      pointer to a tfsxml_parser dedicated instance, private use by the parser
+ * @param priv      pointer to a tfsjson_parser dedicated instance, private use by the parser
  * @param buf       pointer to start of the buffer
  * @param len       length of the buffer
- * @param version   API version supported by the client
+ * @param version   API version supported by the client, must be 0
  *
- * @return  0 if the content may be XML (UTF-8 BOM and whitespaces are skipped, next byte is "<")
- *          -1 if the content is not XML, the version is not supported or a 32-bit program provides a length of 4 GiB or more
- *          1 if need of more data: the buffer has only a BOM (maybe not complete) and whitespaces,
- *          init must be called again with the whole content
+ * @return  0 if the parser is ready
+ *          -1 if the content is not JSON, the API version is not supported or a 32-bit program provides a length of 4 GiB or more
+ *          1 if need of more data (init must be called again, with the whole content)
  */
-int tfsxml_init(tfsxml_parser* priv, const void* buf, tfsxml_uint64 len, unsigned version);
+int tfsjson_init(tfsjson_parser* priv, const void* buf, tfsjson_uint64 len, unsigned version);
 
 /** Provide more data
  *
- * @param priv  pointer to a tfsxml_parser dedicated instance
+ * @param priv  pointer to a tfsjson_parser dedicated instance
  * @param buf   pointer to the new buffer: the priv->len bytes not yet consumed (at priv->buf) followed by the new data
  * @param len   length of the new buffer (not consumed bytes included)
  *
@@ -141,147 +154,113 @@ int tfsxml_init(tfsxml_parser* priv, const void* buf, tfsxml_uint64 len, unsigne
  * @note to be used when a function returned 1, then the same function must be called again
  * @note strings previously provided still point to the old buffer
  */
-int tfsxml_feed(tfsxml_parser* priv, const void* buf, tfsxml_uint64 len);
+int tfsjson_feed(tfsjson_parser* priv, const void* buf, tfsjson_uint64 len);
 
 /** Indicate that there is no more data after the current buffer
  *
- * @param priv  pointer to a tfsxml_parser dedicated instance
+ * @param priv  pointer to a tfsjson_parser dedicated instance
  *
  * @return  0 if the whole content is already parsed (only whitespaces may remain)
  *          1 if some content is not yet parsed or is not complete
  *
- * @note it can be called just after tfsxml_init if the buffer has the whole content, or later when the end of the data is known
+ * @note it can be called just after tfsjson_init if the buffer has the whole content, or later when the end of the data is known
  * @note then a function returns 1 only if the content is truncated:
- *       tfsxml_next returns -1 (with n->buf set to NULL) instead of 1 at the end of a complete content,
- *       tfsxml_text returns the text after the last element
+ *       tfsjson_next returns -1 (with n->buf set to NULL) instead of 1 at the end of a complete content,
+ *       tfsjson_value returns a number ended by the end of the buffer
  */
-int tfsxml_finish(tfsxml_parser* priv);
+int tfsjson_finish(tfsjson_parser* priv);
 
-/** Get next element or other content except an element value
+/** Get next element (member of an object, item of an array, or the root value)
  *
- * @param priv  pointer to a tfsxml_parser dedicated instance, private use by the parser
- * @param n  pointer to tfsxml_string instance receiving the element name or other content
+ * @param priv  pointer to a tfsjson_parser dedicated instance, private use by the parser
+ * @param n  pointer to tfsjson_string instance receiving the element name,
+ *           n->buf is NULL and n->len is 0 if the element has no name (item of an array, root value,
+ *           or malformed member of an object: "{1}" and "{\"a\"}" have a value without name)
  *
  * @return  0 if an element is available at the current level
- *          -1 if no element is available at the current level
+ *          -1 if no element is available at the current level, the parser is then at the upper level
  *          1 if need of more data
  *
- * @note n receives the element name, or for other content the content between "<" and ">":
- *       "?target data?" for processing instructions,
- *       "!-- text --" for comments,
- *       "!DOCTYPE ..." for other declarations (with its internal subset if any).
- *       Text and CDATA sections are skipped (see tfsxml_text for getting them).
- *       Content of the previous element is skipped if it was not entered.
- * @note when -1 is returned at the end of the current element, n receives the name in the end tag
+ * @note the type of the element value is available with tfsjson_type(n)
+ * @note the value of the previous element is skipped if it was not read
+ * @note when -1 is returned at the end of the current element, n receives the closing bracket ("}" or "]", without type),
+ *       n->buf is NULL if the content is refused
+ * @note same as tfsxml_next, what follows the root value is parsed (e.g. one JSON value per line),
+ *       so 1 is returned after the last root value, as more data may be available, or -1 if tfsjson_finish was called
  */
-int tfsxml_next(tfsxml_parser* priv, tfsxml_string* n);
+int tfsjson_next(tfsjson_parser* priv, tfsjson_string* n);
 
-/** Get the type of what is provided by tfsxml_next
+/** Get value of an element
  *
- * @param n  string filled by tfsxml_next when it returned 0
- *
- * @return  type of the corresponding content
- */
-tfsxml_type_t tfsxml_type(const tfsxml_string* n);
-#define TFSXML_TYPE_OFFSET 2 /* Place of the type in tfsxml_string::flags */
-#ifndef tfsxml_type
-    #define tfsxml_type(n) ((tfsxml_type_t)((n)->flags >> TFSXML_TYPE_OFFSET)) /* Without call */
-#endif
-
-/** Get the text before the next element or other content (mixed content)
- *
- * @param priv  pointer to a tfsxml_parser dedicated instance, private use by the parser
- * @param v  pointer to tfsxml_string instance receiving the text
- *
- * @return  0 if text is available (may contain only whitespaces)
- *          -1 if no text is available (next is an element, other content or the end of the current element)
- *          1 if need of more data (also at the end of the buffer if there is text without markup after it)
- *
- * @note CDATA sections are part of the text, tfsxml_decode removes their markup
- * @note same position as tfsxml_next: content of the previous element is skipped if it was not entered,
- *       call it before tfsxml_next for getting the text before each element and before the end of the current element
- */
-int tfsxml_text(tfsxml_parser* priv, tfsxml_string* v);
-
-/** Get next attribute of an element
- *
- * @param priv  pointer to a tfsxml_parser dedicated instance, private use by the parser
- * @param n  pointer to tfsxml_string instance receiving the attribute name
- * @param v  pointer to tfsxml_string instance receiving the attribute value
- *
- * @return  0 if an attribute is available for the current element
- *          -1 if no more attribute is available for the current element
- *          1 if need of more data
- *
- * @note available only just after tfsxml_next returned an element
- */
-int tfsxml_attr(tfsxml_parser* priv, tfsxml_string* n, tfsxml_string* v);
-
-/** Get next value of an element
- *
- * @param priv  pointer to a tfsxml_parser dedicated instance, private use by the parser
- * @param v  pointer to tfsxml_string instance receiving the value
+ * @param priv  pointer to a tfsjson_parser dedicated instance, private use by the parser
+ * @param v  pointer to tfsjson_string instance receiving the value (without quotes if it is a string)
  *
  * @return  0 if a value is available for the current element
  *          -1 if no value is available for the current element
  *          1 if need of more data
  *
- * @note the value is the content until the first sub-element, comment or processing instruction
- *       (CDATA sections are included), the rest of the element content is skipped by the next call
- * @note the value is available as soon as its end is known, even if the end of the element is not yet in the buffer
+ * @note an object or an array has no value, tfsjson_enter can still be called
+ * @note the end of a number is known only with the byte following it, so if the root value is a number
+ *       it must be followed by e.g. a line feed, or tfsjson_finish must be called
  */
-int tfsxml_value(tfsxml_parser* priv, tfsxml_string* v);
+int tfsjson_value(tfsjson_parser* priv, tfsjson_string* v);
 
-/** Enter in the element in order to get sub-elements
+/** Enter in the element (object or array) in order to get sub-elements
  *
- * @param priv  pointer to a tfsxml_parser dedicated instance, private use by the parser
+ * @param priv  pointer to a tfsjson_parser dedicated instance, private use by the parser
  *
  * @return  0 if it is possible to enter in an element
- *          -1 if it is not possible to enter in an element
- *          1 if need of more data
- *
- * @note at most 1023 levels can be entered, -1 is returned for the next one.
- *       It is then skipped by the next call, as any not entered element
+ *          -1 if it is not possible to enter in an element (tfsjson_value can still be called)
  */
-int tfsxml_enter(tfsxml_parser* priv);
+int tfsjson_enter(tfsjson_parser* priv);
 
 /** Leave the current parsed element (going to upper level)
  *
- * @param priv  pointer to a tfsxml_parser dedicated instance, private use by the parser
+ * @param priv  pointer to a tfsjson_parser dedicated instance, private use by the parser
  *
  * @return  0 if it is possible to leave an element
- *          -1 if it is not possible to leave an element (no element is entered)
+ *          -1 if it is not possible to leave an element
  *          1 if need of more data
  *
- * @note the current element is the one entered with tfsxml_enter, the rest of its content is skipped
+ * @note the current element is the one entered with tfsjson_enter, the rest of its content is skipped
+ * @note must not be called after tfsjson_next returned -1, the element is already left
  */
-int tfsxml_leave(tfsxml_parser* priv);
+int tfsjson_leave(tfsjson_parser* priv);
+
+/** Get the type of a value
+ *
+ * @param v  name provided by tfsjson_next or value provided by tfsjson_value
+ *
+ * @return  type of the corresponding value
+ */
+tfsjson_type_t tfsjson_type(const tfsjson_string* v);
+#define tfsjson_type(v) ((tfsjson_type_t)(((unsigned)(v)->flags >> TFSJSON_TYPE_OFFSET) & TFSJSON_TYPE_MASK)) /* Without call */
 
 /** -------------------------------------------------------------------------
-        Handling the encoded XML block
+        Handling the encoded JSON block
 ------------------------------------------------------------------------- **/
 
-/** Convert encoded XML block (attribute or value) to real content (encoded in UTF-8)
+/** Convert encoded JSON block (name or value) to real content (encoded in UTF-8)
  *
  * @param s         opaque data transmitted to func
- * @param v         XML content to decode
+ * @param v         JSON content to decode
  * @param func      append function that will receive blocks of decoded content
  *
  * @param func_s    string to append to
  * @param func_buf  decoded content
  * @param func_len  length of the decoded content (at most 1 GiB, a longer one is provided in several blocks)
  *
- * @note predefined entities, character references and CDATA sections are decoded,
- *       other content (including invalid references, and CDATA sections in attribute values) is kept as is
- * @note see tfsxml_decode_string C++ function for an example of usage
+ * @note content other than strings is provided as is
+ * @note invalid escape sequences are provided as is, lone surrogates are replaced by U+FFFD
+ * @note see tfsjson_decode_string C++ function for an example of usage
  */
-void tfsxml_decode(void* s, const tfsxml_string* v, void (*func)(void* func_s, const char* func_buf, unsigned func_len));
+void tfsjson_decode(void* s, const tfsjson_string* v, void (*func)(void* func_s, const char* func_buf, unsigned func_len));
 
-/** Convert encoded XML block (attribute or value) to real content (encoded in UTF-8) in a buffer
+/** Convert encoded JSON block (name or value) to real content (encoded in UTF-8) in a buffer
  *
  * @param buf   buffer receiving the decoded content followed by a NUL character
  * @param size  size of the buffer
- * @param v     XML content to decode
+ * @param v     JSON content to decode
  *
  * @return  length of the whole decoded content (without the NUL character), the content is truncated if it is not lower than size
  *
@@ -289,7 +268,7 @@ void tfsxml_decode(void* s, const tfsxml_string* v, void (*func)(void* func_s, c
  * @note the bytes of the buffer after the NUL character may be modified
  * @note the buffer must not be the parsed one
  */
-tfsxml_uint64 tfsxml_decode_buffer(char* buf, tfsxml_uint64 size, const tfsxml_string* v);
+tfsjson_uint64 tfsjson_decode_buffer(char* buf, tfsjson_uint64 size, const tfsjson_string* v);
 
 /** -------------------------------------------------------------------------
         Conversion to numbers and booleans
@@ -297,43 +276,43 @@ tfsxml_uint64 tfsxml_decode_buffer(char* buf, tfsxml_uint64 size, const tfsxml_s
 
 /** Convert to an integer
  *
- * @param v       content to convert (attribute or value)
+ * @param v       content to convert (name or value)
  * @param result  receives the value, not modified if the conversion is not possible
  *
  * @return  0 if the content is converted
  *          -1 if the content is not only an integer in base 10 (with optional sign and surrounding whitespaces) or if it is out of range
  *
- * @note "1.0" and "1e3" are not integers, see tfsxml_to_double
- * @note with references or CDATA sections, this function and the next ones accept at most 64 characters, surrounding whitespaces excluded
+ * @note content of strings is also converted, "1.0" and "1e3" are not integers, see tfsjson_to_double
+ * @note with escape sequences, this function and the next ones accept at most 64 characters, surrounding whitespaces excluded
  */
-int tfsxml_to_int64(const tfsxml_string* v, tfsxml_int64* result);
-int tfsxml_to_uint64(const tfsxml_string* v, tfsxml_uint64* result);
+int tfsjson_to_int64(const tfsjson_string* v, tfsjson_int64* result);
+int tfsjson_to_uint64(const tfsjson_string* v, tfsjson_uint64* result);
 
 /** Convert to a floating point number
  *
- * @param v       content to convert (attribute or value)
+ * @param v       content to convert (name or value)
  * @param result  receives the nearest value, not modified if the conversion is not possible
  *
  * @return  0 if the content is converted
  *          -1 if the content is not only a number (with optional surrounding whitespaces) or if it is too big
  *
  * @note does not depend on the locale, the decimal separator is always "."
- * @note with TFSXML_NO_LIBC, the last digits may be different if the number has more than 15 digits or a big exponent
+ * @note with TFSJSON_NO_LIBC, the last digits may be different if the number has more than 15 digits or a big exponent
  */
-int tfsxml_to_double(const tfsxml_string* v, double* result);
+int tfsjson_to_double(const tfsjson_string* v, double* result);
 
 /** Convert to a boolean
  *
- * @param v       content to convert (attribute or value)
- * @param result  receives 1 ("true" or "1") or 0 ("false" or "0"), not modified if the conversion is not possible
+ * @param v       content to convert (name or value)
+ * @param result  receives 1 ("true") or 0 ("false"), not modified if the conversion is not possible
  *
  * @return  0 if the content is converted
  *          -1 if the content is not a boolean
  */
-int tfsxml_to_bool(const tfsxml_string* v, int* result);
+int tfsjson_to_bool(const tfsjson_string* v, int* result);
 
 /** -------------------------------------------------------------------------
-        Helper functions related to tfsxml_string
+        Helper functions related to tfsjson_string
 ------------------------------------------------------------------------- **/
 
 /** Test if a content is equal to a string
@@ -343,7 +322,7 @@ int tfsxml_to_bool(const tfsxml_string* v, int* result);
  *
  * @return  1 if the decoded content is equal to b, else 0 (also if a.buf is NULL)
  */
-int tfsxml_equal(tfsxml_string a, const char* b);
+int tfsjson_equal(tfsjson_string a, const char* b);
 
 /** Compare two strings
  *
@@ -351,8 +330,9 @@ int tfsxml_equal(tfsxml_string a, const char* b);
  * @param b  string to compare
  *
  * @note similar to C strcmp function
+ * @note a is compared as is, without decoding of escape sequences
  */
-int tfsxml_strcmp_charp(tfsxml_string a, const char* b);
+int tfsjson_strcmp_charp(tfsjson_string a, const char* b);
 
 /** Compare two strings
  *
@@ -361,59 +341,21 @@ int tfsxml_strcmp_charp(tfsxml_string a, const char* b);
  * @param n  maximum number of characters to compare
  *
  * @note similar to C strncmp function
+ * @note a is compared as is, without decoding of escape sequences
  */
-int tfsxml_strncmp_charp(tfsxml_string a, const char* b, tfsxml_uint64 n);
+int tfsjson_strncmp_charp(tfsjson_string a, const char* b, tfsjson_uint64 n);
 
 /** Locate substring
  *
  * @param a  string to be scanned
  * @param b  substring to match
  *
- * @return  a from the first occurrence of b, or a string with NULL buf and 0 len if b is not found
+ * @return  a starting from the substring, with buf set to NULL and len set to 0 if not found
  *
  * @note similar to C strstr function
+ * @note a is scanned as is, without decoding of escape sequences
  */
-tfsxml_string tfsxml_strstr_charp(tfsxml_string a, const char* b);
-
-/** -------------------------------------------------------------------------
-        Helper functions related to namespaces in names
-------------------------------------------------------------------------- **/
-
-/** Local name of an element or attribute name (name without namespace prefix)
- *
- * @param a  name (e.g. "dc:title")
- *
- * @return  part of a after the last ":" (e.g. "title"), or a if there is no ":"
- */
-tfsxml_string tfsxml_local_name(tfsxml_string a);
-
-/** Namespace prefix of an element or attribute name
- *
- * @param a  name (e.g. "dc:title")
- *
- * @return  part of a before the last ":" (e.g. "dc", empty for ":title"),
- *          or a string with NULL buf and 0 len if there is no ":"
- */
-tfsxml_string tfsxml_prefix(tfsxml_string a);
-
-/** Compare the local name of a name with a string
- *
- * @param a  name (e.g. "dc:title" or "title")
- * @param b  local name (e.g. "title")
- *
- * @note similar to C strcmp function, with the local name of a (see tfsxml_local_name)
- */
-int tfsxml_strcmp_local_charp(tfsxml_string a, const char* b);
-
-/** Compare the namespace prefix of a name with a string
- *
- * @param a  name (e.g. "dc:title")
- * @param b  namespace prefix without ":" (e.g. "dc"), "" for a name without prefix
- *
- * @note similar to C strcmp function, with the prefix of a (see tfsxml_prefix)
- * @note the prefix is compared, not the namespace URI it is bound to (namespaces are not processed)
- */
-int tfsxml_strcmp_prefix_charp(tfsxml_string a, const char* b);
+tfsjson_string tfsjson_strstr_charp(tfsjson_string a, const char* b);
 
 #ifdef __cplusplus
 }
@@ -422,76 +364,76 @@ int tfsxml_strcmp_prefix_charp(tfsxml_string a, const char* b);
 #ifdef __cplusplus
 #include <string>
 
-inline void tfsxml_decode_string(void* d, const char* buf, unsigned len) { static_cast<std::string*>(d)->append(buf, len); }
+inline void tfsjson_decode_string(void* d, const char* buf, unsigned len) { static_cast<std::string*>(d)->append(buf, len); }
 
 /* Decoded content at this place of s, which is cut after it. There is no filling with zeros before the decoding with C++23 */
-inline void tfsxml_decode_at(std::string& s, std::string::size_type place, const tfsxml_string& b) {
+inline void tfsjson_decode_at(std::string& s, std::string::size_type place, const tfsjson_string& b) {
     const std::string::size_type size = static_cast<std::string::size_type>(b.len) + 1;
 #ifdef __cpp_lib_string_resize_and_overwrite
-    s.resize_and_overwrite(place + size, [&](char* buf, std::string::size_type) { return place + static_cast<std::string::size_type>(tfsxml_decode_buffer(buf + place, size, &b)); });
+    s.resize_and_overwrite(place + size, [&](char* buf, std::string::size_type) { return place + static_cast<std::string::size_type>(tfsjson_decode_buffer(buf + place, size, &b)); });
 #else
     s.resize(place + size);
-    s.resize(place + static_cast<std::string::size_type>(tfsxml_decode_buffer(&s[place], size, &b)));
+    s.resize(place + static_cast<std::string::size_type>(tfsjson_decode_buffer(&s[place], size, &b)));
 #endif
 }
 
-/** Convert encoded XML block (attribute or value) to real content (encoded in UTF-8)
+/** Convert encoded JSON block (name or value) to real content (encoded in UTF-8)
  *
  * @param s  string which will be appended with the decoded content
- * @param b  XML content to decode
+ * @param b  JSON content to decode
  */
-inline void tfsxml_decode(std::string& s, const tfsxml_string& b) {
-    if (b.flags & TFSXML_ENCODED) {
-        tfsxml_decode_at(s, s.size(), b);
+inline void tfsjson_decode(std::string& s, const tfsjson_string& b) {
+    if (b.flags & TFSJSON_ENCODED) {
+        tfsjson_decode_at(s, s.size(), b);
     }
     else if (b.len) {
         s.append(b.buf, static_cast<std::string::size_type>(b.len));
     }
 }
 
-/** Convert encoded XML block (attribute or value) to real content (encoded in UTF-8)
+/** Convert encoded JSON block (name or value) to real content (encoded in UTF-8)
  *
- * @param b  XML content to decode
+ * @param b  JSON content to decode
  * @return  decoded content
  */
-inline std::string tfsxml_decode(const tfsxml_string& b) {
-    if (b.len && !(b.flags & TFSXML_ENCODED)) {
+inline std::string tfsjson_decode(const tfsjson_string& b) {
+    if (b.len && !(b.flags & TFSJSON_ENCODED)) {
         return std::string(b.buf, static_cast<std::string::size_type>(b.len));
     }
     std::string s;
-    tfsxml_decode(s, b);
+    tfsjson_decode(s, b);
     return s;
 }
 
 #if __cplusplus >= 201103L || (defined(_MSVC_LANG) && _MSVC_LANG >= 201103L)
 
 /** -------------------------------------------------------------------------
-        C++11: the XML content as loops
+        C++11: the JSON content as loops
 ------------------------------------------------------------------------- **/
 
 /*
  * No allocation except in str(), and in view() for a long content to decode
  *
- * tfsxml::document doc(buf, len);
- * for (auto library : doc) {
- *     for (auto book : library) {
- *         if (book.name() != "book") {
+ * tfsjson::document doc(buf, len);
+ * for (auto root : doc) {
+ *     for (auto books : root) {
+ *         if (books.name() != "books") {
  *             continue;
  *         }
- *         for (auto a : book.attributes()) {
- *             if (a.name == "id") {
- *                 id = a.value.get<int>();
- *             }
- *         }
- *         for (auto field : book) {
- *             if (field.name() == "title") {
- *                 title = field.value().str();
+ *         for (auto book : books) {
+ *             for (auto field : book) {
+ *                 if (field.name() == "id") {
+ *                     id = field.value().get<int>();
+ *                 }
+ *                 else if (field.name() == "title") {
+ *                     title = field.value().str();
+ *                 }
  *             }
  *         }
  *     }
  * }
  * if (!doc.is_complete()) {
- *     // Truncated
+ *     // Truncated or malformed
  * }
  *
  * The content is parsed only once, during the loops: an element can be used only until the next one is requested,
@@ -509,7 +451,14 @@ inline std::string tfsxml_decode(const tfsxml_string& b) {
     #include <string_view>
 #endif
 
-namespace tfsxml
+/* The most usual case has no jump */
+#if defined(__GNUC__)
+    #define TFSJSON_LIKELY(x) __builtin_expect(!!(x), 1)
+#else
+    #define TFSJSON_LIKELY(x) (x)
+#endif
+
+namespace tfsjson
 {
 
 #if __cplusplus >= 201703L || (defined(_MSVC_LANG) && _MSVC_LANG >= 201703L)
@@ -585,20 +534,20 @@ private:
 };
 
 /** Part of the content, not decoded, it can be provided to the C functions */
-class string : public tfsxml_string {
+class string : public tfsjson_string {
 public:
-    string() : tfsxml_string() {}
+    string() : tfsjson_string() {}
     /* Not the default copy: a trivial one is done in registers with a read of len and flags at once just after they are written
      * one by one, which is slow */
-    string(const tfsxml_string& s) { set(s); }
-    string(const string& s) : tfsxml_string() { set(s); }
+    string(const tfsjson_string& s) { set(s); }
+    string(const string& s) : tfsjson_string() { set(s); }
     string& operator=(const string& s) { set(s); return *this; }
 
     /** true if there is a content, even if it is empty */
     explicit operator bool() const { return buf != nullptr; }
 
     /** Comparison of the decoded content, without allocation */
-    bool operator==(const char* s) const { return is_encoded() ? tfsxml_equal(*this, s) != 0 : is_same(s, std::strlen(s)); }
+    bool operator==(const char* s) const { return is_encoded() ? tfsjson_equal(*this, s) != 0 : is_same(s, std::strlen(s)); }
     bool operator!=(const char* s) const { return !(*this == s); }
     bool operator==(const std::string& s) const { return *this == string_view(s.data(), s.size()); }
     bool operator!=(const std::string& s) const { return !(*this == s); }
@@ -606,7 +555,7 @@ public:
     bool operator!=(const string_view& s) const { return !(*this == s); }
 
     /** true if the content is not the same after decoding (escaped characters...) */
-    bool is_encoded() const { return (flags & TFSXML_ENCODED) != 0; }
+    bool is_encoded() const { return (flags & TFSJSON_ENCODED) != 0; }
 
     /** Decoded content, without copy if there is nothing to decode (most of cases), else decoded in the provided buffer
      *
@@ -615,28 +564,28 @@ public:
      */
     template<typename View = string_view>
     View view(buffer& decoded) const {
-        if (!is_encoded()) {
+        if (TFSJSON_LIKELY(!is_encoded())) {
             return View(buf, static_cast<std::size_t>(len));
         }
-        char* const s = decoded.reserve(static_cast<std::size_t>(len) + 64); /* tfsxml_decode_buffer() is faster with 64 bytes after the content */
-        const tfsxml_uint64 size = tfsxml_decode_buffer(s, len + 64, this);
+        char* const s = decoded.reserve(static_cast<std::size_t>(len) + 64); /* tfsjson_decode_buffer() is faster with 64 bytes after the content */
+        const tfsjson_uint64 size = tfsjson_decode_buffer(s, len + 64, this);
         return View(s, static_cast<std::size_t>(size));
     }
 
     /** Same with a std::string, slower */
     template<typename View = string_view>
     View view(std::string& decoded) const {
-        if (!is_encoded()) {
+        if (TFSJSON_LIKELY(!is_encoded())) {
             return View(buf, static_cast<std::size_t>(len));
         }
-        tfsxml_decode_at(decoded, 0, *this);
+        tfsjson_decode_at(decoded, 0, *this);
         return View(decoded.data(), decoded.size());
     }
     template<typename View = string_view, typename Temporary>
     View view(const Temporary&&) const = delete; /* The decoded content would not be kept */
 
     /** Decoded content, as a copy */
-    std::string str() const { return tfsxml_decode(*this); }
+    std::string str() const { return tfsjson_decode(*this); }
 
     /** Content as is, without decoding */
     template<typename View = string_view>
@@ -654,7 +603,7 @@ public:
     T get(T default_value = T{}) const { to(default_value); return default_value; }
 
 private:
-    void set(const tfsxml_string& s) { buf = s.buf; len = s.len; flags = s.flags; }
+    void set(const tfsjson_string& s) { buf = s.buf; len = s.len; flags = s.flags; }
 
     bool is_same(const char* s, std::size_t size) const { return len == size && (size ? !std::memcmp(buf, s, size) : buf != nullptr); }
 
@@ -672,7 +621,7 @@ private:
     }
     bool is_same_decoded(const string_view& s) const {
         comparison c = {s, true};
-        tfsxml_decode(&c, this, compare);
+        tfsjson_decode(&c, this, compare);
         return c.is_same && c.s.empty();
     }
 
@@ -686,7 +635,7 @@ private:
     template<typename T>
     bool convert(T& value, std::integral_constant<int, is_bool>) const {
         int result;
-        if (tfsxml_to_bool(this, &result)) {
+        if (tfsjson_to_bool(this, &result)) {
             return false;
         }
         value = result != 0;
@@ -694,8 +643,8 @@ private:
     }
     template<typename T>
     bool convert(T& value, std::integral_constant<int, is_signed>) const {
-        tfsxml_int64 result;
-        if (tfsxml_to_int64(this, &result) || result < (std::numeric_limits<T>::min)() || result > (std::numeric_limits<T>::max)()) {
+        tfsjson_int64 result;
+        if (tfsjson_to_int64(this, &result) || result < (std::numeric_limits<T>::min)() || result > (std::numeric_limits<T>::max)()) {
             return false;
         }
         value = static_cast<T>(result);
@@ -703,20 +652,21 @@ private:
     }
     template<typename T>
     bool convert(T& value, std::integral_constant<int, is_unsigned>) const {
-        tfsxml_uint64 result;
-        if (tfsxml_to_uint64(this, &result) || result > (std::numeric_limits<T>::max)()) {
+        tfsjson_uint64 result;
+        if (tfsjson_to_uint64(this, &result) || result > (std::numeric_limits<T>::max)()) {
             return false;
         }
         value = static_cast<T>(result);
         return true;
     }
+    bool convert(double& value, std::integral_constant<int, is_float>) const { return !tfsjson_to_double(this, &value); }
     template<typename T>
     bool convert(T& value, std::integral_constant<int, is_float>) const {
         /* A value a bit higher than the maximum is rounded to it, e.g. "3.4028235e38", the usual text for the maximum of float */
         const T max = (std::numeric_limits<T>::max)();
         const double half_digit = static_cast<double>(std::numeric_limits<T>::epsilon() / 4);
         double result;
-        if (tfsxml_to_double(this, &result) || result > max * (1 + half_digit) || result < -max * (1 + half_digit)) {
+        if (tfsjson_to_double(this, &result) || result > max * (1 + half_digit) || result < -max * (1 + half_digit)) {
             return false;
         }
         value = result > max ? max : result < -max ? -max : static_cast<T>(result);
@@ -727,60 +677,17 @@ private:
 class document;
 class iterator;
 
-struct attribute {
-    string name;
-    string value;
-};
-
-/** Iterator on the attributes of an element */
-class attribute_iterator {
-public:
-    typedef std::input_iterator_tag iterator_category;
-    typedef attribute               value_type;
-    typedef std::ptrdiff_t          difference_type;
-    typedef const attribute*        pointer;
-    typedef const attribute&        reference;
-
-    attribute_iterator() : doc(nullptr), id(0) {}
-    attribute_iterator(document* doc_, unsigned id_) : doc(doc_), id(id_) { ++*this; }
-
-    reference operator*() const { return a; }
-    pointer operator->() const { return &a; }
-    inline attribute_iterator& operator++();
-    bool operator==(const attribute_iterator& i) const { return doc == i.doc; } /* Only for comparison with the end */
-    bool operator!=(const attribute_iterator& i) const { return doc != i.doc; }
-
-private:
-    document* doc;
-    unsigned  id;
-    attribute a;
-};
-
-class attribute_range {
-public:
-    attribute_range(document* doc_, unsigned id_) : doc(doc_), id(id_) {}
-    inline attribute_iterator begin() const;
-    attribute_iterator end() const { return attribute_iterator(); }
-
-private:
-    document* doc;
-    unsigned  id;
-};
-
 /** Element provided by a loop on a document or on an element. A loop on an element provides its sub-elements */
 class element {
 public:
-    element() : doc(nullptr), id(0) {}
+    element() : doc(nullptr), position(nullptr) {}
 
-    /** Name of the element, or content of a comment, processing instruction or declaration (see tfsxml_next and type()) */
+    /** Name, without content (see string::operator bool) if it is not a member of an object */
     const string& name() const { return n; }
-    tfsxml_type_t type() const { return static_cast<tfsxml_type_t>(n.flags >> TFSXML_TYPE_OFFSET); }
+    tfsjson_type_t type() const { return static_cast<tfsjson_type_t>((static_cast<unsigned>(n.flags) >> TFSJSON_TYPE_OFFSET) & TFSJSON_TYPE_MASK); }
 
-    /** Value, without content (see string::operator bool) if the element has no content ("<a/>") or if already read */
+    /** Value, without content (see string::operator bool) if it is an object or an array or if already read */
     inline string value() const;
-
-    /** Attributes, they can be read only once and before the value or the sub-elements */
-    attribute_range attributes() const { return attribute_range(doc, id); }
 
     /** Sub-elements, they can be read only once */
     inline iterator begin() const;
@@ -788,9 +695,10 @@ public:
 
 private:
     friend class iterator;
-    document* doc;
-    unsigned  id; /* The parser is on this element if it is the same as the one of the document */
-    string    n;
+    /* doc and position are not side by side, else ARM64 compilers read both at once, which is slow just after the write of position */
+    document*   doc;
+    string      n;
+    const char* position; /* The parser is on this element if it is still at this position */
 };
 
 /** Iterator on elements having the same parent, or on the root ones */
@@ -816,7 +724,7 @@ private:
     element  e;
 };
 
-/** Document, a loop on it provides the root element, and the comments and other content around it */
+/** Document, a loop on it provides the root elements (usually a single one) */
 class document {
 public:
     document(const void* data, std::size_t size) { init(data, size); }
@@ -825,66 +733,69 @@ public:
     document(const document&) = delete;
     document& operator=(const document&) = delete;
 
-    /** false if the content is not XML */
+    /** false if the content is not JSON */
     explicit operator bool() const { return !init_result; }
 
-    /** true if the whole content was parsed, false if it is truncated or if the loop on the document was not done until its end */
-    bool is_complete() { return !init_result && !tfsxml_finish(&p); }
+    /** true if the whole content was parsed, false if it is truncated, if malformed content was found in the entered elements or if the loop on the document was not done until its end */
+    bool is_complete() { return !init_result && !is_malformed && !tfsjson_finish(&p); }
 
     iterator begin() { return init_result ? iterator() : iterator(this, p.depth); }
     iterator end() { return iterator(); }
 
     /** Access to the parser, for using the C functions */
-    tfsxml_parser* parser() { return &p; }
+    tfsjson_parser* parser() { return &p; }
 
 private:
     friend class element;
     friend class iterator;
-    friend class attribute_iterator;
-    friend class attribute_range;
 
     void init(const void* data, std::size_t size) {
-        id = 0;
-        init_result = tfsxml_init(&p, data, size, 0);
+        is_malformed = false;
+        init_result = tfsjson_init(&p, data, size, 0);
         if (!init_result) {
-            tfsxml_finish(&p);
+            tfsjson_finish(&p);
         }
     }
 
     /* Next element at a level, the deeper ones are left */
     bool next(unsigned level, string& n) {
-        id++;
-        if (p.depth != level && !leave(level)) {
-            return false;
-        }
-        return !tfsxml_next(&p, &n);
+        const int result = TFSJSON_LIKELY(p.depth == level) ? tfsjson_next(&p, &n) : next_after_leave(level, n);
+        return TFSJSON_LIKELY(!result) || end_of_level(result, level, n);
     }
 
-    /* Leave the levels deeper than level, false if it is not possible or if this level is already left */
-    bool leave(unsigned level) {
+    /* The level is not the current one */
+    int next_after_leave(unsigned level, string& n) {
         while (p.depth > level) {
-            if (tfsxml_leave(&p)) {
-                return false;
+            if (tfsjson_leave(&p)) {
+                return TFSJSON_MORE;
             }
         }
-        return p.depth == level;
+        return p.depth < level ? TFSJSON_MORE : tfsjson_next(&p, &n);
     }
 
-    tfsxml_parser p;
-    unsigned      id; /* Current element */
+    /* No more element, always false */
+    bool end_of_level(int result, unsigned level, const string& n) {
+        if (result == TFSJSON_END && (n.buf ? p.depth == level : p.len != 0)) {
+            is_malformed = true; /* The level is not left */
+        }
+        return false;
+    }
+
+    tfsjson_parser p;
     int           init_result;
+    bool          is_malformed;
 };
 
 inline string element::value() const {
     string v;
-    if (doc && doc->id == id && tfsxml_value(&doc->p, &v)) {
+    if (TFSJSON_LIKELY(doc && doc->p.buf == position) && !TFSJSON_LIKELY(!tfsjson_value(&doc->p, &v))) {
         v = string();
     }
     return v;
 }
 
 inline iterator element::begin() const {
-    if (!doc || doc->id != id || tfsxml_enter(&doc->p)) {
+    if (!TFSJSON_LIKELY(doc && doc->p.buf == position && !tfsjson_enter(&doc->p))) {
         return iterator();
     }
     return iterator(doc, doc->p.depth);
@@ -900,7 +811,7 @@ inline iterator::iterator(document* doc, unsigned level_) : level(level_) {
 inline iterator& iterator::operator++() {
     document* doc = e.doc;
     if (doc->next(level, e.n)) {
-        e.id = doc->id;
+        e.position = doc->p.buf;
     }
     else {
         e.doc = nullptr;
@@ -908,17 +819,9 @@ inline iterator& iterator::operator++() {
     return *this;
 }
 
-/* Most usual case first: no attribute before the end of the start tag */
-inline attribute_iterator attribute_range::begin() const { return doc && (!doc->p.len || *doc->p.buf != '>') ? attribute_iterator(doc, id) : attribute_iterator(); }
-
-inline attribute_iterator& attribute_iterator::operator++() {
-    if (doc->id != id || tfsxml_attr(&doc->p, &a.name, &a.value)) {
-        doc = nullptr;
-    }
-    return *this;
-}
-
 } /* namespace */
+
+#undef TFSJSON_LIKELY
 
 #endif /* C++11 */
 

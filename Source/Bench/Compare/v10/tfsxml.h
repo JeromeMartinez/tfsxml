@@ -95,7 +95,7 @@ typedef struct tfsxml_parser {
 typedef struct tfsxml_string {
     const char*   buf;
     tfsxml_uint64 len;
-    tfsxml_uint64 flags;
+    tfsxml_uint64 flags; /* 64 bits: all the bytes are written, so a copy of the string does not wait for them */
 } tfsxml_string;
 
 /** Bits of tfsxml_string::flags, one of them is set if the content is not the same after decoding. If none is set, buf and len are the decoded content */
@@ -185,7 +185,7 @@ int tfsxml_next(tfsxml_parser* priv, tfsxml_string* n);
 tfsxml_type_t tfsxml_type(const tfsxml_string* n);
 #define TFSXML_TYPE_OFFSET 2 /* Place of the type in tfsxml_string::flags */
 #ifndef tfsxml_type
-    #define tfsxml_type(n) ((tfsxml_type_t)((n)->flags >> TFSXML_TYPE_OFFSET)) /* Without call */
+    #define tfsxml_type(n) ((tfsxml_type_t)((unsigned)(n)->flags >> TFSXML_TYPE_OFFSET)) /* Without call */
 #endif
 
 /** Get the text before the next element or other content (mixed content)
@@ -774,7 +774,7 @@ public:
 
     /** Name of the element, or content of a comment, processing instruction or declaration (see tfsxml_next and type()) */
     const string& name() const { return n; }
-    tfsxml_type_t type() const { return static_cast<tfsxml_type_t>(n.flags >> TFSXML_TYPE_OFFSET); }
+    tfsxml_type_t type() const { return static_cast<tfsxml_type_t>(static_cast<unsigned>(n.flags) >> TFSXML_TYPE_OFFSET); }
 
     /** Value, without content (see string::operator bool) if the element has no content ("<a/>") or if already read */
     inline string value() const;

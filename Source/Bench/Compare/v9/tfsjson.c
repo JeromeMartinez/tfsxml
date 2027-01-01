@@ -900,7 +900,7 @@ static TFSJSON_GENERIC int tfsjson_next_generic(tfsjson_parser* priv, tfsjson_st
 
     n->buf = NULL;
     n->len = 0;
-    n->flags = 0; n->reserved = 0;
+    n->flags = 0;
 
     /* Skipping previous element, or finishing to leave the upper one, if needed */
     if (priv->flags & (TFSJSON_FLAG_IS_PENDING | TFSJSON_IS_SKIPPING)) {
@@ -938,7 +938,7 @@ static TFSJSON_GENERIC int tfsjson_next_generic(tfsjson_parser* priv, tfsjson_st
     if (*p == '}' || *p == ']') {
         n->buf = p;
         n->len = 1;
-        n->flags = comma; n->reserved = 0;
+        n->flags = comma;
         tfsjson_next_char(priv);
         if (priv->depth >= TFSJSON_DEPTH_ONE) {
             tfsjson_leave_level(priv);
@@ -991,10 +991,10 @@ static TFSJSON_GENERIC int tfsjson_next_generic(tfsjson_parser* priv, tfsjson_st
     if (type == TFSJSON_NONE) {
         n->buf = NULL;
         n->len = 0;
-        n->flags = 0; n->reserved = 0;
+        n->flags = 0;
         return -1; /* Malformed */
     }
-    n->flags = flags | type << TFSJSON_TYPE_OFFSET; n->reserved = 0;
+    n->flags = flags | type << TFSJSON_TYPE_OFFSET;
     tfsjson_move(priv, p);
     priv->flags |= TFSJSON_FLAG_IS_PENDING;
     priv->known = 0;
@@ -1091,7 +1091,7 @@ static TFSJSON_INLINE const char* tfsjson_short_spaces(const tfsjson_parser* pri
 static TFSJSON_INLINE int tfsjson_close(tfsjson_parser* priv, tfsjson_string* n, const char* p) {
     n->buf = p;
     n->len = 1;
-    n->flags = 0; n->reserved = 0;
+    n->flags = 0;
     tfsjson_move(priv, p + 1);
     tfsjson_leave_level(priv);
     return -1;
@@ -1175,7 +1175,7 @@ static int tfsjson_next_short(tfsjson_parser* priv, tfsjson_string* n, const cha
     if (type == TFSJSON_NONE) {
         return (c | 0x20) == '}' && !n->buf && *priv->buf != ',' ? tfsjson_close(priv, n, p) : tfsjson_next_generic(priv, n);
     }
-    n->flags = type << TFSJSON_TYPE_OFFSET; n->reserved = 0;
+    n->flags = type << TFSJSON_TYPE_OFFSET;
     tfsjson_move(priv, p);
     priv->flags = TFSJSON_FLAG_IS_PENDING;
 #ifdef TFSJSON_AVX2
@@ -1248,7 +1248,7 @@ TFSJSON_AVX2 static int tfsjson_next_avx2(tfsjson_parser* priv, tfsjson_string* 
         if (type == TFSJSON_NONE) {
             return tfsjson_next_generic(priv, n);
         }
-        n->flags = type << TFSJSON_TYPE_OFFSET; n->reserved = 0;
+        n->flags = type << TFSJSON_TYPE_OFFSET;
         tfsjson_move(priv, p);
         priv->flags = TFSJSON_FLAG_IS_PENDING;
         priv->known = quotes;
@@ -1280,7 +1280,7 @@ TFSJSON_AVX2 static int tfsjson_next_string_avx2(tfsjson_parser* priv, tfsjson_s
     }
     n->buf = NULL;
     n->len = 0;
-    n->flags = (unsigned)TFSJSON_STRING << TFSJSON_TYPE_OFFSET; n->reserved = 0;
+    n->flags = (unsigned)TFSJSON_STRING << TFSJSON_TYPE_OFFSET;
     tfsjson_move(priv, p + start);
     priv->flags = TFSJSON_FLAG_IS_PENDING;
     priv->known = quotes >> start;
@@ -1412,7 +1412,7 @@ static TFSJSON_GENERIC int tfsjson_value_generic(tfsjson_parser* priv, tfsjson_s
         }
     }
 
-    v->flags = flags | type << TFSJSON_TYPE_OFFSET; v->reserved = 0;
+    v->flags = flags | type << TFSJSON_TYPE_OFFSET;
     tfsjson_move(priv, p);
     priv->flags = (priv->flags & TFSJSON_FLAG_NO_TYPE) | TFSJSON_FLAG_NEED_COMMA;
     return 0;
@@ -1435,7 +1435,7 @@ TFSJSON_AVX2 static int tfsjson_value_avx2(tfsjson_parser* priv, tfsjson_string*
             p += tfsjson_first_bit(quotes);
             v->buf = priv->buf + 1;
             v->len = (size_t)(p - priv->buf) - 1;
-            v->flags = (unsigned)TFSJSON_STRING << TFSJSON_TYPE_OFFSET | (all ? TFSJSON_FLAG_MUST_BE_DECODED : 0); v->reserved = 0;
+            v->flags = (unsigned)TFSJSON_STRING << TFSJSON_TYPE_OFFSET | (all ? TFSJSON_FLAG_MUST_BE_DECODED : 0);
             if (priv->types & 1) {
                 priv->strings = v->len < 62; /* Else its end would not be found with its start */
             }
@@ -1487,7 +1487,7 @@ end_found:
 #endif
     v->buf = priv->buf + 1;
     v->len = (size_t)(p - priv->buf) - 1;
-    v->flags = (unsigned)TFSJSON_STRING << TFSJSON_TYPE_OFFSET | flags; v->reserved = 0;
+    v->flags = (unsigned)TFSJSON_STRING << TFSJSON_TYPE_OFFSET | flags;
     tfsjson_move(priv, p + 1);
     priv->flags = TFSJSON_FLAG_NEED_COMMA;
     return 0;
@@ -1518,9 +1518,9 @@ int tfsjson_value(tfsjson_parser* priv, tfsjson_string* v) {
             }
 #endif
             if (TFSJSON_LIKELY(p[len + 1] == '"')) {
-                v->buf = p + 1;
+                *(const char* volatile*)&v->buf = p + 1;
                 v->len = len;
-                v->flags = (unsigned)TFSJSON_STRING << TFSJSON_TYPE_OFFSET; v->reserved = 0;
+                v->flags = (unsigned)TFSJSON_STRING << TFSJSON_TYPE_OFFSET;
                 priv->buf = p + len + 2;
                 priv->len -= len + 2;
                 priv->flags = TFSJSON_FLAG_NEED_COMMA;
@@ -1598,9 +1598,9 @@ int tfsjson_value(tfsjson_parser* priv, tfsjson_string* v) {
             len = 3 + is_false;
             flags = types[i];
         }
-        v->buf = p;
+        *(const char* volatile*)&v->buf = p;
         v->len = len + 1;
-        v->flags = flags; v->reserved = 0;
+        v->flags = flags;
         priv->buf = p + len + 1;
         priv->len -= len + 1;
         priv->flags = TFSJSON_FLAG_NEED_COMMA;

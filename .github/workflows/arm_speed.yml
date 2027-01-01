@@ -11,7 +11,7 @@ jobs:
     strategy:
       matrix:
         os: [ubuntu-26.04-arm, ubuntu-26.04]
-        Copy: [1, 2]
+        Copy: [1, 2, 3]
       fail-fast: false
     steps:
       - uses: actions/checkout@v6
@@ -29,5 +29,5 @@ jobs:
             V="$V $v=$PWD/$v"
           done
           for x in "xml 0" "json 0" "json layer" "xml 1" "json 1" "xml layer"; do
-            python3 Source/Bench/Compare/cmpt.py $x "$V" 6 6 2>&1 | tail -8 | sed 's/^/REF /'
+            python3 Source/Bench/Compare/cmpt.py $x "$V" 6 6 2>&1 | tail -6 | sed 's/^/REF /'
           done

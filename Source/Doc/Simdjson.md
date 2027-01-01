@@ -8,7 +8,7 @@ namespace, same values, same conversions, same checks of what is read.
 A program reading JSON with the On-Demand API of simdjson can use tfsjson
 instead, without changing its code:
 - the compiled code is a lot smaller: 32 KB instead of 544 KB with x86-64, 29 KB
-  instead of 165 KB with ARM64, 43 KB instead of 203 KB with WebAssembly
+  instead of 165 KB with ARM64, 42 KB instead of 203 KB with WebAssembly
 - the time does not depend on the count of bytes after the requested values, and
   there is no index of the whole content in memory
 - no padding is needed after the content
@@ -20,7 +20,7 @@ Speed in comparison with simdjson, with the same program for both (see the
 |---|---:|---:|---:|---:|---:|
 | ARM64, Neoverse-V3 | +29% to +38% | +82% | +16% | +19% | +140% |
 | ARM64, Neoverse-N2 | +4% to +10% | +73% | +4% | +8% | +146% |
-| WebAssembly, Intel Xeon at 2.8 GHz | +68% to +83% | +260% | +63% | +46% | +422% |
+| WebAssembly, Intel Xeon at 2.8 GHz | +70% to +87% | +259% | +68% | +50% | +417% |
 | x86-64, AMD EPYC 7763 (Zen 3, no AVX-512) | -5% to +1% | +95% | -12% | -19% | +106% |
 | x86-64, AMD EPYC 9V74 (Zen 4) | -18% to -14% | +85% | -12% | -31% | +54% |
 | x86-64, AMD EPYC 9V45 (Zen 5) | -19% to -15% | +83% | 0% | -35% | +49% |

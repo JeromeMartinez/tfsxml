@@ -6,22 +6,18 @@ on:
 
 jobs:
 
-  MinGW:
-    runs-on: windows-2025-vs2026
+  Speed:
+    runs-on: ${{ matrix.os }}
+    strategy:
+      matrix:
+        os: [ubuntu-26.04, ubuntu-26.04-arm]
+        Copy: [1, 2, 3, 4, 5, 6]
+      fail-fast: false
     steps:
       - uses: actions/checkout@v6
-      - name: API tests without and with optimization
-        shell: bash
-        working-directory: Source
+      - name: Variants
         run: |
-          echo "REF $(gcc --version | head -1)"
-          for o in -O0 -Og -O1 -O2 -O3 -Os "-O2 -march=haswell" "-O0 -march=haswell"; do
-            r=0
-            gcc $o -w -Itfsxml -Itfsjson -I. RegressionTest/RegressionTest_Api.c RegressionTest/RegressionTest_Json_Api.c RegressionTest/RegressionTest_Trace.c RegressionTest/RegressionTest_Json_Trace.c tfsxml/tfsxml.c tfsjson/tfsjson.c Bench/Variants/mgw/api.c -o api.exe && ./api.exe > out.txt 2>&1 || r=$?
-            echo "REF $o: code $r, $(tail -1 out.txt)"
-            for v in tfsxml tfsjson; do
-              gcc $o -w -I$v -S $v/$v.c -o $v.s
-              echo "REF   $v: $(grep -cE 'vmov(dqa|aps).*ymm.*\(|vmov(dqa|aps).*\(.*ymm' $v.s || true) aligned, $(grep -cE 'vmov(dqu|ups).*ymm.*\(%r(sp|bp)' $v.s || true) not aligned"
-            done
-          done
-          gcc -O2 -I. -Itfsxml -Itfsjson Bench/Variants/mgw/inc.c -o inc.exe && ./inc.exe && echo "REF include: OK"
+          echo "REF $(lscpu | grep -E 'Model name' | head -1)"
+          cd Source/Bench/Variants/dec
+          bash decv.sh "Cm Da Db" 6
+          [ "$(uname -m)" != x86_64 ] || { echo "REF SSE2"; bash decv.sh "Cm Db" 6 -DTFSJSON_NO_AVX2; }

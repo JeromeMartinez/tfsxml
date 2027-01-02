@@ -258,7 +258,8 @@ compilers, but only a warning with older C compilers: it must be fixed, as
 `tfsxml_parser` is bigger. `tfsxml_init()` returns `1` instead of `-1` if the
 buffer has only a BOM and whitespaces. `tfsxml_enter()` returns `-1` after 1023
 entered levels. Lengths are `size_t` (they were `unsigned`), so they must be
-converted for `printf()` (`%.*s` with `(int)s.len`). Other functions are the same.
+converted for `printf()` (`%.*s` with `(int)s.len`), and the function given to
+`tfsxml_decode()` must receive a `size_t`. Other functions are the same.
 
 The tinyxml2 and simdjson compatibility layers (`tfsxml_tinyxml2` and
 `tfsjson_simdjson` libraries, C++11) are built by default,

@@ -35,7 +35,7 @@ SOFTWARE.
 #include <stdio.h>
 #include <stdlib.h>
 
-static void print_append(void* s, const char* buf, unsigned len) {
+static void print_append(void* s, const char* buf, size_t len) {
     fwrite(buf, 1, len, (FILE*)s);
 }
 

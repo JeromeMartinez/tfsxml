@@ -91,7 +91,7 @@ static int refill(stream* s) {
         RESULT = FUNCTION; \
     } while (RESULT == TFSXML_MORE && refill(s))
 
-static void print_append(void* f, const char* buf, unsigned len) {
+static void print_append(void* f, const char* buf, size_t len) {
     fwrite(buf, 1, len, (FILE*)f);
 }
 

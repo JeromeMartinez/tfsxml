@@ -242,7 +242,7 @@ typedef struct time_walker {
     unsigned long count; /* The results are used, so calls are not removed by the compiler */
 } time_walker;
 
-static void time_append(void* s, const char* buf, unsigned len) {
+static void time_append(void* s, const char* buf, size_t len) {
     *(unsigned long*)s += len ? len + (unsigned char)buf[0] : 0;
 }
 

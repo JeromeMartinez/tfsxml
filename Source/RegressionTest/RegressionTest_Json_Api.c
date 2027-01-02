@@ -73,7 +73,7 @@ static int value_is(const char* value, tfsjson_type_t type) {
     return !tfsjson_value(&p, &v) && tfsjson_type(&v) == type && !tfsjson_strcmp_charp(v, value);
 }
 
-static void decode_append(void* s, const char* buf, unsigned len) {
+static void decode_append(void* s, const char* buf, size_t len) {
     trace_append((trace*)s, buf, len);
 }
 
@@ -1135,13 +1135,19 @@ int test_json_big_chunks(void) {
     return failures;
 }
 
+/* Length of the last part, it is the one of the content only if this content is provided at once */
+static void big_append(void* s, const char* buf, size_t len) {
+    (void)buf;
+    *(size_t*)s = len;
+}
+
 /* Return the count of failures, -1 if it is not possible (32-bit program or not enough memory) */
 int test_json_big(void) {
     const size_t size = ((size_t)1 << 16 << 16) + 1000; /* 1000 in a 32-bit program */
     char* const buf = size > 1000 ? (char*)calloc(size, 1) : NULL;
     char small[8];
     int value = 42;
-    size_t len;
+    size_t len, decoded = 0;
     if (!buf) {
         return -1;
     }
@@ -1160,6 +1166,9 @@ int test_json_big(void) {
     CHECK(!tfsjson_init(&p, buf, size, 0) && next_is(NULL, TFSJSON_ARRAY) && !tfsjson_enter(&p) && next_is(NULL, TFSJSON_STRING));
     CHECK(!tfsjson_value(&p, &v) && v.buf == buf + 2 && v.len == len + 2 && next_is(NULL, TFSJSON_NUMBER));
     CHECK((v.flags & TFSJSON_ENCODED) && tfsjson_decode_buffer(small, sizeof(small), &v) == len + 1 && !small[7]);
+    v.flags &= ~TFSJSON_ENCODED;
+    tfsjson_decode(&decoded, &v, big_append);
+    CHECK(decoded == len + 2);
 
     /* Skipped array */
     big_content(buf, size, "[[\"", "\"],1]");

@@ -1683,23 +1683,14 @@ static int tfsxml_is_cdata(const char* p, const char* end) {
     return tfsxml_markup_start(&p, end) == tfsxml_state_cdata;
 }
 
-/* The length for func is an unsigned, so a long content is provided in several blocks. Not inline: this loop would be copied in each caller */
-static TFSXML_GENERIC void tfsxml_provide(void* s, const char* buf, size_t len, void (*func)(void*, const char*, unsigned)) {
-    const unsigned max = 1U << 30;
-    for (; len > max; buf += max, len -= max) {
-        func(s, buf, max);
-    }
-    func(s, buf, (unsigned)len);
-}
-
-void tfsxml_decode(void* s, const tfsxml_string* v, void (*func)(void*, const char*, unsigned)) {
+void tfsxml_decode(void* s, const tfsxml_string* v, void (*func)(void*, const char*, size_t)) {
     const char* p = v->buf;
     const char* begin = p;
     const char* end;
     int has_cdata_end = (v->flags & TFSXML_ENCODED) != TFSXML_REFERENCE;
 
     if (!(v->flags & TFSXML_ENCODED)) {
-        tfsxml_provide(s, p, v->len, func);
+        func(s, p, v->len);
         return;
     }
     end = p + v->len;
@@ -1749,15 +1740,15 @@ void tfsxml_decode(void* s, const tfsxml_string* v, void (*func)(void*, const ch
             continue;
         }
         if (p > begin) {
-            tfsxml_provide(s, begin, (size_t)(p - begin), func);
+            func(s, begin, (size_t)(p - begin));
         }
         if (value_len) {
-            tfsxml_provide(s, value, value_len, func);
+            func(s, value, value_len);
         }
         p += len;
         begin = p;
     }
-    tfsxml_provide(s, begin, (size_t)(end - begin), func);
+    func(s, begin, (size_t)(end - begin));
 }
 
 /** -------------------------------------------------------------------------
@@ -1919,7 +1910,7 @@ struct tfsxml_buffer {
     size_t len;
 };
 
-static void tfsxml_buffer_append(void* s, const char* buf, unsigned len) {
+static void tfsxml_buffer_append(void* s, const char* buf, size_t len) {
     struct tfsxml_buffer* b = (struct tfsxml_buffer*)s;
     if (b->len < b->size) {
         tfsxml_copy(b->buf + b->len, buf, len < b->size - b->len ? len : b->size - b->len);
@@ -2118,7 +2109,7 @@ size_t tfsxml_decode_buffer(char* buf, size_t size, const tfsxml_string* v) {
     b.size = size;
     b.len = 0;
     if (!(v->flags & TFSXML_ENCODED)) {
-        tfsxml_provide(&b, v->buf, v->len, tfsxml_buffer_append);
+        tfsxml_buffer_append(&b, v->buf, v->len);
     }
     else if (v->len) {
         tfsxml_decode(&b, v, tfsxml_buffer_append);
@@ -2130,7 +2121,7 @@ size_t tfsxml_decode_buffer(char* buf, size_t size, const tfsxml_string* v) {
 }
 
 /* Comparison of decoded content, s points to what remains to compare, NULL if different */
-static void tfsxml_compare_append(void* s, const char* buf, unsigned len) {
+static void tfsxml_compare_append(void* s, const char* buf, size_t len) {
     const char** expected = (const char**)s;
     for (; len && *expected; buf++, len--) {
         *expected = **expected && *buf == **expected ? *expected + 1 : NULL;
@@ -2169,7 +2160,7 @@ struct tfsxml_number {
     int      has_space; /* There are whitespaces after what is in buf */
 };
 
-static void tfsxml_number_append(void* s, const char* buf, unsigned len) {
+static void tfsxml_number_append(void* s, const char* buf, size_t len) {
     struct tfsxml_number* number = (struct tfsxml_number*)s;
     for (; len && number->len <= sizeof(number->buf); buf++, len--) {
         if (tfsxml_is_space(*buf)) {

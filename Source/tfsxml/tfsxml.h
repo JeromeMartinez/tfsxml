@@ -271,13 +271,13 @@ int tfsxml_leave(tfsxml_parser* priv);
  *
  * @param func_s    string to append to
  * @param func_buf  decoded content
- * @param func_len  length of the decoded content (at most 1 GiB, a longer one is provided in several blocks)
+ * @param func_len  length of the decoded content
  *
  * @note predefined entities, character references and CDATA sections are decoded,
  *       other content (including invalid references, and CDATA sections in attribute values) is kept as is
  * @note see tfsxml_decode_string C++ function for an example of usage
  */
-void tfsxml_decode(void* s, const tfsxml_string* v, void (*func)(void* func_s, const char* func_buf, unsigned func_len));
+void tfsxml_decode(void* s, const tfsxml_string* v, void (*func)(void* func_s, const char* func_buf, size_t func_len));
 
 /** Convert encoded XML block (attribute or value) to real content (encoded in UTF-8) in a buffer
  *
@@ -424,7 +424,7 @@ int tfsxml_strcmp_prefix_charp(tfsxml_string a, const char* b);
 #ifdef __cplusplus
 #include <string>
 
-inline void tfsxml_decode_string(void* d, const char* buf, unsigned len) { static_cast<std::string*>(d)->append(buf, len); }
+inline void tfsxml_decode_string(void* d, const char* buf, size_t len) { static_cast<std::string*>(d)->append(buf, len); }
 
 /* Decoded content at this place of s, which is cut after it. There is no filling with zeros before the decoding with C++23 */
 inline void tfsxml_decode_at(std::string& s, std::string::size_type place, const tfsxml_string& b) {
@@ -665,7 +665,7 @@ private:
         string_view s;
         bool        is_same;
     };
-    static void compare(void* p, const char* decoded, unsigned decoded_len) {
+    static void compare(void* p, const char* decoded, size_t decoded_len) {
         comparison& c = *static_cast<comparison*>(p);
         c.is_same = c.is_same && decoded_len <= c.s.size() && string_view(c.s.data(), decoded_len) == string_view(decoded, decoded_len);
         if (c.is_same) {

@@ -1737,16 +1737,7 @@ static TFSJSON_GENERIC unsigned tfsjson_decode_escape(const char* buf, size_t le
     return count;
 }
 
-/* The length for func is an unsigned, so a long content is provided in several blocks. Not inline: this loop would be copied in each caller */
-static TFSJSON_GENERIC void tfsjson_provide(void* s, const char* buf, size_t len, void (*func)(void*, const char*, unsigned)) {
-    const unsigned max = 1U << 30;
-    for (; len > max; buf += max, len -= max) {
-        func(s, buf, max);
-    }
-    func(s, buf, (unsigned)len);
-}
-
-void tfsjson_decode(void* s, const tfsjson_string* v, void (*func)(void*, const char*, unsigned)) {
+void tfsjson_decode(void* s, const tfsjson_string* v, void (*func)(void*, const char*, size_t)) {
     const char* buf = v->buf;
     const char* buf_begin = buf;
     size_t len = v->len;
@@ -1756,7 +1747,7 @@ void tfsjson_decode(void* s, const tfsjson_string* v, void (*func)(void*, const 
     }
 
     if (!(v->flags & TFSJSON_FLAG_MUST_BE_DECODED)) {
-        tfsjson_provide(s, buf, len, func);
+        func(s, buf, len);
         return;
     }
 
@@ -1784,7 +1775,7 @@ void tfsjson_decode(void* s, const tfsjson_string* v, void (*func)(void*, const 
 
         utf8_len = tfsjson_decode_escape(buf, len, utf8, &escape_len);
         if (buf != buf_begin) {
-            tfsjson_provide(s, buf_begin, (size_t)(buf - buf_begin), func);
+            func(s, buf_begin, (size_t)(buf - buf_begin));
         }
         func(s, utf8, utf8_len);
         buf += escape_len;
@@ -1792,7 +1783,7 @@ void tfsjson_decode(void* s, const tfsjson_string* v, void (*func)(void*, const 
         len -= escape_len;
     }
     if (buf != buf_begin) {
-        tfsjson_provide(s, buf_begin, (size_t)(buf - buf_begin), func);
+        func(s, buf_begin, (size_t)(buf - buf_begin));
     }
 }
 
@@ -1849,7 +1840,7 @@ struct tfsjson_buffer {
     size_t len;
 };
 
-static void tfsjson_buffer_append(void* s, const char* buf, unsigned len) {
+static void tfsjson_buffer_append(void* s, const char* buf, size_t len) {
     struct tfsjson_buffer* b = (struct tfsjson_buffer*)s;
     if (b->len < b->size) {
         tfsjson_copy(b->buf + b->len, buf, len < b->size - b->len ? len : b->size - b->len);
@@ -2040,7 +2031,7 @@ size_t tfsjson_decode_buffer(char* buf, size_t size, const tfsjson_string* v) {
     b.size = size;
     b.len = 0;
     if (!(v->flags & TFSJSON_FLAG_MUST_BE_DECODED)) {
-        tfsjson_provide(&b, v->buf, v->len, tfsjson_buffer_append);
+        tfsjson_buffer_append(&b, v->buf, v->len);
     }
     else if (v->len) {
         tfsjson_decode(&b, v, tfsjson_buffer_append);
@@ -2052,7 +2043,7 @@ size_t tfsjson_decode_buffer(char* buf, size_t size, const tfsjson_string* v) {
 }
 
 /* Comparison of decoded content, s points to what remains to compare, NULL if different */
-static void tfsjson_compare_append(void* s, const char* buf, unsigned len) {
+static void tfsjson_compare_append(void* s, const char* buf, size_t len) {
     const char** expected = (const char**)s;
     for (; len && *expected; buf++, len--) {
         *expected = **expected && *buf == **expected ? *expected + 1 : NULL;
@@ -2087,7 +2078,7 @@ struct tfsjson_number {
     int      has_space; /* There are whitespaces after what is in buf */
 };
 
-static void tfsjson_number_append(void* s, const char* buf, unsigned len) {
+static void tfsjson_number_append(void* s, const char* buf, size_t len) {
     struct tfsjson_number* number = (struct tfsjson_number*)s;
     for (; len && number->len <= sizeof(number->buf); buf++, len--) {
         if (tfsjson_is_space(*buf)) {

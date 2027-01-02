@@ -192,7 +192,7 @@ typedef struct lean {
     trace                decoded;
 } lean;
 
-static void lean_decode_append(void* s, const char* buf, unsigned len) {
+static void lean_decode_append(void* s, const char* buf, size_t len) {
     trace_append((trace*)s, buf, len);
 }
 

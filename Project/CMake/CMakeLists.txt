@@ -445,6 +445,9 @@ if(TFSXML_BUILD_FUZZER)
   endif()
   if(TFSXML_FUZZ_REFERENCE)
     target_compile_definitions(tfsxml_Fuzz PRIVATE "TFSXML_FUZZ_REFERENCE=\"${TFSXML_FUZZ_REFERENCE}\"")
+    if(MSVC)
+      set_source_files_properties(${tfsxml_SOURCES_PATH}/Fuzz/Fuzz_Reference.c PROPERTIES COMPILE_FLAGS /std:c11) # _Generic
+    endif()
   endif()
 
   # JSON parser (Fuzz_Library.c: RegressionTest_Trace.c also has the XML walk)

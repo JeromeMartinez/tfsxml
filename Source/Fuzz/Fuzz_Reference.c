@@ -73,6 +73,16 @@ SOFTWARE.
     typedef tfsxml_string tfsxml_parser;
 #endif
 
+/* Version which gives an unsigned length to the function provided to tfsxml_decode() (_Generic: C11, or extension of GCC and Clang) */
+static void decode_append(void* s, const char* buf, size_t len);
+static void decode_append_unsigned(void* s, const char* buf, unsigned len) {
+    decode_append(s, buf, len);
+}
+#undef tfsxml_decode
+#define tfsxml_decode(s, v, func) ref_tfsxml_decode(s, v, _Generic(&ref_tfsxml_decode, \
+    void (*)(void*, const tfsxml_string*, void (*)(void*, const char*, unsigned)): decode_append_unsigned, \
+    default: func))
+
 #include "RegressionTest/RegressionTest_Trace.c"
 
 #else

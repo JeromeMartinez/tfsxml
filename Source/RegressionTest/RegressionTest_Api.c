@@ -284,7 +284,7 @@ static void test_names(void) {
         tfsxml_decode
 ------------------------------------------------------------------------- **/
 
-static void decode_append(void* s, const char* buf, unsigned len) {
+static void decode_append(void* s, const char* buf, size_t len) {
     trace_append((trace*)s, buf, len);
 }
 
@@ -1661,9 +1661,10 @@ static size_t big_content(char* buf, size_t size, const char* begin, const char*
     return size - begin_len - end_len;
 }
 
-static void big_append(void* s, const char* buf, unsigned len) {
+/* Length of the last part, it is the one of the content only if this content is provided at once */
+static void big_append(void* s, const char* buf, size_t len) {
     (void)buf;
-    *(tfsxml_uint64*)s += len;
+    *(size_t*)s = len;
 }
 
 /* In chunks of 1 MiB, also with a 32-bit program: what is not read is skipped, and the parts not yet consumed are always short. Return the count of failures */
@@ -1707,9 +1708,8 @@ int test_big(void) {
     char* const buf = size > 1000 ? (char*)calloc(size, 1) : NULL;
     tfsxml_parser p;
     tfsxml_string n, v = { NULL, 0, 0 };
-    tfsxml_uint64 sum = 0;
     char small[8];
-    size_t len;
+    size_t len, decoded = 0;
     if (!buf) {
         return -1;
     }
@@ -1723,8 +1723,8 @@ int test_big(void) {
     CHECK(!tfsxml_next(&p, &n) && tfsxml_equal(n, "b"));
     CHECK((v.flags & TFSXML_ENCODED) && tfsxml_decode_buffer(small, sizeof(small), &v) == len + 1 && !small[7]);
     v.flags &= ~TFSXML_ENCODED;
-    tfsxml_decode(&sum, &v, big_append);
-    CHECK(sum == len + 5);
+    tfsxml_decode(&decoded, &v, big_append);
+    CHECK(decoded == len + 5);
 
     /* Attribute */
     len = big_content(buf, size, "<a b=\"", "\" c='1'/><d/>");

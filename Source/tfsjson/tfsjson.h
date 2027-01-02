@@ -250,13 +250,13 @@ tfsjson_type_t tfsjson_type(const tfsjson_string* v);
  *
  * @param func_s    string to append to
  * @param func_buf  decoded content
- * @param func_len  length of the decoded content (at most 1 GiB, a longer one is provided in several blocks)
+ * @param func_len  length of the decoded content
  *
  * @note content other than strings is provided as is
  * @note invalid escape sequences are provided as is, lone surrogates are replaced by U+FFFD
  * @note see tfsjson_decode_string C++ function for an example of usage
  */
-void tfsjson_decode(void* s, const tfsjson_string* v, void (*func)(void* func_s, const char* func_buf, unsigned func_len));
+void tfsjson_decode(void* s, const tfsjson_string* v, void (*func)(void* func_s, const char* func_buf, size_t func_len));
 
 /** Convert encoded JSON block (name or value) to real content (encoded in UTF-8) in a buffer
  *
@@ -366,7 +366,7 @@ tfsjson_string tfsjson_strstr_charp(tfsjson_string a, const char* b);
 #ifdef __cplusplus
 #include <string>
 
-inline void tfsjson_decode_string(void* d, const char* buf, unsigned len) { static_cast<std::string*>(d)->append(buf, len); }
+inline void tfsjson_decode_string(void* d, const char* buf, size_t len) { static_cast<std::string*>(d)->append(buf, len); }
 
 /* Decoded content at this place of s, which is cut after it. There is no filling with zeros before the decoding with C++23 */
 inline void tfsjson_decode_at(std::string& s, std::string::size_type place, const tfsjson_string& b) {
@@ -614,7 +614,7 @@ private:
         string_view s;
         bool        is_same;
     };
-    static void compare(void* p, const char* decoded, unsigned decoded_len) {
+    static void compare(void* p, const char* decoded, size_t decoded_len) {
         comparison& c = *static_cast<comparison*>(p);
         c.is_same = c.is_same && decoded_len <= c.s.size() && string_view(c.s.data(), decoded_len) == string_view(decoded, decoded_len);
         if (c.is_same) {

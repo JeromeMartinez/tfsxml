@@ -140,7 +140,7 @@ static void error(walker* w, const char* call, const char* message) {
     w->stop = 2;
 }
 
-static void decode_append(void* s, const char* buf, unsigned len) {
+static void decode_append(void* s, const char* buf, size_t len) {
     trace_append((trace*)s, buf, len);
 }
 

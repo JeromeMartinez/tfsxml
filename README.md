@@ -346,7 +346,7 @@ x86-64:
 | Library | Mixed, 1 KB | Mixed, 100 KB | Mixed, 10 MB | Mixed, 1 GB | Long texts | Numbers | Small objects | Find | Memory, long texts | Memory, numbers | Extra size |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
 | **tfsjson, C** | 1.60 | 1.82 | 1.77 | 1.69 | 8.39 | 0.54 | 0.72 | 5.93 | 0 | 0 | 21 KB |
-| **tfsjson, C++** | 1.48 | 1.70 | 1.64 | 1.57 | 8.43 | 0.50 | 0.65 | 5.92 | 0 | 0 | 23 KB |
+| **tfsjson, C++** | 1.48 | 1.70 | 1.64 | 1.57 | 8.43 | 0.50 | 0.65 | 5.92 | 0 | 0 | 22 KB |
 | **tfsjson, simdjson layer** | 1.26 | 1.43 | 1.29 | 1.13 | 6.37 | 0.48 | 0.58 | 5.94 | 2.0 x | 0 | 32 KB |
 | simdjson, On-Demand | 1.34 | 1.45 | 1.37 | 1.26 | 3.53 | 0.41 | 0.66 | 2.86 | 5.7 x | 5.7 x | 544 KB |
 | RapidJSON, SAX (events), in place | 1.04 | 1.06 | 1.02 | 1.01 | 6.95 | 0.37 | 0.54 | 1.02 | 0 | 0 | 11 KB |
@@ -363,7 +363,7 @@ ARM64:
 
 | Library | Mixed, 1 KB | Mixed, 100 KB | Mixed, 10 MB | Mixed, 1 GB | Long texts | Numbers | Small objects | Find | Memory, long texts | Memory, numbers | Extra size |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| **tfsjson, C** | 1.61 | 1.84 | 1.85 | 1.84 | 7.25 | 0.58 | 0.83 | 5.39 | 0 | 0 | 19 KB |
+| **tfsjson, C** | 1.61 | 1.84 | 1.85 | 1.84 | 7.25 | 0.58 | 0.83 | 5.39 | 0 | 0 | 18 KB |
 | **tfsjson, C++** | 1.54 | 1.79 | 1.80 | 1.80 | 7.27 | 0.54 | 0.79 | 5.39 | 0 | 0 | 20 KB |
 | **tfsjson, simdjson layer** | 1.18 | 1.33 | 1.32 | 1.31 | 3.80 | 0.53 | 0.66 | 5.39 | 2.0 x | 0 | 29 KB |
 | yyjson, in place | 1.20 | 1.37 | 1.35 | 1.23 | 2.46 | 0.49 | 0.83 | 1.57 | 2.7 x | 2.7 x | 92 KB |
@@ -381,7 +381,7 @@ WebAssembly:
 
 | Library | Mixed, 1 KB | Mixed, 100 KB | Mixed, 10 MB | Mixed, 1 GB | Long texts | Numbers | Small objects | Find | Memory, long texts | Memory, numbers | Extra size |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| **tfsjson, C** | 1.14 | 1.31 | 1.24 | 1.20 | 5.66 | 0.38 | 0.53 | 3.72 | 0 | 0 | 31 KB |
+| **tfsjson, C** | 1.14 | 1.31 | 1.24 | 1.20 | 5.66 | 0.38 | 0.53 | 3.72 | 0 | 0 | 32 KB |
 | **tfsjson, C++** | 1.04 | 1.21 | 1.15 | 1.11 | 6.01 | 0.34 | 0.47 | 3.71 | 0 | 0 | 33 KB |
 | **tfsjson, simdjson layer** | 0.76 | 0.86 | 0.75 | 0.73 | 2.91 | 0.32 | 0.36 | 3.72 | 2.0 x | 0 | 42 KB |
 | yyjson, in place | 0.70 | 0.77 | 0.73 | 0.70 | 1.36 | 0.30 | 0.48 | 0.88 | 2.7 x | 2.7 x | 87 KB |
